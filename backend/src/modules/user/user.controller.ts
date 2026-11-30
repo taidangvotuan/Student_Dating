@@ -64,8 +64,8 @@ export function createUserController(
     async assignRole(req: Request, res: Response, next: NextFunction): Promise<void> {
       try {
         const { userId } = UserIdParamsSchema.parse(req.params);
-        const { role } = AssignRoleSchema.parse(req.body);
-        const assignment = await service.assignRole(req.user!.id, userId, role);
+        const { role, reason } = AssignRoleSchema.parse(req.body);
+        const assignment = await service.assignRole(req.user!.id, userId, role, reason);
 
         res.status(200).json({
           status: 'success',

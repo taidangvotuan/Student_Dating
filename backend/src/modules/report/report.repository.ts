@@ -1,10 +1,13 @@
 import {
+  HanhDongXuLy,
+  LoaiDoiTuongXuLy,
   ReportReasonCategory,
   ReportStatus,
   type Prisma,
   type PrismaClient,
 } from '@prisma/client';
 import { prisma as defaultPrisma } from '../../database/prisma.js';
+import { recordLichSuXuLy } from '../../shared/audit/lich-su-xu-ly.js';
 import type { CreateReportBody, ListReportsQuery, ReviewReportBody } from './report.schemas.js';
 
 const reportInclude = {
@@ -115,7 +118,7 @@ export function createReportRepository(
       return db.$transaction(async (transaction) => {
         const current = await transaction.report.findUnique({
           where: { id: reportId },
-          select: { status: true },
+          select: { status: true, reportedStudentId: true },
         });
         if (!current) {
           return undefined;
@@ -146,6 +149,22 @@ export function createReportRepository(
             action: input.action,
             note: input.note,
           },
+        });
+
+        // Constraint-07 / SEQ-26 bước 17: nhật ký xử lý dùng chung, cùng transaction.
+        await recordLichSuXuLy(transaction, {
+          nguoiThucHienId: reviewerId,
+          loaiDoiTuong: LoaiDoiTuongXuLy.BAO_CAO,
+          doiTuongId: reportId,
+          sinhVienLienQuanId: current.reportedStudentId,
+          hanhDong: HanhDongXuLy.XU_LY_BAO_CAO,
+          giaTriCu: { status: current.status },
+          giaTriMoi: {
+            status: input.status,
+            ...(input.decision !== undefined && { decision: input.decision }),
+            ...(input.action !== undefined && { action: input.action }),
+          },
+          lyDo: input.note ?? null,
         });
 
         const report = await transaction.report.findUnique({

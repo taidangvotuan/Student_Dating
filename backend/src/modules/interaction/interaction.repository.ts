@@ -1,8 +1,18 @@
 import {
+  ConversationStatus,
   InteractionKind,
+  MatchStatus,
   type PrismaClient,
 } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
+
+export type BlockResult =
+  | { readonly kind: 'target-not-found' }
+  | {
+      readonly kind: 'blocked';
+      readonly alreadyBlocked: boolean;
+      readonly cancelledMatchIds: readonly string[];
+    };
 
 export interface InteractionRepository {
   getActionEligibility(
@@ -10,8 +20,11 @@ export interface InteractionRepository {
     targetId: string
   ): Promise<{ actorExists: boolean; targetIsActive: boolean }>;
   hasBlockBetween(firstStudentId: string, secondStudentId: string): Promise<boolean>;
-  createBlock(blockerId: string, blockedId: string): Promise<void>;
-  deleteInteractionsBetween(firstStudentId: string, secondStudentId: string): Promise<void>;
+  /**
+   * C7 / SEQ-24: chặn + xóa lượt thích hai chiều + hủy match + đóng hội thoại trong một
+   * transaction. Chỉ yêu cầu hồ sơ đích tồn tại (kể cả BI_AN, BI_KHOA, tài khoản bị khóa).
+   */
+  blockStudent(blockerId: string, blockedId: string): Promise<BlockResult>;
   saveInteraction(actorId: string, targetId: string, kind: InteractionKind): Promise<void>;
 }
 
@@ -52,22 +65,49 @@ export function createInteractionRepository(
       return block !== null;
     },
 
-    async createBlock(blockerId, blockedId) {
-      await client.block.upsert({
-        where: { blockerId_blockedId: { blockerId, blockedId } },
-        create: { blockerId, blockedId },
-        update: {},
-      });
-    },
+    async blockStudent(blockerId, blockedId) {
+      return client.$transaction(async (transaction) => {
+        const target = await transaction.profile.findUnique({
+          where: { studentId: blockedId },
+          select: { studentId: true },
+        });
+        if (!target) return { kind: 'target-not-found' } as const;
 
-    async deleteInteractionsBetween(firstStudentId, secondStudentId) {
-      await client.interaction.deleteMany({
-        where: {
-          OR: [
-            { actorId: firstStudentId, targetId: secondStudentId },
-            { actorId: secondStudentId, targetId: firstStudentId },
-          ],
-        },
+        // skipDuplicates giữ thao tác idempotent khi hai request chặn chạy đồng thời (m4).
+        const inserted = await transaction.block.createMany({
+          data: [{ blockerId, blockedId }],
+          skipDuplicates: true,
+        });
+
+        await transaction.interaction.deleteMany({
+          where: {
+            OR: [
+              { actorId: blockerId, targetId: blockedId },
+              { actorId: blockedId, targetId: blockerId },
+            ],
+          },
+        });
+
+        const [studentAId, studentBId] = [blockerId, blockedId].sort();
+        const cancelledMatches = await transaction.match.updateManyAndReturn({
+          where: { studentAId, studentBId, status: { not: MatchStatus.DA_HUY } },
+          data: { status: MatchStatus.DA_HUY },
+          select: { id: true },
+        });
+        const cancelledMatchIds = cancelledMatches.map((match) => match.id);
+
+        if (cancelledMatchIds.length > 0) {
+          await transaction.conversation.updateMany({
+            where: { matchId: { in: cancelledMatchIds } },
+            data: { status: ConversationStatus.KHONG_HOAT_DONG },
+          });
+        }
+
+        return {
+          kind: 'blocked',
+          alreadyBlocked: inserted.count === 0,
+          cancelledMatchIds,
+        } as const;
       });
     },
 
@@ -78,7 +118,6 @@ export function createInteractionRepository(
         update: { kind },
       });
     },
-
   };
 }
 

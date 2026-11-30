@@ -1,16 +1,45 @@
+import { VerificationStatus } from '@prisma/client';
 import { AppError } from '../../shared/errors/AppError.js';
 import { logger } from '../../shared/logger/logger.js';
-import type {
-  UpdateProfileBody,
-  UpdateInterestsBody,
-  UpdatePreferencesBody,
+import {
+  IDENTITY_FIELDS,
+  isAtLeastAge,
+  type IdentityField,
+  type UpdateProfileBody,
+  type UpdateInterestsBody,
+  type UpdatePreferencesBody,
 } from './profile.schemas.js';
 import {
   profileRepository,
+  type ProfileIdentityState,
   type ProfileRepository,
 } from './profile.repository.js';
+import {
+  getMinimumAge,
+  type SystemConfigService,
+} from '../system-config/system-config.service.js';
 
-export function createProfileService(repository: ProfileRepository) {
+function toIsoDate(value: Date): string {
+  return value.toISOString().slice(0, 10);
+}
+
+/** C5: chỉ coi là "sửa" khi giá trị gửi lên khác giá trị đang lưu. */
+function changedIdentityFields(
+  body: UpdateProfileBody,
+  current: ProfileIdentityState
+): IdentityField[] {
+  return IDENTITY_FIELDS.filter((field) => {
+    const next = body[field];
+    if (next === undefined) return false;
+    if (field === 'birthDate') return next !== toIsoDate(current.birthDate);
+    return next !== current[field];
+  });
+}
+
+export function createProfileService(
+  repository: ProfileRepository,
+  config: Pick<SystemConfigService, 'getMinimumAge'> = { getMinimumAge }
+) {
   async function getProfile(studentId: string) {
     const profile = await repository.findProfile(studentId);
 
@@ -25,9 +54,35 @@ export function createProfileService(repository: ProfileRepository) {
     return profile;
   }
 
+  // SEQ-16: C5 khóa định danh khi đã xác thực, C8 kiểm tuổi tối thiểu, State-HoSoHenHo
+  // chỉ cho chuyển CON_HOAT_DONG <-> BI_AN.
   async function updateProfile(studentId: string, body: UpdateProfileBody) {
-    if (!(await repository.hasProfile(studentId))) {
-      throw new AppError(404, 'Profile not found.');
+    const identity = await repository.findIdentityState(studentId);
+    if (!identity) {
+      throw new AppError(404, 'Profile not found.', 'PROFILE_NOT_FOUND');
+    }
+
+    const changedIdentity = changedIdentityFields(body, identity);
+    if (
+      changedIdentity.length > 0 &&
+      identity.verificationStatus === VerificationStatus.DA_XAC_THUC
+    ) {
+      throw new AppError(
+        409,
+        `Verified identity fields cannot be changed: ${changedIdentity.join(', ')}.`,
+        'IDENTITY_LOCKED'
+      );
+    }
+
+    if (body.birthDate !== undefined && changedIdentity.includes('birthDate')) {
+      const minimumAge = await config.getMinimumAge();
+      if (!isAtLeastAge(body.birthDate, minimumAge)) {
+        throw new AppError(
+          422,
+          `You must be at least ${minimumAge} years old.`,
+          'UNDERAGE'
+        );
+      }
     }
 
     const updateData: Parameters<ProfileRepository['updateProfile']>[1] = {
@@ -37,11 +92,20 @@ export function createProfileService(repository: ProfileRepository) {
       ...(body.bio !== undefined && { bio: body.bio }),
       ...(body.faculty !== undefined && { faculty: body.faculty }),
       ...(body.cohort !== undefined && { cohort: body.cohort }),
+      ...(body.lop !== undefined && { lop: body.lop }),
+      ...(body.soDienThoai !== undefined && { soDienThoai: body.soDienThoai }),
       ...(body.connectionGoal !== undefined && { connectionGoal: body.connectionGoal }),
       ...(body.visibility !== undefined && { visibility: body.visibility }),
     };
 
     const updatedProfile = await repository.updateProfile(studentId, updateData);
+    if (!updatedProfile) {
+      throw new AppError(
+        409,
+        'Profile visibility is controlled by moderation and cannot be changed.',
+        'PROFILE_VISIBILITY_LOCKED'
+      );
+    }
     logger.info('[Profile Service] Update profile success', {
       action: 'profile.updated',
       studentId,

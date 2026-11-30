@@ -11,12 +11,17 @@ import {
   type UserEvents,
 } from '../../shared/events/user.events.js';
 import type { VerificationRecord } from './user.repository.js';
-
-type AssignableRole = typeof UserRole.MODERATOR | typeof UserRole.ADMIN;
+import {
+  invalidateAccountAccess,
+  type AccountAccessService,
+} from '../../shared/auth/account-access.service.js';
 
 export function createUserService(
   repository: UserRepository,
-  eventBus: EventBus<UserEvents> = userEventBus
+  eventBus: EventBus<UserEvents> = userEventBus,
+  accountAccess: Pick<AccountAccessService, 'invalidate'> = {
+    invalidate: invalidateAccountAccess,
+  }
 ) {
   function toVerificationResponse(record: VerificationRecord) {
     return {
@@ -36,7 +41,7 @@ export function createUserService(
     async getVerification(userId: string) {
       const verification = await repository.getVerification(userId);
       if (!verification) {
-        throw new AppError(404, 'Verification not found.');
+        throw new AppError(404, 'Verification not found.', 'VERIFICATION_NOT_FOUND');
       }
       return toVerificationResponse(verification);
     },
@@ -44,18 +49,18 @@ export function createUserService(
     async submitVerification(userId: string, cardUrl: string) {
       const current = await repository.getVerification(userId);
       if (!current) {
-        throw new AppError(404, 'Verification not found.');
+        throw new AppError(404, 'Verification not found.', 'VERIFICATION_NOT_FOUND');
       }
       if (current.status === VerificationStatus.DA_XAC_THUC) {
-        throw new AppError(409, 'Verified users cannot resubmit verification.');
+        throw new AppError(409, 'Verified users cannot resubmit verification.', 'ALREADY_VERIFIED');
       }
       if (current.status === VerificationStatus.CHO_DUYET) {
-        throw new AppError(409, 'A verification is already pending review.');
+        throw new AppError(409, 'A verification is already pending review.', 'VERIFICATION_PENDING');
       }
 
       const submitted = await repository.submitVerification(userId, cardUrl);
       if (!submitted) {
-        throw new AppError(409, 'Verification could not be submitted.');
+        throw new AppError(409, 'Verification could not be submitted.', 'VERIFICATION_STATE_CHANGED');
       }
 
       logger.info('[User Service] Submit verification success', {
@@ -73,36 +78,51 @@ export function createUserService(
       return verifications.map(toVerificationResponse);
     },
 
-    async assignRole(actorId: string, userId: string, role: AssignableRole) {
-      if (!(await repository.studentExists(userId))) {
-        throw new AppError(404, 'User not found.');
-      }
-
-      const currentRole = await repository.getRole(userId);
-      if (currentRole === UserRole.ADMIN && role === UserRole.MODERATOR) {
-        throw new AppError(409, 'This endpoint cannot downgrade an ADMIN role.');
-      }
+    // C4 / SEQ-28 / Constraint-07: đổi quyền (kể cả hạ về USER) kèm lý do; repository ghi
+    // lich_su_xu_ly trong cùng transaction và chặn hạ ADMIN cuối cùng.
+    async assignRole(actorId: string, userId: string, role: UserRole, reason: string) {
       if (actorId === userId && role !== UserRole.ADMIN) {
-        throw new AppError(409, 'You cannot downgrade your own ADMIN role.');
+        throw new AppError(409, 'You cannot downgrade your own ADMIN role.', 'SELF_DEMOTION');
       }
 
-      const assignment = await repository.assignRole(userId, role);
+      const result = await repository.changeRole(actorId, userId, role, reason);
+      switch (result.kind) {
+        case 'not-found':
+          throw new AppError(404, 'User not found.', 'USER_NOT_FOUND');
+        case 'account-not-active':
+          throw new AppError(
+            409,
+            'Only active accounts can be granted MODERATOR or ADMIN.',
+            'ACCOUNT_NOT_ACTIVE'
+          );
+        case 'unchanged':
+          throw new AppError(409, 'The user already has this role.', 'ROLE_UNCHANGED');
+        case 'last-admin':
+          throw new AppError(409, 'The last ADMIN cannot be downgraded.', 'LAST_ADMIN');
+        case 'changed':
+          break;
+      }
+
+      // m7: vai trò được đọc từ CSDL qua cache; xóa cache để quyền mới có hiệu lực ngay.
+      await accountAccess.invalidate(userId);
+
       logger.info('[User Service] Assign role success', {
         action: 'user.role.assigned',
         actorId,
         userId,
+        previousRole: result.previousRole,
         role,
       });
-      return assignment;
+      return result.assignment;
     },
 
     async approveVerification(reviewerId: string, userId: string) {
       const currentStatus = await repository.getVerificationStatus(userId);
       if (currentStatus === undefined) {
-        throw new AppError(404, 'Verification not found.');
+        throw new AppError(404, 'Verification not found.', 'VERIFICATION_NOT_FOUND');
       }
       if (currentStatus !== VerificationStatus.CHO_DUYET) {
-        throw new AppError(409, 'Only pending verifications can be reviewed.');
+        throw new AppError(409, 'Only pending verifications can be reviewed.', 'VERIFICATION_NOT_PENDING');
       }
 
       const result = await repository.reviewVerification(
@@ -111,8 +131,11 @@ export function createUserService(
         VerificationStatus.DA_XAC_THUC
       );
       if (!result) {
-        throw new AppError(409, 'Only pending verifications can be reviewed.');
+        throw new AppError(409, 'Only pending verifications can be reviewed.', 'VERIFICATION_NOT_PENDING');
       }
+
+      // C2: requireVerifiedStudent đọc trạng thái xác thực từ cache; xóa để có hiệu lực ngay.
+      await accountAccess.invalidate(userId);
 
       logger.info('[User Service] Approve verification success', {
         action: 'user.verification.approved',
@@ -137,10 +160,10 @@ export function createUserService(
     ) {
       const currentStatus = await repository.getVerificationStatus(userId);
       if (currentStatus === undefined) {
-        throw new AppError(404, 'Verification not found.');
+        throw new AppError(404, 'Verification not found.', 'VERIFICATION_NOT_FOUND');
       }
       if (currentStatus !== VerificationStatus.CHO_DUYET) {
-        throw new AppError(409, 'Only pending verifications can be reviewed.');
+        throw new AppError(409, 'Only pending verifications can be reviewed.', 'VERIFICATION_NOT_PENDING');
       }
 
       const result = await repository.reviewVerification(
@@ -150,8 +173,10 @@ export function createUserService(
         rejectionReason
       );
       if (!result) {
-        throw new AppError(409, 'Only pending verifications can be reviewed.');
+        throw new AppError(409, 'Only pending verifications can be reviewed.', 'VERIFICATION_NOT_PENDING');
       }
+
+      await accountAccess.invalidate(userId);
 
       logger.info('[User Service] Reject verification success', {
         action: 'user.verification.rejected',
