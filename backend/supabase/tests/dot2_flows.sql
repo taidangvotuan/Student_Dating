@@ -6,18 +6,18 @@ do $$
 declare
   api_role text;
   operation text;
-  table_name text;
+  v_table text;
 begin
-  foreach table_name in array array[
+  foreach v_table in array array[
     'public.bien_phap_xu_ly', 'public.kiem_duyet_gioi_thieu', 'public.tieu_chi_so_thich'
   ] loop
-    assert to_regclass(table_name) is not null, format('%s must exist', table_name);
-    assert (select relrowsecurity from pg_class where oid = table_name::regclass),
-      format('%s must have RLS enabled', table_name);
+    assert to_regclass(v_table) is not null, format('%s must exist', v_table);
+    assert (select relrowsecurity from pg_class where oid = v_table::regclass),
+      format('%s must have RLS enabled', v_table);
     foreach api_role in array array['anon', 'authenticated'] loop
       foreach operation in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE'] loop
-        assert not has_table_privilege(api_role, table_name, operation),
-          format('%s must not have %s on %s', api_role, operation, table_name);
+        assert not has_table_privilege(api_role, v_table, operation),
+          format('%s must not have %s on %s', api_role, operation, v_table);
       end loop;
     end loop;
   end loop;
