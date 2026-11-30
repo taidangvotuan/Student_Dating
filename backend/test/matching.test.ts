@@ -1,418 +1,360 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MatchStatus, type PrismaClient } from '@prisma/client';
-import { captureInfoLogs } from './helpers/capture-logger.js';
-import { logger } from '../src/shared/logger/logger.js';
+import type { PrismaClient } from '@prisma/client';
 import { EventBus } from '../src/shared/events/event-bus.js';
-import type {
-  InteractionEvents,
-  LikeCreatedEvent,
-} from '../src/shared/events/interaction.events.js';
 import type { MatchingEvents } from '../src/shared/events/matching.events.js';
-import { registerMatchingListener } from '../src/modules/matching/matching.listener.js';
 import { createMatchingService } from '../src/modules/matching/matching.service.js';
 import {
   createMatchingRepository,
   type MatchingRepository,
 } from '../src/modules/matching/matching.repository.js';
+import { MatchParamsSchema } from '../src/modules/matching/matching.schemas.js';
+import { AppError } from '../src/shared/errors/AppError.js';
 import type { RealtimePublisher } from '../src/shared/realtime/realtime.events.js';
 
-const event: LikeCreatedEvent = {
-  actorId: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
-  targetId: 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22',
-};
-const realtimePublisher: RealtimePublisher = { publishToUsers: () => {} };
+const actorId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
+const targetId = 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22';
+const matchId = 'c0eebc99-9c0b-4ef8-bb6d-6bb9bd380a33';
+const conversationId = 'd0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44';
 
-describe('MatchingRepository', () => {
-  it('upserts a match without writing conversation data or opening a transaction', async () => {
-    let upsertArgs: unknown;
-    const repository = createMatchingRepository({
-      match: {
-        upsert: async (args: unknown) => {
-          upsertArgs = args;
-          return { id: 'match-id' };
-        },
-      },
-    } as unknown as PrismaClient);
+interface LikeTransactionOptions {
+  readonly blocked?: boolean;
+  readonly reciprocal?: 'THICH' | 'BO_QUA' | null;
+  readonly eligibleCount?: number;
+  readonly existingMatch?: { status: string } | null;
+}
 
-    const matchId = await repository.createOrReactivateMatch(event.actorId, event.targetId);
+function createLikeClient(options: LikeTransactionOptions = {}) {
+  const operations: string[] = [];
+  const transaction = {
+    $executeRaw: async () => {
+      operations.push('lock-pair');
+      return 1;
+    },
+    block: {
+      findFirst: async () => {
+        operations.push('check-block');
+        return options.blocked ? { blockerId: targetId } : null;
+      },
+    },
+    interaction: {
+      upsert: async () => {
+        operations.push('save-like');
+        return {};
+      },
+      findUnique: async () => {
+        operations.push('check-reciprocal');
+        const kind = options.reciprocal === undefined ? 'THICH' : options.reciprocal;
+        return kind ? { kind } : null;
+      },
+    },
+    student: {
+      count: async () => {
+        operations.push('check-eligibility');
+        return options.eligibleCount ?? 2;
+      },
+    },
+    match: {
+      findUnique: async () => {
+        operations.push('find-match');
+        const existing = options.existingMatch;
+        return existing
+          ? { id: matchId, status: existing.status, conversation: { id: conversationId, status: 'HOAT_DONG' } }
+          : null;
+      },
+      create: async () => {
+        operations.push('create-match');
+        return { id: matchId };
+      },
+      update: async () => {
+        operations.push('reactivate-match');
+        return { id: matchId };
+      },
+    },
+    conversation: {
+      upsert: async () => {
+        operations.push('open-conversation');
+        return { id: conversationId };
+      },
+    },
+  };
+  let transactions = 0;
+  const client = {
+    $transaction: async (work: (tx: typeof transaction) => Promise<unknown>) => {
+      transactions += 1;
+      return work(transaction);
+    },
+  } as unknown as PrismaClient;
+  return { client, operations, transactions: () => transactions };
+}
 
-    assert.equal(matchId, 'match-id');
-    assert.deepEqual(upsertArgs, {
-      where: {
-        studentAId_studentBId: {
-          studentAId: event.actorId,
-          studentBId: event.targetId,
-        },
-      },
-      create: {
-        studentAId: event.actorId,
-        studentBId: event.targetId,
-      },
-      update: { status: MatchStatus.DA_GHEP_DOI },
-      select: { id: true },
+describe('MatchingRepository.likeAndMatch (M9, SEQ-20, SEQ-21, Constraint-04)', () => {
+  it('locks the pair first, then saves the like, and creates match + conversation in one transaction', async () => {
+    const { client, operations, transactions } = createLikeClient();
+
+    assert.deepEqual(await createMatchingRepository(client).likeAndMatch(actorId, targetId), {
+      kind: 'matched',
+      matchId,
+      conversationId,
     });
+    assert.equal(transactions(), 1);
+    assert.deepEqual(operations, [
+      'lock-pair',
+      'check-block',
+      'save-like',
+      'check-reciprocal',
+      'check-eligibility',
+      'find-match',
+      'create-match',
+      'open-conversation',
+    ]);
   });
 
-  it('cancels the canonical pair and returns affected match IDs without conversation writes', async () => {
-    let matchUpdate: unknown;
-    const repository = createMatchingRepository({
-      match: {
-        updateManyAndReturn: async (args: unknown) => {
-          matchUpdate = args;
-          return [{ id: 'match-id' }];
-        },
-      },
-    } as unknown as PrismaClient);
+  it('records a one-way like without creating a match (Constraint-05: no notification)', async () => {
+    for (const reciprocal of [null, 'BO_QUA'] as const) {
+      const { client, operations } = createLikeClient({ reciprocal });
+      assert.deepEqual(await createMatchingRepository(client).likeAndMatch(actorId, targetId), { kind: 'liked' });
+      assert.equal(operations.includes('create-match'), false);
+    }
+  });
 
-    const matchIds = await repository.cancelMatch(event.actorId, event.targetId);
+  it('does not match when either student is not HOAT_DONG + DA_XAC_THUC (C2)', async () => {
+    const { client, operations } = createLikeClient({ eligibleCount: 1 });
 
-    assert.deepEqual(matchIds, ['match-id']);
-    assert.deepEqual(matchUpdate, {
-      where: { studentAId: event.actorId, studentBId: event.targetId },
-      data: { status: MatchStatus.DA_HUY },
-      select: { id: true },
+    assert.deepEqual(await createMatchingRepository(client).likeAndMatch(actorId, targetId), { kind: 'liked' });
+    assert.equal(operations.includes('save-like'), true);
+    assert.equal(operations.includes('create-match'), false);
+  });
+
+  it('refuses a blocked pair before saving anything', async () => {
+    const { client, operations } = createLikeClient({ blocked: true });
+
+    assert.deepEqual(await createMatchingRepository(client).likeAndMatch(actorId, targetId), { kind: 'blocked' });
+    assert.deepEqual(operations, ['lock-pair', 'check-block']);
+  });
+
+  it('reactivates a cancelled match only after both like again (State-KetNoi)', async () => {
+    const { client, operations } = createLikeClient({ existingMatch: { status: 'DA_HUY' } });
+
+    assert.equal((await createMatchingRepository(client).likeAndMatch(actorId, targetId)).kind, 'matched');
+    assert.equal(operations.includes('reactivate-match'), true);
+    assert.equal(operations.includes('create-match'), false);
+  });
+
+  it('reports an existing active match without creating a duplicate event', async () => {
+    const { client, operations } = createLikeClient({ existingMatch: { status: 'DA_GHEP_DOI' } });
+
+    assert.deepEqual(await createMatchingRepository(client).likeAndMatch(actorId, targetId), {
+      kind: 'already-matched',
+      matchId,
+      conversationId,
     });
+    assert.equal(operations.includes('open-conversation'), false);
   });
 });
 
-describe('MatchingRepository eligibility (C2, Constraint-02, SEQ-21)', () => {
-  it('requires both students to be HOAT_DONG and DA_XAC_THUC', async () => {
-    let countArgs: unknown;
-    const repository = createMatchingRepository({
-      student: {
-        count: async (args: unknown) => {
-          countArgs = args;
-          return 2;
-        },
+function createUnmatchClient(options: { found?: boolean; cancelledCount?: number } = {}) {
+  const operations: Array<{ name: string; args?: unknown }> = [];
+  const transaction = {
+    $executeRaw: async () => {
+      operations.push({ name: 'lock-pair' });
+      return 1;
+    },
+    match: {
+      findFirst: async (args: unknown) => {
+        operations.push({ name: 'find-match', args });
+        return options.found === false ? null : { id: matchId, studentAId: actorId, studentBId: targetId };
       },
-    } as unknown as PrismaClient);
+      updateMany: async (args: unknown) => {
+        operations.push({ name: 'cancel-match', args });
+        return { count: options.cancelledCount ?? 1 };
+      },
+    },
+    conversation: {
+      updateMany: async (args: unknown) => {
+        operations.push({ name: 'close-conversation', args });
+        return { count: 1 };
+      },
+    },
+    interaction: {
+      deleteMany: async (args: unknown) => {
+        operations.push({ name: 'delete-likes', args });
+        return { count: 2 };
+      },
+    },
+  };
+  const client = {
+    $transaction: async (work: (tx: typeof transaction) => Promise<unknown>) => work(transaction),
+  } as unknown as PrismaClient;
+  return { client, operations };
+}
 
-    assert.equal(await repository.areEligibleForMatching(event.actorId, event.targetId), true);
-    assert.deepEqual(countArgs, {
-      where: {
-        id: { in: [event.actorId, event.targetId] },
-        accountStatus: 'HOAT_DONG',
-        verification: { is: { status: 'DA_XAC_THUC' } },
-      },
+describe('MatchingRepository.unmatch (M2, SEQ-23, State-KetNoi)', () => {
+  it('cancels the match, closes the conversation and deletes both likes', async () => {
+    const { client, operations } = createUnmatchClient();
+
+    assert.deepEqual(await createMatchingRepository(client).unmatch(actorId, matchId), {
+      kind: 'cancelled',
+      matchId,
+      otherStudentId: targetId,
+    });
+    assert.deepEqual(operations.map((operation) => operation.name), [
+      'find-match',
+      'lock-pair',
+      'cancel-match',
+      'close-conversation',
+      'delete-likes',
+    ]);
+    assert.deepEqual(operations[0].args, {
+      where: { id: matchId, OR: [{ studentAId: actorId }, { studentBId: actorId }] },
+      select: { id: true, studentAId: true, studentBId: true },
+    });
+    assert.deepEqual(operations[2].args, {
+      where: { id: matchId, status: { not: 'DA_HUY' } },
+      data: { status: 'DA_HUY' },
+    });
+    assert.deepEqual(operations[3].args, {
+      where: { matchId },
+      data: { status: 'KHONG_HOAT_DONG' },
     });
   });
 
-  it('rejects the pair when only one student is eligible', async () => {
-    const repository = createMatchingRepository({
-      student: { count: async () => 1 },
-    } as unknown as PrismaClient);
+  it('hides matches of other students as not-found', async () => {
+    const { client, operations } = createUnmatchClient({ found: false });
 
-    assert.equal(await repository.areEligibleForMatching(event.actorId, event.targetId), false);
+    assert.deepEqual(await createMatchingRepository(client).unmatch(actorId, matchId), { kind: 'not-found' });
+    assert.equal(operations.length, 1);
   });
 
-  it('never treats a self-pair as eligible (Constraint-03)', async () => {
-    const repository = createMatchingRepository({
-      student: { count: async () => 2 },
-    } as unknown as PrismaClient);
+  it('treats a concurrent second unmatch as already cancelled', async () => {
+    const { client, operations } = createUnmatchClient({ cancelledCount: 0 });
 
-    assert.equal(await repository.areEligibleForMatching(event.actorId, event.actorId), false);
+    assert.deepEqual(await createMatchingRepository(client).unmatch(actorId, matchId), {
+      kind: 'already-cancelled',
+    });
+    assert.equal(operations.some((operation) => operation.name === 'delete-likes'), false);
   });
 });
 
-function createMatchingRepositoryStub(
-  overrides: Partial<MatchingRepository> = {}
-): MatchingRepository {
+function repositoryStub(overrides: Partial<MatchingRepository> = {}): MatchingRepository {
   return {
-    areEligibleForMatching: async () => true,
-    hasBlockBetween: async () => false,
-    hasReciprocalLike: async () => true,
-    createOrReactivateMatch: async () => 'match-id',
-    cancelMatch: async () => ['match-id'],
+    likeAndMatch: async () => ({ kind: 'liked' }),
+    unmatch: async () => ({ kind: 'cancelled', matchId, otherStudentId: targetId }),
     ...overrides,
   };
 }
 
+function recordingPublisher(calls: string[]): RealtimePublisher {
+  return {
+    publishToUsers: (userIds, event) => {
+      calls.push(`realtime:${event.name}:${userIds.join(',')}`);
+    },
+  };
+}
+
 describe('MatchingService', () => {
-  it('identifies the Matching service and match action in structured logs', async () => {
+  it('publishes realtime and match-created only when a match was created in this like', async () => {
+    const calls: string[] = [];
+    const eventBus = new EventBus<MatchingEvents>();
+    eventBus.subscribe('matching.match-created', (event) => calls.push(`event:${event.matchId}`));
     const service = createMatchingService(
-      createMatchingRepositoryStub(),
-      {
-        activateConversation: async () => {},
-        deactivateConversations: async () => {},
-      },
-      realtimePublisher
+      repositoryStub({ likeAndMatch: async () => ({ kind: 'matched', matchId, conversationId }) }),
+      recordingPublisher(calls),
+      eventBus
     );
-    const logs = await captureInfoLogs(async () => {
-      await service.handleLikeCreated(event);
-    });
 
-    assert.deepEqual(logs, [{
-      message: '[Matching Service] Handle like created success',
-      metadata: {
-        action: 'matching.match.created_or_reactivated',
-        actorId: event.actorId,
-        targetId: event.targetId,
-        matchId: 'match-id',
-        matched: true,
-      },
-    }]);
+    assert.deepEqual(await service.processLike(actorId, targetId), {
+      matched: true,
+      matchId,
+      conversationId,
+    });
+    assert.deepEqual(calls, [
+      `realtime:matching.match.created:${actorId},${targetId}`,
+      `event:${matchId}`,
+    ]);
   });
 
-  it('logs match creation through the shared logger', async () => {
-    const sharedEntries: Array<{ message: string; metadata: Record<string, unknown> }> = [];
-    const originalInfo = Object.getOwnPropertyDescriptor(logger, 'info');
-    Object.defineProperty(logger, 'info', {
-      configurable: true,
-      value: (message: string, metadata: Record<string, unknown>) => {
-        sharedEntries.push({ message, metadata });
-        return logger;
-      },
-    });
+  it('stays silent for one-way likes and already-matched pairs', async () => {
+    const calls: string[] = [];
+    const eventBus = new EventBus<MatchingEvents>();
+    eventBus.subscribe('matching.match-created', () => calls.push('event'));
+    const oneWay = createMatchingService(repositoryStub(), recordingPublisher(calls), eventBus);
+    const existing = createMatchingService(
+      repositoryStub({ likeAndMatch: async () => ({ kind: 'already-matched', matchId, conversationId }) }),
+      recordingPublisher(calls),
+      eventBus
+    );
 
-    try {
+    assert.deepEqual(await oneWay.processLike(actorId, targetId), {
+      matched: false,
+      matchId: null,
+      conversationId: null,
+    });
+    assert.equal((await existing.processLike(actorId, targetId)).matched, true);
+    assert.deepEqual(calls, []);
+  });
+
+  it('maps a blocked pair to 409 BLOCKED_PAIR', async () => {
+    const service = createMatchingService(
+      repositoryStub({ likeAndMatch: async () => ({ kind: 'blocked' }) }),
+      recordingPublisher([])
+    );
+
+    await assert.rejects(
+      service.processLike(actorId, targetId),
+      (error: unknown) => error instanceof AppError && error.statusCode === 409 && error.code === 'BLOCKED_PAIR'
+    );
+  });
+
+  it('unmatch announces the cancellation to both participants (SEQ-23, m3)', async () => {
+    const calls: string[] = [];
+    const eventBus = new EventBus<MatchingEvents>();
+    eventBus.subscribe('matching.match-cancelled', (event) =>
+      calls.push(`event:${event.matchIds.join(',')}:${event.firstStudentId}:${event.secondStudentId}`)
+    );
+    const service = createMatchingService(repositoryStub(), recordingPublisher(calls), eventBus);
+
+    assert.deepEqual(await service.unmatch(actorId, matchId), { matchId });
+    assert.deepEqual(calls, [
+      `realtime:matching.match.cancelled:${actorId},${targetId}`,
+      `event:${matchId}:${actorId}:${targetId}`,
+    ]);
+  });
+
+  for (const [kind, status, code] of [
+    ['not-found', 404, 'MATCH_NOT_FOUND'],
+    ['already-cancelled', 409, 'MATCH_ALREADY_CANCELLED'],
+  ] as const) {
+    it(`maps unmatch ${kind} to ${status} ${code} without announcing`, async () => {
+      const calls: string[] = [];
       const service = createMatchingService(
-        createMatchingRepositoryStub(),
-        {
-          activateConversation: async () => {},
-          deactivateConversations: async () => {},
-        },
-        realtimePublisher
+        repositoryStub({ unmatch: async () => ({ kind }) }),
+        recordingPublisher(calls)
       );
-      await service.handleLikeCreated(event);
-    } finally {
-      if (originalInfo) Object.defineProperty(logger, 'info', originalInfo);
-      else Reflect.deleteProperty(logger, 'info');
-    }
 
-    assert.deepEqual(sharedEntries, [{
-      message: '[Matching Service] Handle like created success',
-      metadata: {
-        action: 'matching.match.created_or_reactivated',
-        actorId: event.actorId,
-        targetId: event.targetId,
-        matchId: 'match-id',
-        matched: true,
-      },
-    }]);
-  });
-
-  it('creates a match only after active-account, no-block, and reciprocal-like checks pass', async () => {
-    const calls: string[] = [];
-    const publishedEvents: any[] = [];
-    const matchingEventBusInstance = new EventBus<MatchingEvents>();
-    matchingEventBusInstance.subscribe('matching.match-created', (payload) => {
-      publishedEvents.push({ name: 'matching.match-created', payload });
+      await assert.rejects(
+        service.unmatch(actorId, matchId),
+        (error: unknown) => error instanceof AppError && error.statusCode === status && error.code === code
+      );
+      assert.deepEqual(calls, []);
     });
+  }
+
+  it('keeps working when realtime delivery fails', async () => {
     const service = createMatchingService(
-      createMatchingRepositoryStub({
-        areEligibleForMatching: async () => {
-          calls.push('check-accounts');
-          return true;
-        },
-        hasBlockBetween: async () => {
-          calls.push('check-block');
-          return false;
-        },
-        hasReciprocalLike: async () => {
-          calls.push('check-reciprocal-like');
-          return true;
-        },
-        createOrReactivateMatch: async () => {
-          calls.push('create-match');
-          return 'match-id';
-        },
-      }),
+      repositoryStub({ likeAndMatch: async () => ({ kind: 'matched', matchId, conversationId }) }),
       {
-        activateConversation: async (matchId) => {
-          calls.push(`activate-conversation:${matchId}`);
+        publishToUsers: () => {
+          throw new Error('socket server down');
         },
-        deactivateConversations: async () => {},
-      },
-      {
-        publishToUsers: (userIds, realtimeEvent) => {
-          calls.push(`publish:${userIds.join(',')}:${realtimeEvent.name}`);
-        },
-      },
-      matchingEventBusInstance
-    );
-
-    assert.equal(await service.handleLikeCreated(event), true);
-    assert.deepEqual(publishedEvents, [{
-      name: 'matching.match-created',
-      payload: {
-        matchId: 'match-id',
-        studentAId: event.actorId,
-        studentBId: event.targetId,
-      },
-    }]);
-    assert.deepEqual(calls, [
-      'check-accounts',
-      'check-block',
-      'check-reciprocal-like',
-      'create-match',
-      'activate-conversation:match-id',
-      `publish:${event.actorId},${event.targetId}:matching.match.created`,
-    ]);
-  });
-
-  it('cancels a match then asks Chat to deactivate conversations for returned match IDs', async () => {
-    const calls: string[] = [];
-    const publishedEvents: any[] = [];
-    const matchingEventBusInstance = new EventBus<MatchingEvents>();
-    matchingEventBusInstance.subscribe('matching.match-cancelled', (payload) => {
-      publishedEvents.push({ name: 'matching.match-cancelled', payload });
-    });
-    const service = createMatchingService(
-      createMatchingRepositoryStub({
-        cancelMatch: async () => {
-          calls.push('cancel-match');
-          return ['match-id'];
-        },
-      }),
-      {
-        activateConversation: async () => {},
-        deactivateConversations: async (matchIds) => {
-          calls.push(`deactivate-conversations:${matchIds.join(',')}`);
-        },
-      },
-      {
-        publishToUsers: (userIds, realtimeEvent) => {
-          calls.push(`publish:${userIds.join(',')}:${realtimeEvent.name}`);
-        },
-      },
-      matchingEventBusInstance
-    );
-
-    await service.cancelMatch(event.actorId, event.targetId);
-
-    assert.deepEqual(publishedEvents, [{
-      name: 'matching.match-cancelled',
-      payload: {
-        matchIds: ['match-id'],
-        firstStudentId: event.actorId,
-        secondStudentId: event.targetId,
-      },
-    }]);
-    assert.deepEqual(calls, [
-      'cancel-match',
-      'deactivate-conversations:match-id',
-      `publish:${event.actorId},${event.targetId}:matching.match.cancelled`,
-    ]);
-  });
-
-  it('does not create a match if either account is inactive or unverified (C2)', async () => {
-    let matchWasCreated = false;
-    const service = createMatchingService(
-      createMatchingRepositoryStub({
-        areEligibleForMatching: async () => false,
-        createOrReactivateMatch: async () => {
-          matchWasCreated = true;
-        },
-      })
-    );
-
-    assert.equal(await service.handleLikeCreated(event), false);
-    assert.equal(matchWasCreated, false);
-  });
-
-  it('does not create a match for a blocked pair or a one-sided like', async () => {
-    let matchCreateCount = 0;
-    const createMatch = async () => {
-      matchCreateCount += 1;
-    };
-    const blockedService = createMatchingService(
-      createMatchingRepositoryStub({
-        hasBlockBetween: async () => true,
-        createOrReactivateMatch: async () => { await createMatch(); return 'match-id'; },
-      })
-    );
-    const oneSidedLikeService = createMatchingService(
-      createMatchingRepositoryStub({
-        hasReciprocalLike: async () => false,
-        createOrReactivateMatch: async () => { await createMatch(); return 'match-id'; },
-      })
-    );
-
-    assert.equal(await blockedService.handleLikeCreated(event), false);
-    assert.equal(await oneSidedLikeService.handleLikeCreated(event), false);
-    assert.equal(matchCreateCount, 0);
-  });
-
-  it('announces cancelled matches without touching the repository (SEQ-24)', async () => {
-    const calls: string[] = [];
-    const matchingEventBusInstance = new EventBus<MatchingEvents>();
-    matchingEventBusInstance.subscribe('matching.match-cancelled', (payload) => {
-      calls.push(`event:${payload.matchIds.join(',')}`);
-    });
-    const service = createMatchingService(
-      createMatchingRepositoryStub({
-        cancelMatch: async () => {
-          throw new Error('announce must not cancel again');
-        },
-      }),
-      {
-        activateConversation: async () => {},
-        deactivateConversations: async () => {
-          throw new Error('announce must not deactivate again');
-        },
-      },
-      {
-        publishToUsers: (userIds, realtimeEvent) => {
-          calls.push(`publish:${userIds.join(',')}:${realtimeEvent.name}`);
-        },
-      },
-      matchingEventBusInstance
-    );
-
-    service.announceMatchesCancelled(event.actorId, event.targetId, ['match-id']);
-    service.announceMatchesCancelled(event.actorId, event.targetId, []);
-
-    assert.deepEqual(calls, [
-      `publish:${event.actorId},${event.targetId}:matching.match.cancelled`,
-      'event:match-id',
-    ]);
-  });
-
-  it('propagates repository errors to the event listener for logging', async () => {
-    const failure = new Error('database unavailable');
-    const service = createMatchingService(
-      createMatchingRepositoryStub({
-        areEligibleForMatching: async () => {
-          throw failure;
-        },
-      })
-    );
-
-    await assert.rejects(() => service.handleLikeCreated(event), failure);
-  });
-});
-
-describe('MatchingListener', () => {
-  it('handles matching asynchronously and reports failures without throwing from event emission', async () => {
-    const eventBus = new EventBus<InteractionEvents>();
-    const errors: Array<{ event: LikeCreatedEvent; error: unknown }> = [];
-    let resolveHandlerStarted: (() => void) | undefined;
-    const handlerStarted = new Promise<void>((resolve) => {
-      resolveHandlerStarted = resolve;
-    });
-    const unregister = registerMatchingListener(
-      eventBus,
-      {
-        handleLikeCreated: async () => {
-          resolveHandlerStarted?.();
-          throw new Error('matching failed');
-        },
-      },
-      (failedEvent, error) => {
-        errors.push({ event: failedEvent, error });
       }
     );
 
-    eventBus.publish('interaction.like-created', event);
-    await handlerStarted;
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    unregister();
+    assert.equal((await service.processLike(actorId, targetId)).matched, true);
+  });
 
-    assert.equal(errors.length, 1);
-    const reportedError = errors[0]?.error;
-    assert.deepEqual(errors[0]?.event, event);
-    assert.ok(reportedError instanceof Error);
-    assert.equal(reportedError.message, 'matching failed');
+  it('validates the match id parameter', () => {
+    assert.equal(MatchParamsSchema.safeParse({ matchId }).success, true);
+    assert.equal(MatchParamsSchema.safeParse({ matchId: 'nope' }).success, false);
   });
 });

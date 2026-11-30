@@ -5,12 +5,10 @@ import type { PrismaClient } from '@prisma/client';
 import { InteractionTargetParamsSchema } from '../src/modules/interaction/interaction.schemas.js';
 import { createInteractionController } from '../src/modules/interaction/interaction.controller.js';
 import { createInteractionService } from '../src/modules/interaction/interaction.service.js';
-import { EventBus } from '../src/shared/events/event-bus.js';
 import {
   createInteractionRepository as createPrismaInteractionRepository,
   type InteractionRepository,
 } from '../src/modules/interaction/interaction.repository.js';
-import type { InteractionEvents } from '../src/shared/events/interaction.events.js';
 import { AppError } from '../src/shared/errors/AppError.js';
 import { captureInfoLogs } from './helpers/capture-logger.js';
 
@@ -238,9 +236,18 @@ describe('InteractionController', () => {
   });
 });
 
+const oneWayLike = async () => ({ matched: false, matchId: null, conversationId: null });
+const unexpectedLike = async (): Promise<never> => {
+  throw new Error('processLike must not be called here.');
+};
+const noAnnouncement = () => {};
+
 describe('InteractionService', () => {
-  it('logs likes with the Interaction service source and both participant IDs', async () => {
-    const service = createInteractionService(createInteractionRepositoryStub());
+  it('logs likes with the Interaction service source, participant IDs and match result', async () => {
+    const service = createInteractionService(createInteractionRepositoryStub(), {
+      processLike: oneWayLike,
+      announceMatchesCancelled: noAnnouncement,
+    });
 
     const logs = await captureInfoLogs(async () => {
       await service.like(actorId, targetId);
@@ -252,6 +259,7 @@ describe('InteractionService', () => {
         action: 'interaction.like.created',
         actorId,
         targetId,
+        matched: false,
       },
     }]);
   });
@@ -264,7 +272,8 @@ describe('InteractionService', () => {
           repositoryWasCalled = true;
           return { actorExists: true, targetIsActive: true };
         },
-      })
+      }),
+      { processLike: unexpectedLike, announceMatchesCancelled: noAnnouncement }
     );
 
     await assert.rejects(
@@ -274,48 +283,54 @@ describe('InteractionService', () => {
     assert.equal(repositoryWasCalled, false);
   });
 
-  it('publishes the matching event only after saving the like and returns no match result', async () => {
-    const callOrder: string[] = [];
-    const eventBus = new EventBus<InteractionEvents>();
-    const publishedEvents: Array<{ actorId: string; targetId: string }> = [];
-    eventBus.subscribe('interaction.like-created', (event) => {
-      callOrder.push('publish-event');
-      publishedEvents.push(event);
+  it('returns the match result of the atomic like transaction immediately (M9, SEQ-21)', async () => {
+    const calls: string[] = [];
+    const service = createInteractionService(createInteractionRepositoryStub(), {
+      processLike: async (likeActorId, likeTargetId) => {
+        calls.push(`process:${likeActorId}:${likeTargetId}`);
+        return { matched: true, matchId: 'match-id', conversationId: 'conversation-id' };
+      },
+      announceMatchesCancelled: noAnnouncement,
     });
-    const service = createInteractionService(
-      createInteractionRepositoryStub({
-        saveInteraction: async () => {
-          callOrder.push('save-like');
-        },
-      }),
-      eventBus
-    );
 
-    assert.deepEqual(
-      await service.like(actorId, targetId),
-      { action: 'THICH' }
-    );
-    assert.deepEqual(callOrder, ['save-like', 'publish-event']);
-    assert.deepEqual(publishedEvents, [{ actorId, targetId }]);
+    assert.deepEqual(await service.like(actorId, targetId), {
+      action: 'THICH',
+      matched: true,
+      matchId: 'match-id',
+      conversationId: 'conversation-id',
+    });
+    assert.deepEqual(calls, [`process:${actorId}:${targetId}`]);
   });
 
   it('maps unavailable and blocked outcomes to API errors', async () => {
     const unavailableService = createInteractionService(
       createInteractionRepositoryStub({
         getActionEligibility: async () => ({ actorExists: true, targetIsActive: false }),
-      })
+      }),
+      { processLike: unexpectedLike, announceMatchesCancelled: noAnnouncement }
     );
-    const blockedService = createInteractionService(
-      createInteractionRepositoryStub({ hasBlockBetween: async () => true })
+    const blockedSkipService = createInteractionService(
+      createInteractionRepositoryStub({ hasBlockBetween: async () => true }),
+      { processLike: unexpectedLike, announceMatchesCancelled: noAnnouncement }
     );
+    const blockedLikeService = createInteractionService(createInteractionRepositoryStub(), {
+      processLike: async () => {
+        throw new AppError(409, 'Blocked.', 'BLOCKED_PAIR');
+      },
+      announceMatchesCancelled: noAnnouncement,
+    });
 
     await assert.rejects(
-      () => unavailableService.skip(actorId, targetId),
+      () => unavailableService.like(actorId, targetId),
       (error: unknown) => error instanceof AppError && error.statusCode === 404
     );
     await assert.rejects(
-      () => blockedService.like(actorId, targetId),
-      (error: unknown) => error instanceof AppError && error.statusCode === 409
+      () => blockedSkipService.skip(actorId, targetId),
+      (error: unknown) => error instanceof AppError && error.code === 'BLOCKED_PAIR'
+    );
+    await assert.rejects(
+      () => blockedLikeService.like(actorId, targetId),
+      (error: unknown) => error instanceof AppError && error.code === 'BLOCKED_PAIR'
     );
   });
 
@@ -331,8 +346,8 @@ describe('InteractionService', () => {
           return { kind: 'blocked', alreadyBlocked: false, cancelledMatchIds: ['match-id'] };
         },
       }),
-      undefined,
       {
+        processLike: unexpectedLike,
         announceMatchesCancelled: (first, second, matchIds) => {
           callOrder.push(`announce:${first}:${second}:${matchIds.join(',')}`);
         },
@@ -357,8 +372,8 @@ describe('InteractionService', () => {
       createInteractionRepositoryStub({
         blockStudent: async () => ({ kind: 'blocked', alreadyBlocked: true, cancelledMatchIds: [] }),
       }),
-      undefined,
       {
+        processLike: unexpectedLike,
         announceMatchesCancelled: () => {
           announced = true;
         },

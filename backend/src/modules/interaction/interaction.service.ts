@@ -5,20 +5,16 @@ import {
   interactionRepository,
   type InteractionRepository,
 } from './interaction.repository.js';
-import type { EventBus } from '../../shared/events/event-bus.js';
-import {
-  interactionEventBus,
-  type InteractionEvents,
-} from '../../shared/events/interaction.events.js';
 import {
   announceMatchesCancelled,
+  processLike,
   type MatchingService,
 } from '../matching/matching.service.js';
 
 export function createInteractionService(
   repository: InteractionRepository,
-  eventBus: EventBus<InteractionEvents> = interactionEventBus,
-  matching: Pick<MatchingService, 'announceMatchesCancelled'> = {
+  matching: Pick<MatchingService, 'processLike' | 'announceMatchesCancelled'> = {
+    processLike,
     announceMatchesCancelled,
   }
 ) {
@@ -52,20 +48,19 @@ export function createInteractionService(
     }
   }
 
-  // SEQ-20: router đã kiểm requireVerifiedStudent (C2). Lưu lượt thích rồi mới phát sự kiện;
-  // ghép đôi chạy bất đồng bộ (M9 sẽ chuyển sang transaction ở Đợt 2).
+  // SEQ-20, SEQ-21 / M9: router đã kiểm requireVerifiedStudent (C2). Lượt thích, kiểm tra
+  // thích hai chiều và tạo match chạy trong một transaction; kết quả ghép đôi trả về ngay.
   async function like(actorId: string, targetId: string) {
     await validateProfiles(actorId, targetId);
-    await ensureNotBlocked(actorId, targetId);
 
-    await repository.saveInteraction(actorId, targetId, InteractionKind.THICH);
-    eventBus.publish('interaction.like-created', { actorId, targetId });
+    const outcome = await matching.processLike(actorId, targetId);
     logger.info('[Interaction Service] Like created success', {
       action: 'interaction.like.created',
       actorId,
       targetId,
+      matched: outcome.matched,
     });
-    return { action: 'THICH' as const };
+    return { action: 'THICH' as const, ...outcome };
   }
 
   // A skip records the decision without checking for or creating a match.

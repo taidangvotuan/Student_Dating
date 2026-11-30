@@ -1,10 +1,5 @@
-import type { LikeCreatedEvent } from '../../shared/events/interaction.events.js';
+import { AppError } from '../../shared/errors/AppError.js';
 import { logger } from '../../shared/logger/logger.js';
-import {
-  activateConversation,
-  deactivateConversations,
-  type ChatLifecycle,
-} from '../chat/chat.service.js';
 import {
   matchingRepository,
   type MatchingRepository,
@@ -17,9 +12,17 @@ import {
   type MatchingEvents,
 } from '../../shared/events/matching.events.js';
 
+export interface LikeOutcome {
+  readonly matched: boolean;
+  readonly matchId: string | null;
+  readonly conversationId: string | null;
+}
+
 export interface MatchingService {
-  handleLikeCreated(event: LikeCreatedEvent): Promise<boolean>;
-  cancelMatch(firstStudentId: string, secondStudentId: string): Promise<void>;
+  /** M9 / SEQ-20, SEQ-21: xử lý lượt thích đồng bộ, trả kết quả ghép đôi ngay. */
+  processLike(actorId: string, targetId: string): Promise<LikeOutcome>;
+  /** M2 / SEQ-23: hủy ghép đôi do một thành viên yêu cầu. */
+  unmatch(studentId: string, matchId: string): Promise<{ matchId: string }>;
   /** Phát realtime + sự kiện cho các match đã hủy (gọi sau khi transaction commit). */
   announceMatchesCancelled(
     firstStudentId: string,
@@ -30,85 +33,78 @@ export interface MatchingService {
 
 export function createMatchingService(
   repository: MatchingRepository,
-  chat: ChatLifecycle = { activateConversation, deactivateConversations },
   publisher: RealtimePublisher = { publishToUsers: publishRealtimeEvent },
   eventBus: EventBus<MatchingEvents> = matchingEventBus
-) {
-  async function handleLikeCreated({ actorId, targetId }: LikeCreatedEvent): Promise<boolean> {
-    // C2 / Constraint-02: cả hai phải HOAT_DONG và DA_XAC_THUC.
-    if (!(await repository.areEligibleForMatching(actorId, targetId))) {
-      logger.info('[Matching Service] Handle like created success', {
-        action: 'matching.match.not_created',
-        actorId,
-        targetId,
-        reason: 'ineligible_account',
-        matched: false,
-      });
-      return false;
-    }
-
-    const [hasBlock, hasReciprocalLike] = await Promise.all([
-      repository.hasBlockBetween(actorId, targetId),
-      repository.hasReciprocalLike(actorId, targetId),
-    ]);
-    if (hasBlock || !hasReciprocalLike) {
-      logger.info('[Matching Service] Handle like created success', {
-        action: 'matching.match.not_created',
-        actorId,
-        targetId,
-        reason: hasBlock ? 'blocked_pair' : 'no_reciprocal_like',
-        matched: false,
-      });
-      return false;
-    }
-
-    const matchId = await repository.createOrReactivateMatch(actorId, targetId);
-    await chat.activateConversation(matchId);
+): MatchingService {
+  function publishSafely(
+    userIds: readonly string[],
+    event: Parameters<RealtimePublisher['publishToUsers']>[1],
+    context: Record<string, unknown>
+  ): void {
     try {
-      publisher.publishToUsers([actorId, targetId], {
-        name: 'matching.match.created',
-        payload: { matchId },
-      });
+      publisher.publishToUsers(userIds, event);
     } catch (error) {
-      logger.error('[Matching Service] Realtime match delivery failed', {
-        action: 'matching.match.delivery.failed',
-        actorId,
-        targetId,
-        matchId,
+      logger.error('[Matching Service] Realtime delivery failed', {
+        action: `${event.name}.delivery.failed`,
+        ...context,
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    logger.info('[Matching Service] Handle like created success', {
-      action: 'matching.match.created_or_reactivated',
-      actorId,
-      targetId,
-      matchId,
-      matched: true,
-    });
-
-    eventBus.publish('matching.match-created', {
-      matchId,
-      studentAId: actorId,
-      studentBId: targetId,
-    });
-
-    return true;
   }
 
-  async function cancelMatch(
-    firstStudentId: string,
-    secondStudentId: string
-  ): Promise<void> {
-    const matchIds = await repository.cancelMatch(firstStudentId, secondStudentId);
-    await chat.deactivateConversations(matchIds);
-    announceMatchesCancelled(firstStudentId, secondStudentId, matchIds);
-    logger.info('[Matching Service] Cancel match success', {
-      action: 'matching.match.cancelled',
-      actorId: firstStudentId,
-      targetId: secondStudentId,
-      matchIds,
-      count: matchIds.length,
+  async function processLike(actorId: string, targetId: string): Promise<LikeOutcome> {
+    const result = await repository.likeAndMatch(actorId, targetId);
+
+    switch (result.kind) {
+      case 'blocked':
+        throw new AppError(
+          409,
+          'Interaction is not allowed because one profile has blocked the other.',
+          'BLOCKED_PAIR'
+        );
+      case 'liked':
+        // Constraint-05 (thích 1 chiều không gửi thông báo).
+        return { matched: false, matchId: null, conversationId: null };
+      case 'already-matched':
+        return { matched: true, matchId: result.matchId, conversationId: result.conversationId };
+      case 'matched':
+        // Chỉ phát sự kiện khi match vừa được tạo/kích hoạt lại trong transaction này (M9).
+        publishSafely(
+          [actorId, targetId],
+          { name: 'matching.match.created', payload: { matchId: result.matchId } },
+          { actorId, targetId, matchId: result.matchId }
+        );
+        eventBus.publish('matching.match-created', {
+          matchId: result.matchId,
+          studentAId: actorId,
+          studentBId: targetId,
+        });
+        logger.info('[Matching Service] Match created', {
+          action: 'matching.match.created',
+          actorId,
+          targetId,
+          matchId: result.matchId,
+        });
+        return { matched: true, matchId: result.matchId, conversationId: result.conversationId };
+    }
+  }
+
+  async function unmatch(studentId: string, matchId: string) {
+    const result = await repository.unmatch(studentId, matchId);
+    if (result.kind === 'not-found') {
+      throw new AppError(404, 'Match not found.', 'MATCH_NOT_FOUND');
+    }
+    if (result.kind === 'already-cancelled') {
+      throw new AppError(409, 'The match has already been cancelled.', 'MATCH_ALREADY_CANCELLED');
+    }
+
+    announceMatchesCancelled(studentId, result.otherStudentId, [result.matchId]);
+    logger.info('[Matching Service] Unmatch success', {
+      action: 'matching.match.unmatched',
+      studentId,
+      matchId: result.matchId,
     });
+    return { matchId: result.matchId };
   }
 
   function announceMatchesCancelled(
@@ -117,21 +113,12 @@ export function createMatchingService(
     matchIds: readonly string[]
   ): void {
     if (matchIds.length === 0) return;
-    try {
-      publisher.publishToUsers([firstStudentId, secondStudentId], {
-        name: 'matching.match.cancelled',
-        payload: { matchIds },
-      });
-    } catch (error) {
-      logger.error('[Matching Service] Realtime match cancellation delivery failed', {
-        action: 'matching.match.cancellation_delivery.failed',
-        actorId: firstStudentId,
-        targetId: secondStudentId,
-        matchIds,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-
+    publishSafely(
+      [firstStudentId, secondStudentId],
+      { name: 'matching.match.cancelled', payload: { matchIds } },
+      { actorId: firstStudentId, targetId: secondStudentId, matchIds }
+    );
+    // Notification listener tạo HUY_GHEP_DOI cho cả hai (m3).
     eventBus.publish('matching.match-cancelled', {
       matchIds,
       firstStudentId,
@@ -139,10 +126,10 @@ export function createMatchingService(
     });
   }
 
-  return { handleLikeCreated, cancelMatch, announceMatchesCancelled };
+  return { processLike, unmatch, announceMatchesCancelled };
 }
 
 const matchingService = createMatchingService(matchingRepository);
-export const handleLikeCreated = matchingService.handleLikeCreated;
-export const cancelMatch = matchingService.cancelMatch;
+export const processLike = matchingService.processLike;
+export const unmatch = matchingService.unmatch;
 export const announceMatchesCancelled = matchingService.announceMatchesCancelled;
