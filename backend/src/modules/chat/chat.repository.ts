@@ -1,4 +1,5 @@
 import {
+  AccountStatus,
   ConversationStatus,
   MatchStatus,
   MessageStatus,
@@ -97,7 +98,8 @@ export interface MessagePage {
 export type SendMessageResult =
   | { readonly kind: 'created'; readonly message: ChatMessage; readonly recipientId: string }
   | { readonly kind: 'not-found' }
-  | { readonly kind: 'inactive' };
+  | { readonly kind: 'inactive' }
+  | { readonly kind: 'participant-unavailable' };
 
 export type DeletedChatMessage = Omit<ChatMessage, 'body' | 'status' | 'deletedAt'> & {
   readonly body: null;
@@ -424,6 +426,8 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
                 status: true,
                 studentAId: true,
                 studentBId: true,
+                studentA: { select: { student: { select: { accountStatus: true } } } },
+                studentB: { select: { student: { select: { accountStatus: true } } } },
               },
             },
           },
@@ -434,6 +438,13 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
           conversation.match.status === MatchStatus.DA_HUY
         ) {
           return { kind: 'inactive' };
+        }
+        // C1 / Constraint-05 / SEQ-22: tài khoản bị khóa (gửi hoặc nhận) không nhắn tin được.
+        if (
+          conversation.match.studentA.student.accountStatus !== AccountStatus.HOAT_DONG ||
+          conversation.match.studentB.student.accountStatus !== AccountStatus.HOAT_DONG
+        ) {
+          return { kind: 'participant-unavailable' };
         }
 
         const sentAt = new Date();

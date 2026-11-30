@@ -20,6 +20,12 @@ import {
 export interface MatchingService {
   handleLikeCreated(event: LikeCreatedEvent): Promise<boolean>;
   cancelMatch(firstStudentId: string, secondStudentId: string): Promise<void>;
+  /** Phát realtime + sự kiện cho các match đã hủy (gọi sau khi transaction commit). */
+  announceMatchesCancelled(
+    firstStudentId: string,
+    secondStudentId: string,
+    matchIds: readonly string[]
+  ): void;
 }
 
 export function createMatchingService(
@@ -29,12 +35,13 @@ export function createMatchingService(
   eventBus: EventBus<MatchingEvents> = matchingEventBus
 ) {
   async function handleLikeCreated({ actorId, targetId }: LikeCreatedEvent): Promise<boolean> {
-    if (!(await repository.areAccountsActive(actorId, targetId))) {
+    // C2 / Constraint-02: cả hai phải HOAT_DONG và DA_XAC_THUC.
+    if (!(await repository.areEligibleForMatching(actorId, targetId))) {
       logger.info('[Matching Service] Handle like created success', {
         action: 'matching.match.not_created',
         actorId,
         targetId,
-        reason: 'inactive_account',
+        reason: 'ineligible_account',
         matched: false,
       });
       return false;
@@ -94,28 +101,7 @@ export function createMatchingService(
   ): Promise<void> {
     const matchIds = await repository.cancelMatch(firstStudentId, secondStudentId);
     await chat.deactivateConversations(matchIds);
-    if (matchIds.length > 0) {
-      try {
-        publisher.publishToUsers([firstStudentId, secondStudentId], {
-          name: 'matching.match.cancelled',
-          payload: { matchIds },
-        });
-      } catch (error) {
-        logger.error('[Matching Service] Realtime match cancellation delivery failed', {
-          action: 'matching.match.cancellation_delivery.failed',
-          actorId: firstStudentId,
-          targetId: secondStudentId,
-          matchIds,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-
-      eventBus.publish('matching.match-cancelled', {
-        matchIds,
-        firstStudentId,
-        secondStudentId,
-      });
-    }
+    announceMatchesCancelled(firstStudentId, secondStudentId, matchIds);
     logger.info('[Matching Service] Cancel match success', {
       action: 'matching.match.cancelled',
       actorId: firstStudentId,
@@ -125,9 +111,38 @@ export function createMatchingService(
     });
   }
 
-  return { handleLikeCreated, cancelMatch };
+  function announceMatchesCancelled(
+    firstStudentId: string,
+    secondStudentId: string,
+    matchIds: readonly string[]
+  ): void {
+    if (matchIds.length === 0) return;
+    try {
+      publisher.publishToUsers([firstStudentId, secondStudentId], {
+        name: 'matching.match.cancelled',
+        payload: { matchIds },
+      });
+    } catch (error) {
+      logger.error('[Matching Service] Realtime match cancellation delivery failed', {
+        action: 'matching.match.cancellation_delivery.failed',
+        actorId: firstStudentId,
+        targetId: secondStudentId,
+        matchIds,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    eventBus.publish('matching.match-cancelled', {
+      matchIds,
+      firstStudentId,
+      secondStudentId,
+    });
+  }
+
+  return { handleLikeCreated, cancelMatch, announceMatchesCancelled };
 }
 
 const matchingService = createMatchingService(matchingRepository);
 export const handleLikeCreated = matchingService.handleLikeCreated;
 export const cancelMatch = matchingService.cancelMatch;
+export const announceMatchesCancelled = matchingService.announceMatchesCancelled;

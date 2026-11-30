@@ -1,12 +1,17 @@
 import {
+  AccountStatus,
   InteractionKind,
   MatchStatus,
+  VerificationStatus,
   type PrismaClient,
 } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
 
 export interface MatchingRepository {
-  areAccountsActive(firstStudentId: string, secondStudentId: string): Promise<boolean>;
+  /**
+   * C2 / Constraint-02 / SEQ-21: cả hai phải HOAT_DONG và đã được duyệt thẻ SV (DA_XAC_THUC).
+   */
+  areEligibleForMatching(firstStudentId: string, secondStudentId: string): Promise<boolean>;
   hasBlockBetween(firstStudentId: string, secondStudentId: string): Promise<boolean>;
   hasReciprocalLike(firstStudentId: string, secondStudentId: string): Promise<boolean>;
   createOrReactivateMatch(firstStudentId: string, secondStudentId: string): Promise<string>;
@@ -20,16 +25,15 @@ function orderedPair(firstStudentId: string, secondStudentId: string) {
 
 export function createMatchingRepository(client: PrismaClient = prisma): MatchingRepository {
   return {
-    async areAccountsActive(firstStudentId, secondStudentId) {
-      const students = await client.student.findMany({
-        where: { id: { in: [firstStudentId, secondStudentId] } },
-        select: { id: true, accountStatus: true },
+    async areEligibleForMatching(firstStudentId, secondStudentId) {
+      const eligibleCount = await client.student.count({
+        where: {
+          id: { in: [firstStudentId, secondStudentId] },
+          accountStatus: AccountStatus.HOAT_DONG,
+          verification: { is: { status: VerificationStatus.DA_XAC_THUC } },
+        },
       });
-
-      return (
-        students.length === 2 &&
-        students.every((student) => student.accountStatus === 'HOAT_DONG')
-      );
+      return firstStudentId !== secondStudentId && eligibleCount === 2;
     },
 
     async hasBlockBetween(firstStudentId, secondStudentId) {

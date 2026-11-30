@@ -539,6 +539,8 @@ describe('Chat service', () => {
               status: 'DA_GHEP_DOI',
               studentAId: userId,
               studentBId: recipientId,
+              studentA: { student: { accountStatus: 'HOAT_DONG' } },
+              studentB: { student: { accountStatus: 'HOAT_DONG' } },
             },
           }),
           updateMany: async () => ({ count: 1 }),
@@ -555,6 +557,50 @@ describe('Chat service', () => {
         { kind: 'created', recipientId, message }
       );
     });
+
+    for (const lockedSide of ['sender', 'recipient'] as const) {
+      it(`does not create a message when the ${lockedSide} account is locked (C1, Constraint-05)`, async () => {
+        let messageCreateAttempted = false;
+        const transaction = {
+          conversation: {
+            findFirst: async () => ({
+              id: conversationId,
+              status: ConversationStatus.HOAT_DONG,
+              match: {
+                status: 'DA_GHEP_DOI',
+                studentAId: userId,
+                studentBId: recipientId,
+                studentA: {
+                  student: { accountStatus: lockedSide === 'sender' ? 'TAM_KHOA' : 'HOAT_DONG' },
+                },
+                studentB: {
+                  student: {
+                    accountStatus: lockedSide === 'recipient' ? 'KHOA_VINH_VIEN' : 'HOAT_DONG',
+                  },
+                },
+              },
+            }),
+            updateMany: async () => ({ count: 1 }),
+          },
+          message: {
+            create: async () => {
+              messageCreateAttempted = true;
+              throw new Error('Locked participants must not receive messages.');
+            },
+          },
+        };
+        const repository = createChatRepository({
+          $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) =>
+            operation(transaction),
+        } as unknown as PrismaClient);
+
+        assert.deepEqual(
+          await repository.sendMessage(userId, conversationId, 'Hello'),
+          { kind: 'participant-unavailable' }
+        );
+        assert.equal(messageCreateAttempted, false);
+      });
+    }
 
     it('distinguishes a cancelled match from a missing conversation when sending', async () => {
       let messageCreateAttempted = false;
@@ -812,6 +858,27 @@ describe('Chat service', () => {
       service.sendMessage(userId, conversationId, 'Hello'),
       (error: unknown) => error instanceof AppError && error.statusCode === 409
     );
+  });
+
+  it('maps a locked participant to 409 PARTICIPANT_UNAVAILABLE without publishing (C1)', async () => {
+    let published = false;
+    const service = createChatService(
+      createRepositoryStub({
+        sendMessage: async () => ({ kind: 'participant-unavailable' }),
+      }),
+      createRealtimePublisherStub(() => {
+        published = true;
+      })
+    );
+
+    await assert.rejects(
+      service.sendMessage(userId, conversationId, 'Hello'),
+      (error: unknown) =>
+        error instanceof AppError &&
+        error.statusCode === 409 &&
+        error.code === 'PARTICIPANT_UNAVAILABLE'
+    );
+    assert.equal(published, false);
   });
 
   it('prevents deleting another participant’s message', async () => {
