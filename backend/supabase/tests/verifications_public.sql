@@ -13,8 +13,13 @@ begin
     'The old verification table must not remain in student_private';
   assert to_regclass('public.students') is not null,
     'Student accounts must remain in public';
-  assert to_regclass('student_private.profile_locations') is not null,
-    'Exact profile locations must remain in student_private';
+  -- M1: profile_locations chuyển sang public cho khớp Prisma; vẫn không lộ qua Data API.
+  assert to_regclass('public.profile_locations') is not null,
+    'Profile locations must be in public for Prisma and discovery queries';
+  assert to_regclass('student_private.profile_locations') is null,
+    'The old profile location table must not remain in student_private';
+  assert (select relrowsecurity from pg_class where oid = 'public.profile_locations'::regclass),
+    'Profile location RLS must remain enabled';
   assert (select relrowsecurity from pg_class where oid = 'public.verifications'::regclass),
     'Verification RLS must remain enabled';
   assert exists (
@@ -27,6 +32,8 @@ begin
     foreach operation in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE'] loop
       assert not has_table_privilege(api_role, 'public.verifications', operation),
         'Verification data must remain accessible only through the backend';
+      assert not has_table_privilege(api_role, 'public.profile_locations', operation),
+        'Exact profile locations must remain accessible only through the backend';
     end loop;
   end loop;
 end;
