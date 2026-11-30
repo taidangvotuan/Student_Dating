@@ -16,7 +16,8 @@
 7. [Notification Endpoints](#notification-endpoints)
 8. [User Endpoints](#user-endpoints)
 9. [Report Endpoints](#report-endpoints)
-10. [Enum Reference](#enum-reference)
+10. [Đợt 2 Endpoints](#đợt-2-endpoints): photos, location, privacy, public profile, unmatch, hide conversation, moderation, admin
+11. [Enum Reference](#enum-reference)
 
 ---
 
@@ -326,37 +327,7 @@ Replace the authenticated user's interest selections. Submit an empty array to c
 
 ### `PUT /api/profile/preferences`
 
-Upsert the authenticated user's search preferences.
-
-**Request Body:**
-
-| Field | Type | Constraints |
-|-------|------|-------------|
-| `minAge` | `number` | ≥ 16, ≤ `maxAge` |
-| `maxAge` | `number` | ≤ 100 |
-| `preferredGender` | `string \| null` | Free text or null |
-| `preferredFaculty` | `string \| null` | Free text or null |
-| `maxDistanceKm` | `number` | ≥ 1, ≤ 500 |
-| `verifiedOnly` | `boolean` | — |
-
-```json
-{
-  "minAge": 18,
-  "maxAge": 25,
-  "preferredGender": "Nữ",
-  "preferredFaculty": null,
-  "maxDistanceKm": 10,
-  "verifiedOnly": false
-}
-```
-
-**Response `200`:**
-```json
-{
-  "status": "success",
-  "data": { "preferences": { "...upserted fields..." } }
-}
-```
+Alias of `PUT /api/discovery/criteria` (M13, SEQ-18). Both routes use the same schema and the same service, so they cannot drift apart. See below.
 
 ---
 
@@ -364,14 +335,22 @@ Upsert the authenticated user's search preferences.
 
 Get the authenticated user's discovery search criteria. If no criteria have
 been saved yet, defaults are returned (`minAge: 18`, `maxAge: 100`,
-`maxDistanceKm: null`, `verifiedOnly: true`).
+`maxDistanceKm: null`, `verifiedOnly: true`, `interestIds: []`).
 
 ### `PUT /api/discovery/criteria`
 
-Update one or more discovery criteria. Omitted fields remain unchanged; nullable
-filters (`preferredGender`, `preferredFaculty`, and `maxDistanceKm`) can be
-cleared by sending `null`. The effective minimum age cannot exceed the maximum
-age.
+Update one or more discovery criteria (M13, SEQ-18). Omitted fields remain unchanged. Nullable filters can be cleared by sending `null`. `interestIds` replaces the whole list (`[]` clears it). The effective minimum age cannot exceed the maximum age. Unknown fields are rejected.
+
+| Field | Type | Effect in the feed |
+|-------|------|--------------------|
+| `minAge`, `maxAge` | `number` 18–100 | Hard filter |
+| `preferredGender` | `string \| null` | Hard filter when set |
+| `preferredFaculty` | `string \| null` | Hard filter when set |
+| `preferredCohort` | `string \| null` | Hard filter when set (khóa học) |
+| `preferredLop` | `string \| null` | Hard filter when set (lớp) |
+| `interestIds` | `uuid[]` (≤ 10, active) | Candidate must share at least one interest |
+| `maxDistanceKm` | `number \| null` 1–1000 | Hard filter, **ignored** while the viewer has no location (M14) |
+| `verifiedOnly` | `boolean` | Only `DA_XAC_THUC` candidates |
 
 **Request Body:**
 ```json
@@ -379,13 +358,30 @@ age.
   "minAge": 18,
   "maxAge": 25,
   "preferredGender": "Nữ",
-  "preferredFaculty": null,
+  "preferredCohort": "K19",
+  "interestIds": ["uuid"],
   "maxDistanceKm": 10,
-  "verifiedOnly": false
+  "verifiedOnly": true
 }
 ```
 
-Both endpoints return `{ "status": "success", "data": { ...criteria } }`.
+Both endpoints return `{ "status": "success", "data": { ...criteria } }`. Inactive or unknown interests return `422 INTEREST_INVALID`.
+
+### `GET /api/discovery`
+
+Ranked feed (query `limit` 1–50, `offset`). Ranking weights come from the `trong_so_xep_hang` setting (M11). Each item only contains the fields the owner allows in `cauHinhHienThi` (M15). Hidden fields are **omitted** from the JSON, not returned as `null`. `avatarUrl` is a 1-hour signed URL of the owner's best **approved** photo (M5), or `null`.
+
+```json
+{
+  "studentId": "uuid",
+  "fullName": "Trần Thị B",
+  "avatarUrl": "https://...signed...",
+  "gender": "Nữ",
+  "faculty": "Hệ thống Thông tin",
+  "interests": ["Chạy bộ"],
+  "distanceKm": 1.1
+}
+```
 
 ---
 
@@ -412,12 +408,15 @@ actor. These endpoints do not require a request body.
 A blocked pair cannot like or skip each other (`409 BLOCKED_PAIR`). Acting on
 your own profile returns `422 SELF_INTERACTION`.
 
-**Response `200` (like):**
+**Response `200` (like):** since M9 the like, the reciprocal-like check and the match/conversation creation run in one transaction (with a per-pair advisory lock), so the result is returned immediately. `matching.match.created` and the `GHEP_DOI` notification are only emitted when this like created or reactivated the match. Like/skip are rate limited (200 per hour, `429 RATE_LIMITED`).
 ```json
 {
   "status": "success",
   "data": {
-    "action": "THICH"
+    "action": "THICH",
+    "matched": true,
+    "matchId": "uuid",
+    "conversationId": "uuid"
   }
 }
 ```
@@ -458,15 +457,23 @@ List all globally available, active interest tags.
 
 ## Media Endpoints
 
-All `/api/media` endpoints require `Authorization: Bearer <token>`. Media uploads use the private Supabase Storage bucket `media`; files are limited to 5 MB and `image/jpeg`, `image/png`, or `image/webp`.
+All `/api/media` endpoints require `Authorization: Bearer <token>`. Files are limited to 5 MB and `image/jpeg`, `image/png`, or `image/webp`. The endpoint is rate limited (30 per hour, `429 RATE_LIMITED`).
 
 ### `POST /api/media/upload-url`
 
-Request a one-time signed upload URL. The server generates a unique object path under the authenticated user's ID; clients cannot choose the bucket or path.
+Request a one-time signed upload URL. The server picks the bucket and a unique object path under the authenticated user's ID from `purpose` (M17); clients cannot choose the bucket or path.
+
+| `purpose` | Bucket | Path | Then call |
+|-----------|--------|------|-----------|
+| `ANH_HO_SO` (default) | `media-content` | `<user-id>/<id>.<ext>` | `POST /api/profile/photos` |
+| `THE_SINH_VIEN` | `private-documents` | `<user-id>/the-sinh-vien/<id>.<ext>` | `POST /api/users/verification` |
+| `BANG_CHUNG` | `private-documents` | `<user-id>/bang-chung/<id>.<ext>` | `POST /api/reports` |
+
+`private-documents` is private: student cards and evidence are only shown to moderators as 5-minute signed URLs.
 
 **Request:**
 ```json
-{ "contentType": "image/webp" }
+{ "contentType": "image/webp", "purpose": "ANH_HO_SO" }
 ```
 
 **Response `200`:**
@@ -474,7 +481,8 @@ Request a one-time signed upload URL. The server generates a unique object path 
 {
   "status": "success",
   "data": {
-    "bucket": "media",
+    "bucket": "media-content",
+    "purpose": "ANH_HO_SO",
     "path": "<authenticated-user-id>/<generated-id>.webp",
     "signedUrl": "https://<project>.supabase.co/storage/v1/object/upload/sign/...",
     "token": "<signed-upload-token>",
@@ -824,12 +832,14 @@ Returns the authenticated user's student verification record.
 
 ### `POST /api/users/verification`
 
-Submit or resubmit a student card/CCCD image URL for moderator review. Only HTTPS URLs are accepted. Users with `DA_XAC_THUC` or an existing `CHO_DUYET` submission cannot submit again.
+Submit or resubmit a student card image for moderator review (M17, SEQ-13). First upload the image with `POST /api/media/upload-url` (`purpose: "THE_SINH_VIEN"`), then send its `path`. The path must be `<your-id>/the-sinh-vien/<file>` and the file must exist (`422 FILE_PATH_NOT_OWNED`, `422 FILE_NOT_FOUND`). External URLs are no longer accepted. Users with `DA_XAC_THUC` or an existing `CHO_DUYET` submission cannot submit again.
 
 **Request:**
 ```json
-{ "cardUrl": "https://storage.example.edu/student-card/uuid.jpg" }
+{ "cardPath": "<your-id>/the-sinh-vien/<file>.jpg" }
 ```
+
+Responses contain `cardPath` and `cardUrl`, a 5-minute signed URL. Records created before Đợt 2 that still hold an external HTTPS URL return it unchanged.
 
 **Response `200`:**
 ```json
@@ -914,97 +924,188 @@ All report endpoints require a valid Supabase access token. Creating a report is
 
 ### `POST /api/reports`
 
-Creates a report ticket for another user. A report contains the reporter, reported student, reason, optional context, and one to five HTTPS evidence URLs. Duplicate active reports with the same reporter, target, and context are rejected.
+Creates a report ticket for another user (SEQ-25). Rate limited to 10 per hour (`429 RATE_LIMITED`). Duplicate active reports with the same reporter, target and context are rejected (`409 REPORT_DUPLICATE`).
+
+- **Context (M6):** `context.type` is `PROFILE`, `PHOTO`, `MESSAGE`, `CONVERSATION`, `INTERACTION`, `MATCH` or `OTHER`. `PHOTO`, `MESSAGE`, `CONVERSATION` and `MATCH` require `context.id`. The server checks that the item belongs to the reported student and that the reporter can see it. For example, a message must have been sent **by** the reported student in a conversation **with** the reporter. Otherwise it returns `422 REPORT_CONTEXT_INVALID`. The content is captured (`snapshot`) at report time, so moderators can still see it after the sender deletes it.
+- **Evidence (M17, m9):** `evidencePaths` holds 0–5 files uploaded with `purpose: "BANG_CHUNG"` (`<your-id>/bang-chung/<file>`). Evidence is optional when a `context` is given, but at least one of the two is required.
 
 **Request:**
 ```json
 {
   "reportedStudentId": "uuid",
-  "reasonCategory": "NOI_DUNG_KHONG_PHU_HOP",
-  "reasonNote": "The reported content violates the community rules.",
-  "context": {
-    "type": "MESSAGE",
-    "id": "uuid",
-    "metadata": {
-      "conversationId": "uuid"
-    }
-  },
-  "evidenceUrls": [
-    "https://storage.example.com/evidence/screenshot.png"
-  ]
+  "reasonCategory": "QUAY_ROI",
+  "reasonNote": "Nhắn tin quấy rối nhiều lần.",
+  "context": { "type": "MESSAGE", "id": "message-uuid" },
+  "evidencePaths": ["<your-id>/bang-chung/<file>.png"]
 }
 ```
 
-`context.type` may be `PROFILE`, `MESSAGE`, `CONVERSATION`, `INTERACTION`, `MATCH`, or `OTHER`. `reasonNote` and context are optional; evidence URLs must use HTTPS.
-
-**Response `201`:**
-```json
-{
-  "status": "success",
-  "data": {
-    "id": "uuid",
-    "reporterId": "uuid",
-    "reportedStudentId": "uuid",
-    "reasonCategory": "NOI_DUNG_KHONG_PHU_HOP",
-    "reasonNote": "The reported content violates the community rules.",
-    "context": {
-      "type": "MESSAGE",
-      "id": "uuid",
-      "metadata": { "conversationId": "uuid" }
-    },
-    "status": "CHO_DUYET",
-    "createdAt": "2026-11-15T10:00:00.000Z",
-    "updatedAt": "2026-11-15T10:00:00.000Z",
-    "evidenceUrls": ["https://storage.example.com/evidence/screenshot.png"],
-    "history": []
-  }
-}
-```
+**Response `201`:** a report summary (`id`, `status: "CHO_DUYET"`, `assigneeId`, `evidenceCount`, `history`, `sanctions`). Evidence URLs and the snapshot are only shown to moderators.
 
 ### `GET /api/reports`
 
-Requires the `MODERATOR` role. Lists report tickets with cursor pagination.
-
-**Query parameters:** `status` (optional), `limit` (1–100, default `20`), `cursor` (optional UUID).
-
-**Response `200`:**
-```json
-{
-  "status": "success",
-  "data": {
-    "items": [],
-    "nextCursor": null
-  }
-}
-```
+Requires the `MODERATOR` role. Query: `status` (optional, default = active), `assigned` = `all` (default) \| `me` \| `unassigned` (M7), `limit` (1–100), `cursor`.
 
 ### `GET /api/reports/:reportId`
 
-Requires the `MODERATOR` role. Returns the report ticket, evidence URLs, and append-only processing history.
+Requires the `MODERATOR` role. Returns the summary plus:
+- `evidences`: `[{ position, url }]`, with 5-minute signed URLs (M17);
+- `snapshot`: the content captured at report time (M6). For photos it includes a signed `url`.
+
+### `POST /api/reports/:reportId/claim`
+
+Requires the `MODERATOR` role (M7, SEQ-26 step 2). Assigns an unassigned active report to the caller and moves it to `DANG_XU_LY`. Writes `report_histories` and `lich_su_xu_ly` (`NHAN_XU_LY_BAO_CAO`). Claiming a report you already own is a no-op. Returns `409 REPORT_ASSIGNED_TO_OTHER` if another moderator owns it, `409 REPORT_CLOSED` for terminal reports.
 
 ### `PATCH /api/reports/:reportId/status`
 
-Requires the `MODERATOR` role. Updates the report status and, in the same transaction, writes a `report_histories` record and a `lich_su_xu_ly` record (`XU_LY_BAO_CAO`) containing the reviewer, previous/new status, timestamp, and optional decision/action/note.
+Requires the `MODERATOR` role (C3, M6, M8, SEQ-26). An assigned report can only be processed by its assignee (`409 REPORT_ASSIGNED_TO_OTHER`). Sending `DANG_XU_LY` is equivalent to claiming the report.
 
-**Request:**
+| `status` | Required fields | Effect |
+|----------|-----------------|--------|
+| `DANG_XU_LY` | — | Claims the report |
+| `DA_XU_LY` | `decision`, `sanction` | Applies the sanction **in the same transaction** as the report update |
+| `BAC_BO` | `note` (the reason) | Dismisses the report; `sanction` is not allowed |
+
+`sanction`:
+
+| `bienPhap` | Extra fields | Effect on the reported student |
+|------------|--------------|--------------------------------|
+| `CANH_CAO` | — | Warning recorded only |
+| `AN_NOI_DUNG` | `noiDungBiAn: { type: "PROFILE" \| "PHOTO" \| "MESSAGE" \| "BIO", id }` | Profile → `BI_KHOA`; photo/bio → `BI_AN`; message → deleted (the snapshot keeps the original). The content must belong to the student (`CONTENT_NOT_OWNED` / `CONTENT_NOT_FOUND`) |
+| `TAM_KHOA` | `khoaDen` (future, ≤ 365 days) | Account `TAM_KHOA` until `khoaDen`; all matches cancelled, conversations closed, sockets disconnected. A job unlocks it automatically |
+| `KHOA_VINH_VIEN` | — | Account `KHOA_VINH_VIEN`; all matches cancelled, sockets disconnected |
+
 ```json
 {
   "status": "DA_XU_LY",
-  "decision": "Violation confirmed.",
-  "action": "Account temporarily suspended.",
-  "note": "Evidence was reviewed and action was applied."
+  "decision": "Quấy rối có bằng chứng tin nhắn.",
+  "sanction": { "bienPhap": "TAM_KHOA", "khoaDen": "2027-01-15T00:00:00.000Z" },
+  "note": "Lần vi phạm thứ hai."
 }
 ```
 
-Allowed statuses are `DANG_XU_LY`, `DA_XU_LY`, and `BAC_BO`. When status is `DA_XU_LY`, both `decision` and `action` are required. Reports transition transactionally with their history record.
+Every review writes `report_histories` (with `action` = `bienPhap`), `bien_phap_xu_ly` (for sanctions) and `lich_su_xu_ly` (`XU_LY_BAO_CAO` and `AP_DUNG_BIEN_PHAP`) in one transaction. After the commit, the sanctioned student receives an `XU_LY_VI_PHAM` notification (M8) and the reporter receives `BAO_CAO_CAP_NHAT`. Moderators and admins cannot be sanctioned (`409 TARGET_IS_STAFF`); demote them first.
 
 ---
+
+## Đợt 2 Endpoints
+
+### Profile photos (M5, M17, SEQ-16)
+
+| Method & path | Description |
+|---------------|-------------|
+| `GET /api/profile/photos` | Own photos with `trangThaiDuyet`, `lyDoDuyet` and a 1-hour signed `url` |
+| `POST /api/profile/photos` | `{ "path": "<your-id>/<file>", "laAnhDaiDien": false }`. The file must exist in `media-content`. New photos are `CHO_DUYET` until a moderator approves them. Max 6 photos (`409 PHOTO_LIMIT_REACHED`) |
+| `PUT /api/profile/photos/:photoId/avatar` | Use a pending or approved photo as the profile picture (`409 PHOTO_NOT_ALLOWED` for rejected/hidden) |
+| `DELETE /api/profile/photos/:photoId` | Deletes the photo and the stored file |
+
+Only `DA_DUYET` photos are visible to other students.
+
+### Bio moderation (M5, M4)
+
+`PATCH /api/profile` with a new `bio` no longer changes the public bio immediately. The text goes to the moderation queue (`kiemDuyetGioiThieu`, status `CHO_DUYET`), and `profiles.bio` keeps the last approved text. `bio: ""` clears the bio without review. `bio` and `connectionGoal` are checked against the banned keywords/domains in `cau_hinh_he_thong` (`422 CONTENT_BLOCKED`). The same check applies to chat messages.
+
+### `PUT /api/profile/location` · `DELETE /api/profile/location` (M14)
+
+`{ "latitude": 10.8704, "longitude": 106.8033 }`. Coordinates are rounded to 2 decimals (~1 km) before being stored. `DELETE` removes the location. Without a location, the distance criterion is ignored in the feed.
+
+### `PUT /api/profile/privacy` (M15, Constraint-06)
+
+Partial update of the per-field visibility flags; the response is the full setting.
+
+```json
+{ "tuoi": false, "lop": true }
+```
+
+Fields: `tuoi`, `gioiTinh`, `khoa`, `khoaHoc`, `lop`, `gioiThieu`, `mucTieuKetNoi`, `soThich`, `khoangCach` (booleans). Defaults: all `true` except `lop`. The full name is always shown. Phone number and exact birth date are never shown to others. Since Đợt 2, clients cannot read `profiles` or `profile_interests` through the Supabase Data API.
+
+### `GET /api/profile/:studentId` (M15)
+
+Another student's public profile, filtered by their privacy settings. Includes approved `photos` (signed URLs), `avatarUrl`, `distanceKm` (if both shared a location and the owner allows it), and `matched`. Visible when the profile is `CON_HOAT_DONG` with a `HOAT_DONG` account, or when both students are still matched. Blocked pairs and invisible profiles get `404`.
+
+### `GET /api/profile/interests`
+
+Active interests with their group: `[{ "id", "name", "group": { "id", "ten" } | null }]`.
+
+### `POST /api/matches/:matchId/unmatch` (M2, SEQ-23, State-KetNoi)
+
+Only a participant can unmatch (`404 MATCH_NOT_FOUND` otherwise). In one transaction: match → `DA_HUY`, conversation → `KHONG_HOAT_DONG`, likes deleted in both directions (they must like each other again to re-match). After commit, both receive `matching.match.cancelled` (realtime) and a `HUY_GHEP_DOI` notification. A second call returns `409 MATCH_ALREADY_CANCELLED`. Rate limited (30 per hour).
+
+**Response `200`:** `{ "matchId": "uuid", "status": "DA_HUY" }`
+
+### `DELETE /api/chat/:conversationId` (M3, SEQ-22)
+
+Deletes the conversation **for the caller only**: it disappears from their list, and earlier messages are no longer returned to them. The other participant is not affected. A new message in the conversation brings it back (with only the new messages). Rate limit for sending messages: 60 per minute.
+
+**Response `200`:** `{ "conversationId": "uuid", "hidden": true }`
+
+### Content moderation, MODERATOR only (M5, SEQ-27)
+
+| Method & path | Description |
+|---------------|-------------|
+| `GET /api/moderation/content/photos?status=CHO_DUYET&limit&cursor` | Photo queue with signed URLs and the owner's name |
+| `GET /api/moderation/content/bios?status=CHO_DUYET&limit&cursor` | Bio queue |
+| `PATCH /api/moderation/content/photos/:photoId` | `{ "decision": "DUYET" \| "TU_CHOI" \| "AN", "reason"? }` |
+| `PATCH /api/moderation/content/bios/:itemId` | Same body; `DUYET` publishes the text to `profiles.bio` |
+
+`TU_CHOI` and `AN` require `reason`. Allowed transitions: `CHO_DUYET → DA_DUYET | TU_CHOI | BI_AN`, `DA_DUYET → BI_AN` (`409 INVALID_CONTENT_TRANSITION` otherwise). Each decision writes `lich_su_xu_ly` (`KIEM_DUYET_NOI_DUNG`) in the same transaction, and the student receives a `KIEM_DUYET_NOI_DUNG` notification.
+
+### Administration, ADMIN only (M10, M11, SEQ-28, SEQ-29)
+
+| Method & path | Description |
+|---------------|-------------|
+| `GET /api/admin/users` | Filters `q` (name/email/MSSV), `accountStatus`, `role`, `verificationStatus`, `faculty`, `cohort`, `lop`. Paging: `page`, `limit`. Returns admin fields only, no messages, card images, phone or birth date |
+| `GET /api/admin/users/:userId` | Same fields plus open reports, reports filed, active matches, the last 20 sanctions and the last 20 `lich_su_xu_ly` entries |
+| `PATCH /api/admin/users/:userId/status` | `{ "status": "HOAT_DONG" \| "TAM_KHOA" \| "KHOA_VINH_VIEN" \| "NGUNG_SU_DUNG", "khoaDen"?, "reason" }` |
+| `GET /api/admin/audit-logs` | `lich_su_xu_ly` with filters `studentId`, `actorId`, `hanhDong`, `loaiDoiTuong`, `from`, `to`, cursor paging |
+| `GET`/`POST /api/admin/interest-groups` | List or create `{ "ten", "moTa"? }` |
+| `PATCH`/`DELETE /api/admin/interest-groups/:id` | Update `{ "ten"?, "moTa"?, "dangHoatDong"? }`; optional `?reason=` |
+| `GET`/`POST /api/admin/interests` | List (with usage counts) or create `{ "name", "nhomSoThichId"? }` |
+| `PATCH`/`DELETE /api/admin/interests/:id` | Update `{ "name"?, "nhomSoThichId"?, "isActive"? }`; optional `?reason=` |
+| `GET /api/admin/config` | All system settings |
+| `PUT /api/admin/config/:key` | `{ "value", "reason"? }` for `mien_email_cho_phep`, `tuoi_toi_thieu`, `tu_khoa_cam`, `ten_mien_cam`, `trong_so_xep_hang` |
+
+**Account status changes** (State-TaiKhoan):
+- Allowed transitions: `HOAT_DONG → TAM_KHOA | KHOA_VINH_VIEN | NGUNG_SU_DUNG`; `TAM_KHOA → HOAT_DONG | TAM_KHOA (extend) | KHOA_VINH_VIEN | NGUNG_SU_DUNG`; `KHOA_VINH_VIEN → HOAT_DONG | NGUNG_SU_DUNG`; `NGUNG_SU_DUNG → HOAT_DONG`; `CHO_XAC_THUC → NGUNG_SU_DUNG`. Any other transition returns `409 INVALID_STATUS_TRANSITION`.
+- Locking cancels all matches and disconnects sockets.
+- `NGUNG_SU_DUNG` hides the profile; reactivating it sets the profile back to `BI_AN`.
+- Staff accounts must be demoted first (`409 TARGET_IS_STAFF`), and an admin cannot change their own status (`409 SELF_STATUS_CHANGE`).
+- Every change is audited, and the student receives `TAI_KHOAN_CAP_NHAT`.
+- Expired suspensions are unlocked by a job every minute (audit actor `NULL` = system).
+
+**Catalog (M11):**
+- Names are unique case-insensitively (`409 DUPLICATE_NAME`).
+- `DELETE` of an item that is in use (chosen by students, used in search criteria, or a group with interests) only deactivates it (`outcome: "DA_TAT"`); unused items are deleted (`outcome: "DA_XOA"`).
+- Every change writes `lich_su_xu_ly` (`CAP_NHAT_DANH_MUC`).
+
+**Configuration (M11):**
+- Values are validated per key (`422 CONFIG_VALUE_INVALID`; `tuoi_toi_thieu` cannot go below 18) and written with a `CAP_NHAT_CAU_HINH` audit entry.
+- Each instance caches settings for 30 seconds, so a change can take up to 30 seconds to apply everywhere.
+
+### Error codes added in Đợt 2
+
+| Code | HTTP | Meaning |
+|------|------|---------|
+| `RATE_LIMITED` | 429 | Too many requests; see `Retry-After` |
+| `CONTENT_BLOCKED` | 422 | Banned keyword or domain in bio, connection goal or message |
+| `FILE_PATH_NOT_OWNED`, `FILE_NOT_FOUND` | 422 | Upload path outside your folder, or file missing |
+| `PHOTO_LIMIT_REACHED`, `PHOTO_DUPLICATE`, `PHOTO_NOT_ALLOWED` | 409 | Photo rules |
+| `MATCH_NOT_FOUND` / `MATCH_ALREADY_CANCELLED` | 404 / 409 | Unmatch |
+| `REPORT_CONTEXT_INVALID` | 422 | Reported item does not belong to the reported student |
+| `REPORT_ASSIGNED_TO_OTHER`, `REPORT_CLOSED`, `REPORT_ALREADY_PROCESSING` | 409 | Report workflow |
+| `TARGET_IS_STAFF`, `ACCOUNT_ALREADY_BANNED`, `INVALID_STATUS_TRANSITION`, `SELF_STATUS_CHANGE` | 409 | Sanctions and status changes |
+| `CONTENT_NOT_FOUND`, `CONTENT_NOT_OWNED` | 404 / 422 | Content to hide or moderate |
+| `INVALID_CONTENT_TRANSITION` | 409 | Moderation decision not allowed in the current state |
+| `DUPLICATE_NAME`, `CATALOG_NOT_FOUND`, `INTEREST_GROUP_NOT_FOUND` | 409 / 404 / 422 | Catalog |
+| `CONFIG_VALUE_INVALID` | 422 | Invalid configuration value |
 
 ## Enum Reference
 
 | Enum | Values |
 |------|--------|
 | `AccountStatus` | `CHO_XAC_THUC`, `HOAT_DONG`, `TAM_KHOA`, `KHOA_VINH_VIEN`, `NGUNG_SU_DUNG` |
+| `BienPhapXuLy` | `CANH_CAO`, `AN_NOI_DUNG`, `TAM_KHOA`, `KHOA_VINH_VIEN` |
+| `TrangThaiDuyet` | `CHO_DUYET`, `DA_DUYET`, `TU_CHOI`, `BI_AN` |
 | `ProfileVisibility` | `CON_HOAT_DONG`, `BI_AN`, `BI_KHOA`, `NGUNG_SU_DUNG` |
 | `VerificationStatus` | `CHUA_XAC_THUC`, `CHO_DUYET`, `DA_XAC_THUC`, `TU_CHOI` |
 | `InteractionKind` | `THICH`, `BO_QUA` |

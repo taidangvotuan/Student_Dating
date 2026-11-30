@@ -36,6 +36,8 @@ account that is not `HOAT_DONG` is rejected with message `Forbidden`.
 reached, the message is `Service unavailable` with code `ACCOUNT_CHECK_FAILED`.
 Do not auto-retry on `ACCOUNT_LOCKED`.
 
+When a moderator or admin locks an account (`TAM_KHOA`, `KHOA_VINH_VIEN`, `NGUNG_SU_DUNG`), the server disconnects every socket of that account. With the Redis adapter this works across instances. The next reconnect is rejected with `ACCOUNT_LOCKED` (C1, SEQ-26). The student's matches are cancelled at the same time, so each former match partner receives `matching.match.cancelled`. Unmatching (`POST /api/matches/:matchId/unmatch`, M2) sends the same event to both participants.
+
 Socket.IO reconnects automatically by default. After each `connect` event,
 reload the current conversation and its messages through REST because events
 sent while disconnected are not queued or replayed:
