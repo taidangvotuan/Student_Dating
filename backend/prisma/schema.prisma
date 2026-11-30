@@ -102,6 +102,17 @@ enum HanhDongXuLy {
   KIEM_DUYET_NOI_DUNG
   CAP_NHAT_CAU_HINH
   CAP_NHAT_DANH_MUC
+  AP_DUNG_BIEN_PHAP
+  MO_KHOA_TAI_KHOAN
+  NHAN_XU_LY_BAO_CAO
+}
+
+/// C3, M6 / SEQ-26: biện pháp xử lý vi phạm.
+enum BienPhapXuLy {
+  CANH_CAO
+  AN_NOI_DUNG
+  TAM_KHOA
+  KHOA_VINH_VIEN
 }
 
 /// SEQ-27: trạng thái duyệt nội dung (ảnh hồ sơ).
@@ -117,6 +128,8 @@ enum TrangThaiDuyet {
 model Student {
   id            String        @id @db.Uuid
   accountStatus AccountStatus @default(CHO_XAC_THUC) @map("account_status")
+  /// Bắt buộc khi TAM_KHOA, NULL ở mọi trạng thái khác (students_khoa_den_check).
+  khoaDen       DateTime?     @map("khoa_den") @db.Timestamptz
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   userRole               UserRoleAssignment?
@@ -131,6 +144,10 @@ model Student {
   lichSuLienQuan         LichSuXuLy[]            @relation("LichSuSinhVienLienQuan")
   cauHinhDaCapNhat       CauHinhHeThong[]
   anhHoSoDaDuyet         AnhHoSo[]               @relation("AnhHoSoNguoiDuyet")
+  gioiThieuDaDuyet       KiemDuyetGioiThieu[]    @relation("GioiThieuNguoiDuyet")
+  bienPhapBiApDung       BienPhapApDung[]    @relation("BienPhapSinhVien")
+  bienPhapDaApDung       BienPhapApDung[]    @relation("BienPhapNguoiThucHien")
+  reportsAssigned        Report[]                @relation("ReportAssignee")
 
   @@map("students")
 }
@@ -177,15 +194,22 @@ model Report {
   context             Json                 @default("{}")
   contextFingerprint  String               @map("context_fingerprint")
   status              ReportStatus         @default(CHO_DUYET)
+  /// M7: kiểm duyệt viên đã nhận xử lý báo cáo.
+  assigneeId          String?              @map("assignee_id") @db.Uuid
+  /// M6: ảnh chụp nội dung bị báo cáo tại thời điểm tạo báo cáo.
+  noiDungChup         Json?                @map("noi_dung_chup")
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   // M18: xóa sinh viên không được xóa dây chuyền báo cáo.
   reporter            Student              @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Restrict)
   reportedStudent     Student              @relation("ReportReportedStudent", fields: [reportedStudentId], references: [id], onDelete: Restrict)
+  assignee            Student?             @relation("ReportAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
   evidences           ReportEvidence[]
   histories           ReportHistory[]
+  bienPhap            BienPhapApDung[]
 
   @@index([status, createdAt], map: "reports_status_created_at_idx")
+  @@index([assigneeId, status], map: "reports_assignee_status_idx")
   @@index([reporterId, createdAt], map: "reports_reporter_created_at_idx")
   @@index([reportedStudentId, createdAt], map: "reports_reported_student_created_at_idx")
   @@index([contextFingerprint], map: "reports_context_fingerprint_idx")
@@ -196,7 +220,10 @@ model Report {
 model ReportEvidence {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reportId  String   @map("report_id") @db.Uuid
-  url       String
+  /// Dữ liệu cũ: URL HTTPS bên ngoài. Bản ghi mới dùng duongDan (M17).
+  url       String?
+  /// M17: đường dẫn "<reporter_id>/bang-chung/<file>" trong bucket private-documents.
+  duongDan  String?  @map("duong_dan")
   position  Int      @db.SmallInt
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   report    Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
@@ -236,6 +263,8 @@ model Profile {
   connectionGoal        String?            @map("connection_goal")
   lop                   String?
   soDienThoai           String?            @map("so_dien_thoai")
+  /// M15 / Constraint-06: cờ hiển thị từng trường (true = người khác được xem).
+  cauHinhHienThi        Json               @default("{\"tuoi\":true,\"gioiTinh\":true,\"khoa\":true,\"khoaHoc\":true,\"lop\":false,\"gioiThieu\":true,\"mucTieuKetNoi\":true,\"soThich\":true,\"khoangCach\":true}") @map("cau_hinh_hien_thi")
   visibility            ProfileVisibility  @default(BI_AN)
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
@@ -252,6 +281,8 @@ model Profile {
   messages              Message[]
   conversationReads     ConversationRead[]
   anhHoSo               AnhHoSo[]
+  kiemDuyetGioiThieu    KiemDuyetGioiThieu[]
+  tieuChiSoThich        TieuChiSoThich[]
 
   @@map("profiles")
 }
@@ -277,6 +308,7 @@ model Interest {
   updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   nhomSoThich      NhomSoThich?      @relation(fields: [nhomSoThichId], references: [id], onDelete: Restrict)
   profileInterests ProfileInterest[]
+  tieuChiSoThich   TieuChiSoThich[]
 
   @@index([nhomSoThichId], map: "interests_nhom_so_thich_id_idx")
   @@map("interests")
@@ -316,6 +348,9 @@ model SearchPreference {
   maxAge           Int      @default(100) @map("max_age") @db.SmallInt
   preferredGender  String?  @map("preferred_gender")
   preferredFaculty String?  @map("preferred_faculty")
+  /// M13 / SEQ-18: lọc cứng theo khóa học và lớp khi được đặt.
+  preferredCohort  String?  @map("preferred_cohort")
+  preferredLop     String?  @map("preferred_lop")
   maxDistanceKm    Int?     @map("max_distance_km")
   verifiedOnly     Boolean  @default(true) @map("verified_only")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -407,6 +442,10 @@ model ConversationRead {
   conversationId String       @map("conversation_id") @db.Uuid
   studentId      String       @map("student_id") @db.Uuid
   lastReadAt     DateTime     @default(now()) @map("last_read_at") @db.Timestamptz
+  /// M3 / SEQ-22: hội thoại bị ẩn khỏi danh sách của người này; tin nhắn mới đặt lại NULL.
+  hiddenAt         DateTime?  @map("hidden_at") @db.Timestamptz
+  /// M3: tin nhắn gửi trước thời điểm này không hiện với người này nữa.
+  historyClearedAt DateTime?  @map("history_cleared_at") @db.Timestamptz
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   student        Profile      @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
 
@@ -424,6 +463,9 @@ enum NotificationType {
   XAC_THUC_TU_CHOI
   BAO_CAO_TIEP_NHAN
   BAO_CAO_CAP_NHAT
+  XU_LY_VI_PHAM
+  KIEM_DUYET_NOI_DUNG
+  TAI_KHOAN_CAP_NHAT
 
   @@map("notification_type")
 }
@@ -530,4 +572,56 @@ model CauHinhHeThong {
   nguoiCapNhat   Student? @relation(fields: [nguoiCapNhatId], references: [id], onDelete: Restrict)
 
   @@map("cau_hinh_he_thong")
+}
+
+/// C3, M6 / SEQ-26: biện pháp đã áp dụng cho một sinh viên (kể cả khi Admin đổi trạng thái).
+model BienPhapApDung {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentId       String       @map("student_id") @db.Uuid
+  reportId        String?      @map("report_id") @db.Uuid
+  bienPhap        BienPhapXuLy @map("bien_phap")
+  khoaDen         DateTime?    @map("khoa_den") @db.Timestamptz
+  noiDungBiAn     Json?        @map("noi_dung_bi_an")
+  lyDo            String       @map("ly_do")
+  nguoiThucHienId String       @map("nguoi_thuc_hien_id") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  student         Student      @relation("BienPhapSinhVien", fields: [studentId], references: [id], onDelete: Restrict)
+  report          Report?      @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  nguoiThucHien   Student      @relation("BienPhapNguoiThucHien", fields: [nguoiThucHienId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, createdAt(sort: Desc)], map: "bien_phap_xu_ly_student_created_idx")
+  @@index([bienPhap, createdAt(sort: Desc)], map: "bien_phap_xu_ly_bien_phap_created_idx")
+  @@index([reportId], map: "bien_phap_xu_ly_report_idx")
+  @@map("bien_phap_xu_ly")
+}
+
+/// M5 / SEQ-27: phần giới thiệu chờ kiểm duyệt; profiles.bio chỉ chứa bản đã duyệt.
+model KiemDuyetGioiThieu {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentId     String         @map("student_id") @db.Uuid
+  noiDung       String         @map("noi_dung")
+  trangThai     TrangThaiDuyet @default(CHO_DUYET) @map("trang_thai")
+  nguoiDuyetId  String?        @map("nguoi_duyet_id") @db.Uuid
+  lyDoDuyet     String?        @map("ly_do_duyet")
+  thoiDiemDuyet DateTime?      @map("thoi_diem_duyet") @db.Timestamptz
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  profile       Profile        @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
+  nguoiDuyet    Student?       @relation("GioiThieuNguoiDuyet", fields: [nguoiDuyetId], references: [id], onDelete: Restrict)
+
+  @@index([trangThai, createdAt], map: "kiem_duyet_gioi_thieu_trang_thai_created_idx")
+  @@map("kiem_duyet_gioi_thieu")
+}
+
+/// M13 / SEQ-18: sở thích trong tiêu chí tìm kiếm.
+model TieuChiSoThich {
+  studentId  String   @map("student_id") @db.Uuid
+  interestId String   @map("interest_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  profile    Profile  @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
+  interest   Interest @relation(fields: [interestId], references: [id], onDelete: Cascade)
+
+  @@id([studentId, interestId])
+  @@index([interestId], map: "tieu_chi_so_thich_interest_id_idx")
+  @@map("tieu_chi_so_thich")
 }
