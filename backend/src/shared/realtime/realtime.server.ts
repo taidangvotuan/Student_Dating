@@ -14,6 +14,7 @@ import {
   getAccountAccess,
 } from '../auth/account-access.service.js';
 import type { RealtimeEvent, RealtimePublisher } from './realtime.events.js';
+import type { RealtimeSessionControl } from './realtime.session.js';
 
 const SocketAuthSchema = z.object({
   accessToken: z.string().min(1).max(8192),
@@ -56,6 +57,7 @@ function socketError(message: string, code: string): Error {
 
 export interface RealtimeRuntime {
   readonly publisher: RealtimePublisher;
+  readonly sessions: RealtimeSessionControl;
   close(): Promise<void>;
 }
 
@@ -141,6 +143,18 @@ export function registerRealtimeHandlers(
   };
 }
 
+/**
+ * C1: ngắt socket của các tài khoản vừa bị khóa. Với Redis adapter, lệnh lan tới mọi instance.
+ */
+export function createRealtimeSessionControl(io: RealtimeSocketServer): RealtimeSessionControl {
+  return {
+    disconnectUsers(userIds) {
+      if (userIds.length === 0) return;
+      io.in(userIds.map(userRoom)).disconnectSockets(true);
+    },
+  };
+}
+
 export async function createRealtimeRuntime(
   httpServer: HttpServer,
   redisUrl: string,
@@ -158,6 +172,7 @@ export async function createRealtimeRuntime(
 
   return {
     publisher,
+    sessions: createRealtimeSessionControl(io),
     async close() {
       await new Promise<void>((resolve, reject) => {
         io.close((error) => {

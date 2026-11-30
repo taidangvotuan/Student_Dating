@@ -42,3 +42,21 @@ export const SystemConfigValueSchemas = {
 export type SystemConfigValues = {
   [Key in SystemConfigKey]: z.infer<(typeof SystemConfigValueSchemas)[Key]>;
 };
+
+export const SystemConfigKeyParamsSchema = z.object({
+  key: z.enum(SYSTEM_CONFIG_KEYS),
+});
+
+/** Giá trị được kiểm theo SystemConfigValueSchemas[key] ở service. */
+export const UpdateSystemConfigSchema = z
+  .object({
+    value: z.unknown(),
+    reason: z.string().trim().min(1).max(1000).optional(),
+  })
+  .strict()
+  .refine((body) => body.value !== undefined, {
+    message: 'A value is required.',
+    path: ['value'],
+  });
+
+export type UpdateSystemConfigBody = z.infer<typeof UpdateSystemConfigSchema>;
