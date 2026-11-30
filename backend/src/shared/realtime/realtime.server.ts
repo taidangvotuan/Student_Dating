@@ -3,8 +3,16 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { Server, type Server as SocketServer } from 'socket.io';
 import { z } from 'zod';
 import { logger } from '../logger/logger.js';
-import { supabaseAdmin } from '../../supabase/supabase.js';
 import { connectRedisClients } from '../../redis/redis.client.js';
+import { AppError } from '../errors/AppError.js';
+import {
+  verifySupabaseAccessToken,
+  type AccessTokenVerifier,
+} from '../auth/access-token.js';
+import {
+  assertAccountUsable,
+  getAccountAccess,
+} from '../auth/account-access.service.js';
 import type { RealtimeEvent, RealtimePublisher } from './realtime.events.js';
 
 const SocketAuthSchema = z.object({
@@ -32,7 +40,19 @@ type RealtimeSocketServer = SocketServer<
   SocketData
 >;
 
-export type AccessTokenVerifier = (token: string) => Promise<string | null>;
+export type { AccessTokenVerifier };
+
+/** C1: ném AppError nếu tài khoản không được dùng realtime (khóa, chờ xác nhận email...). */
+export type SocketAccountGuard = (userId: string) => Promise<void>;
+
+export async function assertSocketAccountUsable(userId: string): Promise<void> {
+  assertAccountUsable(await getAccountAccess(userId));
+}
+
+function socketError(message: string, code: string): Error {
+  // Socket.IO gửi err.data kèm connect_error cho client.
+  return Object.assign(new Error(message), { data: { code } });
+}
 
 export interface RealtimeRuntime {
   readonly publisher: RealtimePublisher;
@@ -43,37 +63,47 @@ function userRoom(userId: string): string {
   return `user:${userId}`;
 }
 
-export async function verifySupabaseAccessToken(token: string): Promise<string | null> {
-  const { data, error } = await supabaseAdmin.auth.getClaims(token);
-  if (error || typeof data?.claims?.sub !== 'string') {
-    return null;
-  }
-  const userId = z.string().uuid().safeParse(data.claims.sub);
-  return userId.success ? userId.data : null;
-}
-
 export function registerRealtimeHandlers(
   io: RealtimeSocketServer,
-  verifyAccessToken: AccessTokenVerifier
+  verifyAccessToken: AccessTokenVerifier,
+  guardAccount: SocketAccountGuard
 ): RealtimePublisher {
   io.use(async (socket, next) => {
     const auth = SocketAuthSchema.safeParse(socket.handshake.auth);
     if (!auth.success) {
-      next(new Error('Unauthorized'));
+      next(socketError('Unauthorized', 'AUTH_TOKEN_MISSING'));
+      return;
+    }
+
+    let userId: string | null;
+    try {
+      userId = await verifyAccessToken(auth.data.accessToken);
+    } catch {
+      next(socketError('Unauthorized', 'AUTH_TOKEN_INVALID'));
+      return;
+    }
+    if (!userId || !z.string().uuid().safeParse(userId).success) {
+      next(socketError('Unauthorized', 'AUTH_TOKEN_INVALID'));
       return;
     }
 
     try {
-      const userId = await verifyAccessToken(auth.data.accessToken);
-      if (!userId || !z.string().uuid().safeParse(userId).success) {
-        next(new Error('Unauthorized'));
+      await guardAccount(userId);
+    } catch (error: unknown) {
+      if (error instanceof AppError && error.statusCode === 403) {
+        next(socketError('Forbidden', error.code ?? 'FORBIDDEN'));
         return;
       }
-      socket.data.userId = userId;
-      next();
-    } catch {
-      next(new Error('Unauthorized'));
+      logger.error('[Realtime] Account check failed', {
+        userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      next(socketError('Service unavailable', 'ACCOUNT_CHECK_FAILED'));
+      return;
     }
+
+    socket.data.userId = userId;
+    next();
   });
 
   io.on('connection', (socket) => {
@@ -114,7 +144,8 @@ export function registerRealtimeHandlers(
 export async function createRealtimeRuntime(
   httpServer: HttpServer,
   redisUrl: string,
-  verifyAccessToken: AccessTokenVerifier = verifySupabaseAccessToken
+  verifyAccessToken: AccessTokenVerifier = verifySupabaseAccessToken,
+  guardAccount: SocketAccountGuard = assertSocketAccountUsable
 ): Promise<RealtimeRuntime> {
   const redisClients = await connectRedisClients(redisUrl);
 
@@ -123,7 +154,7 @@ export async function createRealtimeRuntime(
     maxHttpBufferSize: 16 * 1024,
   });
   io.adapter(createAdapter(redisClients.publisher, redisClients.subscriber));
-  const publisher = registerRealtimeHandlers(io, verifyAccessToken);
+  const publisher = registerRealtimeHandlers(io, verifyAccessToken, guardAccount);
 
   return {
     publisher,
@@ -141,11 +172,12 @@ export async function createRealtimeRuntime(
 
 export function createRealtimeTestServer(
   httpServer: HttpServer,
-  verifyAccessToken: AccessTokenVerifier
+  verifyAccessToken: AccessTokenVerifier,
+  guardAccount: SocketAccountGuard
 ): { readonly io: RealtimeSocketServer; readonly publisher: RealtimePublisher } {
   const io: RealtimeSocketServer = new Server(httpServer, {
     cors: { origin: '*' },
     maxHttpBufferSize: 16 * 1024,
   });
-  return { io, publisher: registerRealtimeHandlers(io, verifyAccessToken) };
+  return { io, publisher: registerRealtimeHandlers(io, verifyAccessToken, guardAccount) };
 }

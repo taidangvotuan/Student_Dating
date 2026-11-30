@@ -1,16 +1,34 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { PrismaClient } from '@prisma/client';
 import {
   UpdateProfileSchema,
   UpdatePreferencesSchema,
   UpdateInterestsSchema,
+  isAtLeastAge,
 } from '../src/modules/profile/profile.schemas.js';
 import {
   createProfileService,
 } from '../src/modules/profile/profile.service.js';
-import type { ProfileRepository } from '../src/modules/profile/profile.repository.js';
+import {
+  createProfileRepository as createPrismaProfileRepository,
+  type ProfileIdentityState,
+  type ProfileRepository,
+} from '../src/modules/profile/profile.repository.js';
 import { AppError } from '../src/shared/errors/AppError.js';
 import { captureInfoLogs } from './helpers/capture-logger.js';
+
+const identityState: ProfileIdentityState = {
+  verificationStatus: 'CHUA_XAC_THUC',
+  fullName: 'Nguyen Van A',
+  birthDate: new Date('2004-05-10T00:00:00.000Z'),
+  gender: 'Nam',
+  faculty: 'Khoa học Máy tính',
+  cohort: 'K19',
+  lop: 'KHMT2024',
+};
+
+const minimumAgeConfig = { getMinimumAge: async () => 18 };
 
 function createProfileRepository(
   overrides: Partial<ProfileRepository> = {}
@@ -18,6 +36,7 @@ function createProfileRepository(
   return {
     findProfile: async () => null,
     hasProfile: async () => false,
+    findIdentityState: async () => null,
     updateProfile: async () => {
       throw new Error('Unexpected profile update.');
     },
@@ -66,6 +85,34 @@ describe('Profile Module', () => {
         birthDate: '20-08-2001',
       });
       assert.equal(result.success, false);
+    });
+
+    it('accepts class name and Vietnamese mobile numbers, and allows clearing the phone (M15)', () => {
+      assert.equal(UpdateProfileSchema.safeParse({ lop: 'KHMT2024', soDienThoai: '0912345678' }).success, true);
+      assert.equal(UpdateProfileSchema.safeParse({ soDienThoai: '+84912345678' }).success, true);
+      assert.equal(UpdateProfileSchema.safeParse({ soDienThoai: null }).success, true);
+      assert.equal(UpdateProfileSchema.safeParse({ soDienThoai: '0212345678' }).success, false);
+      assert.equal(UpdateProfileSchema.safeParse({ lop: '   ' }).success, false);
+    });
+  });
+
+  describe('isAtLeastAge (C8, SEQ-12)', () => {
+    const today = new Date('2026-12-01T10:00:00.000Z');
+
+    it('accepts a birthday exactly on the cutoff and rejects one day later', () => {
+      assert.equal(isAtLeastAge('2008-12-01', 18, today), true);
+      assert.equal(isAtLeastAge('2008-12-02', 18, today), false);
+    });
+
+    it('clamps 29 February the same way as PostgreSQL date arithmetic', () => {
+      const leapDay = new Date('2028-02-29T00:00:00.000Z');
+      // PostgreSQL: '2028-02-29' - 18 years = '2010-02-28'.
+      assert.equal(isAtLeastAge('2010-02-28', 18, leapDay), true);
+      assert.equal(isAtLeastAge('2010-03-01', 18, leapDay), false);
+    });
+
+    it('rejects unparseable dates', () => {
+      assert.equal(isAtLeastAge('not-a-date', 18, today), false);
     });
   });
 
@@ -127,9 +174,10 @@ describe('Profile Module', () => {
     it('logs profile updates with changed field names, not profile contents', async () => {
       const service = createProfileService(
         createProfileRepository({
-          hasProfile: async () => true,
+          findIdentityState: async () => identityState,
           updateProfile: async () => ({ studentId: 'student-id' } as never),
-        })
+        }),
+        minimumAgeConfig
       );
 
       const logs = await captureInfoLogs(async () => {
@@ -178,6 +226,121 @@ describe('Profile Module', () => {
       );
     });
 
+    it('rejects changed identity fields once the student card is verified (C5, SEQ-16)', async () => {
+      let updated = false;
+      const service = createProfileService(
+        createProfileRepository({
+          findIdentityState: async () => ({ ...identityState, verificationStatus: 'DA_XAC_THUC' }),
+          updateProfile: async () => {
+            updated = true;
+            return { studentId: 'student-id' } as never;
+          },
+        }),
+        minimumAgeConfig
+      );
+
+      for (const body of [
+        { fullName: 'Tên mới' },
+        { birthDate: '2004-05-11' },
+        { gender: 'Nữ' },
+        { faculty: 'Hệ thống Thông tin' },
+        { cohort: 'K20' },
+        { lop: 'HTTT2024' },
+      ]) {
+        await assert.rejects(
+          () => service.updateProfile('student-id', body),
+          (error: unknown) =>
+            error instanceof AppError && error.statusCode === 409 && error.code === 'IDENTITY_LOCKED'
+        );
+      }
+      assert.equal(updated, false);
+    });
+
+    it('allows a verified student to resend unchanged identity values with other edits', async () => {
+      let updateData: unknown;
+      const service = createProfileService(
+        createProfileRepository({
+          findIdentityState: async () => ({ ...identityState, verificationStatus: 'DA_XAC_THUC' }),
+          updateProfile: async (_studentId, data) => {
+            updateData = data;
+            return { studentId: 'student-id' } as never;
+          },
+        }),
+        minimumAgeConfig
+      );
+
+      await service.updateProfile('student-id', {
+        fullName: identityState.fullName,
+        birthDate: '2004-05-10',
+        bio: 'Thích đọc sách',
+      });
+      assert.deepEqual(updateData, {
+        fullName: identityState.fullName,
+        birthDate: new Date('2004-05-10'),
+        bio: 'Thích đọc sách',
+      });
+    });
+
+    it('lets an unverified student correct identity fields', async () => {
+      let updated = false;
+      const service = createProfileService(
+        createProfileRepository({
+          findIdentityState: async () => identityState,
+          updateProfile: async () => {
+            updated = true;
+            return { studentId: 'student-id' } as never;
+          },
+        }),
+        minimumAgeConfig
+      );
+
+      await service.updateProfile('student-id', { fullName: 'Nguyễn Văn B', lop: 'KHMT2025' });
+      assert.equal(updated, true);
+    });
+
+    it('rejects a new birth date below the configured minimum age (C8)', async () => {
+      let updated = false;
+      const service = createProfileService(
+        createProfileRepository({
+          findIdentityState: async () => identityState,
+          updateProfile: async () => {
+            updated = true;
+            return { studentId: 'student-id' } as never;
+          },
+        }),
+        { getMinimumAge: async () => 21 }
+      );
+      const twentyYearsAgo = new Date();
+      twentyYearsAgo.setUTCFullYear(twentyYearsAgo.getUTCFullYear() - 20);
+
+      await assert.rejects(
+        () => service.updateProfile('student-id', {
+          birthDate: twentyYearsAgo.toISOString().slice(0, 10),
+        }),
+        (error: unknown) =>
+          error instanceof AppError && error.statusCode === 422 && error.code === 'UNDERAGE'
+      );
+      assert.equal(updated, false);
+    });
+
+    it('maps a moderation-controlled visibility to 409 PROFILE_VISIBILITY_LOCKED (State-HoSoHenHo)', async () => {
+      const service = createProfileService(
+        createProfileRepository({
+          findIdentityState: async () => identityState,
+          updateProfile: async () => null,
+        }),
+        minimumAgeConfig
+      );
+
+      await assert.rejects(
+        () => service.updateProfile('student-id', { visibility: 'CON_HOAT_DONG' }),
+        (error: unknown) =>
+          error instanceof AppError &&
+          error.statusCode === 409 &&
+          error.code === 'PROFILE_VISIBILITY_LOCKED'
+      );
+    });
+
     it('should reject inactive interest IDs before replacing selected interests', async () => {
       let replaced = false;
       const service = createProfileService(
@@ -198,6 +361,62 @@ describe('Profile Module', () => {
         (err: unknown) => err instanceof AppError && err.statusCode === 422
       );
       assert.equal(replaced, false);
+    });
+  });
+
+  describe('ProfileRepository visibility guard (C5, State-HoSoHenHo)', () => {
+    function createClient(updatedCount: number) {
+      const calls: Array<{ operation: string; args: unknown }> = [];
+      const transaction = {
+        profile: {
+          updateMany: async (args: unknown) => {
+            calls.push({ operation: 'updateMany', args });
+            return { count: updatedCount };
+          },
+          findUnique: async (args: unknown) => {
+            calls.push({ operation: 'findUnique', args });
+            return { studentId: 'student-id' };
+          },
+        },
+      };
+      const client = {
+        $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) =>
+          operation(transaction),
+      } as unknown as PrismaClient;
+      return { client, calls };
+    }
+
+    it('only changes visibility when the current state is user-controlled', async () => {
+      const { client, calls } = createClient(1);
+      const repository = createPrismaProfileRepository(client);
+
+      await repository.updateProfile('student-id', { visibility: 'CON_HOAT_DONG' });
+      assert.deepEqual(calls[0], {
+        operation: 'updateMany',
+        args: {
+          where: { studentId: 'student-id', visibility: { in: ['CON_HOAT_DONG', 'BI_AN'] } },
+          data: { visibility: 'CON_HOAT_DONG' },
+        },
+      });
+    });
+
+    it('returns null without reading the profile when a locked profile tries to reopen itself', async () => {
+      const { client, calls } = createClient(0);
+      const repository = createPrismaProfileRepository(client);
+
+      assert.equal(await repository.updateProfile('student-id', { visibility: 'BI_AN' }), null);
+      assert.deepEqual(calls.map((call) => call.operation), ['updateMany']);
+    });
+
+    it('does not add a visibility condition for other field updates', async () => {
+      const { client, calls } = createClient(1);
+      const repository = createPrismaProfileRepository(client);
+
+      await repository.updateProfile('student-id', { bio: 'Xin chào' });
+      assert.deepEqual(calls[0].args, {
+        where: { studentId: 'student-id' },
+        data: { bio: 'Xin chào' },
+      });
     });
   });
 });

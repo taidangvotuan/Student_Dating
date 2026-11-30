@@ -126,7 +126,8 @@ export function buildDiscoveryFeedQuery(
             AND candidate.distance_km <= candidate.max_distance_km
           )
         )
-        /* AND (
+        -- C2 / Constraint-02 / SEQ-19: tôn trọng tiêu chí verifiedOnly của người xem.
+        AND (
           NOT candidate.verified_only
           OR EXISTS (
             SELECT 1
@@ -134,7 +135,7 @@ export function buildDiscoveryFeedQuery(
             WHERE verification.student_id = candidate.student_id
               AND verification.status = 'DA_XAC_THUC'
           )
-        ) */
+        )
         AND NOT EXISTS (
           SELECT 1
           FROM public.interactions AS interaction

@@ -76,11 +76,50 @@ describe('MatchingRepository', () => {
   });
 });
 
+describe('MatchingRepository eligibility (C2, Constraint-02, SEQ-21)', () => {
+  it('requires both students to be HOAT_DONG and DA_XAC_THUC', async () => {
+    let countArgs: unknown;
+    const repository = createMatchingRepository({
+      student: {
+        count: async (args: unknown) => {
+          countArgs = args;
+          return 2;
+        },
+      },
+    } as unknown as PrismaClient);
+
+    assert.equal(await repository.areEligibleForMatching(event.actorId, event.targetId), true);
+    assert.deepEqual(countArgs, {
+      where: {
+        id: { in: [event.actorId, event.targetId] },
+        accountStatus: 'HOAT_DONG',
+        verification: { is: { status: 'DA_XAC_THUC' } },
+      },
+    });
+  });
+
+  it('rejects the pair when only one student is eligible', async () => {
+    const repository = createMatchingRepository({
+      student: { count: async () => 1 },
+    } as unknown as PrismaClient);
+
+    assert.equal(await repository.areEligibleForMatching(event.actorId, event.targetId), false);
+  });
+
+  it('never treats a self-pair as eligible (Constraint-03)', async () => {
+    const repository = createMatchingRepository({
+      student: { count: async () => 2 },
+    } as unknown as PrismaClient);
+
+    assert.equal(await repository.areEligibleForMatching(event.actorId, event.actorId), false);
+  });
+});
+
 function createMatchingRepositoryStub(
   overrides: Partial<MatchingRepository> = {}
 ): MatchingRepository {
   return {
-    areAccountsActive: async () => true,
+    areEligibleForMatching: async () => true,
     hasBlockBetween: async () => false,
     hasReciprocalLike: async () => true,
     createOrReactivateMatch: async () => 'match-id',
@@ -162,7 +201,7 @@ describe('MatchingService', () => {
     });
     const service = createMatchingService(
       createMatchingRepositoryStub({
-        areAccountsActive: async () => {
+        areEligibleForMatching: async () => {
           calls.push('check-accounts');
           return true;
         },
@@ -257,11 +296,11 @@ describe('MatchingService', () => {
     ]);
   });
 
-  it('does not create a match if either account is inactive', async () => {
+  it('does not create a match if either account is inactive or unverified (C2)', async () => {
     let matchWasCreated = false;
     const service = createMatchingService(
       createMatchingRepositoryStub({
-        areAccountsActive: async () => false,
+        areEligibleForMatching: async () => false,
         createOrReactivateMatch: async () => {
           matchWasCreated = true;
         },
@@ -295,11 +334,46 @@ describe('MatchingService', () => {
     assert.equal(matchCreateCount, 0);
   });
 
+  it('announces cancelled matches without touching the repository (SEQ-24)', async () => {
+    const calls: string[] = [];
+    const matchingEventBusInstance = new EventBus<MatchingEvents>();
+    matchingEventBusInstance.subscribe('matching.match-cancelled', (payload) => {
+      calls.push(`event:${payload.matchIds.join(',')}`);
+    });
+    const service = createMatchingService(
+      createMatchingRepositoryStub({
+        cancelMatch: async () => {
+          throw new Error('announce must not cancel again');
+        },
+      }),
+      {
+        activateConversation: async () => {},
+        deactivateConversations: async () => {
+          throw new Error('announce must not deactivate again');
+        },
+      },
+      {
+        publishToUsers: (userIds, realtimeEvent) => {
+          calls.push(`publish:${userIds.join(',')}:${realtimeEvent.name}`);
+        },
+      },
+      matchingEventBusInstance
+    );
+
+    service.announceMatchesCancelled(event.actorId, event.targetId, ['match-id']);
+    service.announceMatchesCancelled(event.actorId, event.targetId, []);
+
+    assert.deepEqual(calls, [
+      `publish:${event.actorId},${event.targetId}:matching.match.cancelled`,
+      'event:match-id',
+    ]);
+  });
+
   it('propagates repository errors to the event listener for logging', async () => {
     const failure = new Error('database unavailable');
     const service = createMatchingService(
       createMatchingRepositoryStub({
-        areAccountsActive: async () => {
+        areEligibleForMatching: async () => {
           throw failure;
         },
       })

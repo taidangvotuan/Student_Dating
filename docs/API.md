@@ -30,23 +30,28 @@ Call `supabase.auth.signUp()` on the frontend with required metadata in the `dat
 
 ```js
 const { data, error } = await supabase.auth.signUp({
-  email: "24520001@gm.uit.edu.vn",   // must end with .edu.vn
+  email: "24520001@gm.uit.edu.vn",   // domain must be in cau_hinh_he_thong.mien_email_cho_phep
   password: "securepassword",
   options: {
     data: {
       fullname: "Nguyen Van A",         // required, non-empty string
-      birthday: "2006-01-15",           // required, YYYY-MM-DD, must be in the past
+      birthday: "2006-01-15",           // required, YYYY-MM-DD, at least tuoi_toi_thieu years old
       gender: "Nam",                    // optional
       faculty: "Khoa học máy tính",    // optional
-      cohort: "2024"                    // optional
+      cohort: "2024",                   // optional
+      lop: "KHMT2024"                   // optional (alias: class_name)
     }
   }
 });
 ```
 
-> **Email rules:** Must end with `.edu.vn`. The first 8 characters of the email local-part become the student ID (e.g. `24520001@gm.uit.edu.vn` → student ID `24520001`).
+> **Email rules:** The email domain must equal, or be a subdomain of, an entry in the `mien_email_cho_phep` system setting (default `uit.edu.vn`, so `gm.uit.edu.vn` is accepted). The first 8 characters of the email local-part become the student ID (e.g. `24520001@gm.uit.edu.vn` → student ID `24520001`).
+>
+> **Age rule (C8):** The birth date must make the student at least `tuoi_toi_thieu` years old (default `18`, never below 18). The same rule is enforced again by `PATCH /api/profile`.
 
-A PostgreSQL BEFORE INSERT trigger validates the email, `fullname`, and `birthday`. If validation fails, the entire signup is rejected. On success, an AFTER INSERT trigger automatically creates rows in `students`, `profiles`, and `verifications`.
+A PostgreSQL BEFORE INSERT trigger validates the email domain, `fullname`, and `birthday` against `cau_hinh_he_thong`. If validation fails, the entire signup is rejected. On success, an AFTER INSERT trigger automatically creates rows in `students`, `profiles`, and `verifications`.
+
+**Account lifecycle (M16, State-TaiKhoan):** a new account starts as `CHO_XAC_THUC`. It becomes `HOAT_DONG` when Supabase sets `auth.users.email_confirmed_at` (email OTP confirmed). Accounts created with an already-confirmed email (for example `auth.admin.createUser({ email_confirm: true })`) start as `HOAT_DONG`.
 
 ### Authenticating API Requests
 
@@ -57,6 +62,18 @@ Authorization: Bearer <supabase_access_token>
 ```
 
 Obtain the token from `supabase.auth.getSession()` or any `supabase.auth.signIn*()` call on the frontend.
+
+After the JWT signature is verified, the backend reads the account status, role (`user_roles`) and student-card verification status from the database on every request, through a Redis cache of up to 30 seconds. The cache is cleared on role changes and verification reviews. The role inside the JWT is **not** trusted for authorization (m7). The Socket.IO handshake applies the same checks.
+
+| Account status | Result |
+|----------------|--------|
+| `HOAT_DONG` | Request continues |
+| `CHO_XAC_THUC` | `403 EMAIL_NOT_VERIFIED` |
+| `TAM_KHOA`, `KHOA_VINH_VIEN` | `403 ACCOUNT_LOCKED` |
+| `NGUNG_SU_DUNG` | `403 ACCOUNT_DEACTIVATED` |
+| no `students` row | `403 ACCOUNT_NOT_FOUND` |
+
+**Verified-student features (C2, Constraint-02):** liking, skipping and sending chat messages also require the student card to be `DA_XAC_THUC`; otherwise the API returns `403 VERIFICATION_REQUIRED`. A match is only created when **both** students are `HOAT_DONG` and `DA_XAC_THUC`.
 
 ---
 
@@ -79,6 +96,22 @@ All errors return a consistent JSON body:
 | `404` | Resource not found |
 | `422` | Zod validation failure (request body schema error) |
 | `500` | Internal server error |
+
+Domain errors raised by the services return `{ "status": "fail", "error": "<message>", "code": "<CODE>" }`. Clients should branch on `code`, not on `error`. Codes introduced in Đợt 1:
+
+| Code | HTTP | Meaning |
+|------|------|---------|
+| `AUTH_TOKEN_MISSING`, `AUTH_TOKEN_INVALID`, `AUTH_REQUIRED` | 401 | Missing, invalid or expired token |
+| `EMAIL_NOT_VERIFIED`, `ACCOUNT_LOCKED`, `ACCOUNT_DEACTIVATED`, `ACCOUNT_NOT_FOUND` | 403 | Account cannot use the API (see table above) |
+| `FORBIDDEN_ROLE` | 403 | Role not allowed for this endpoint |
+| `VERIFICATION_REQUIRED` | 403 | Student card is not `DA_XAC_THUC` |
+| `IDENTITY_LOCKED` | 409 | Verified identity fields cannot be changed |
+| `PROFILE_VISIBILITY_LOCKED` | 409 | Visibility is controlled by moderation (`BI_KHOA`, `NGUNG_SU_DUNG`) |
+| `UNDERAGE` | 422 | Birth date below the configured minimum age |
+| `PARTICIPANT_UNAVAILABLE` | 409 | A chat participant account is not active |
+| `ROLE_UNCHANGED`, `LAST_ADMIN`, `SELF_DEMOTION`, `ACCOUNT_NOT_ACTIVE` | 409 | Role change rejected |
+| `SELF_INTERACTION` | 422 | Liking, skipping or blocking yourself |
+| `TARGET_NOT_FOUND` | 404 | Block target profile does not exist |
 
 **Zod 422 errors** include a `details` array:
 
@@ -227,10 +260,18 @@ Update the authenticated user's own profile. All fields are optional.
   "bio": "Hello world",
   "faculty": "Khoa học máy tính",
   "cohort": "2024",
+  "lop": "KHMT2024",
+  "soDienThoai": "0912345678",
   "connectionGoal": "Bạn bè",
   "visibility": "CON_HOAT_DONG"
 }
 ```
+
+`soDienThoai` must be a Vietnamese mobile number (`0` or `+84` followed by `3/5/7/8/9` and 8 digits). Send `null` to clear it. The phone number and class name are not readable through the Supabase Data API.
+
+**Identity lock (C5):** once the student card is `DA_XAC_THUC`, changing `fullName`, `birthDate`, `gender`, `faculty`, `cohort` or `lop` returns `409 IDENTITY_LOCKED`. Re-sending the stored value is allowed, so a client may submit the whole form.
+
+**Minimum age (C8):** a changed `birthDate` below `tuoi_toi_thieu` returns `422 UNDERAGE`.
 
 **`visibility` values users may set:**
 
@@ -239,7 +280,9 @@ Update the authenticated user's own profile. All fields are optional.
 | `CON_HOAT_DONG` | Visible / active in discovery |
 | `BI_AN` | Hidden from discovery |
 
-> `BI_KHOA` and `NGUNG_SU_DUNG` are backend/admin-only and will be rejected if submitted by a user.
+> `BI_KHOA` and `NGUNG_SU_DUNG` are backend/admin-only and will be rejected if submitted by a user. A profile that is currently `BI_KHOA` or `NGUNG_SU_DUNG` cannot change its own visibility: the request returns `409 PROFILE_VISIBILITY_LOCKED` (State-HoSoHenHo).
+>
+> Since C9, clients cannot write `profiles`, `profile_interests` or `search_preferences` through the Supabase Data API. All writes go through this API.
 
 **Response `200`:**
 ```json
@@ -350,23 +393,44 @@ Both endpoints return `{ "status": "success", "data": { ...criteria } }`.
 ### `POST /api/interactions/:targetId/skip`
 ### `POST /api/interactions/:targetId/block`
 
-Like, skip, or block an active profile. The authenticated user's ID is used as
-the actor; `targetId` in the URL must identify another active profile. These
-endpoints do not require a request body.
+Like, skip, or block a profile. The authenticated user's ID is used as the
+actor. These endpoints do not require a request body.
 
-Repeating an action is safe; like/skip updates the current interaction. A
-successful like emits an internal event for asynchronous matching; the
-response confirms the like was saved and does not report whether a match was
-created. A block removes interactions in both directions, cancels an existing
-match, and disables its conversation. A blocked pair cannot like or skip each
-other.
+- **Like / skip** require a verified student (`403 VERIFICATION_REQUIRED`).
+  `targetId` must identify another profile that is `CON_HOAT_DONG` with a
+  `HOAT_DONG` account (`404 TARGET_UNAVAILABLE` otherwise). A successful like
+  emits an internal event for asynchronous matching. The response confirms the
+  like was saved and does not report whether a match was created. A match
+  requires both students to be `HOAT_DONG` and `DA_XAC_THUC`.
+- **Block** (C7, SEQ-24) only requires that the target profile exists. It works
+  even when the target is `BI_AN`, `BI_KHOA`, or belongs to a locked account.
+  Creating the block, removing interactions in both directions, cancelling the
+  match and setting its conversation to `KHONG_HOAT_DONG` run in **one**
+  transaction. `matching.match.cancelled` is published only after the commit.
+  Blocking again is safe and returns `alreadyBlocked: true`.
 
-**Response `200`:**
+A blocked pair cannot like or skip each other (`409 BLOCKED_PAIR`). Acting on
+your own profile returns `422 SELF_INTERACTION`.
+
+**Response `200` (like):**
 ```json
 {
   "status": "success",
   "data": {
     "action": "THICH"
+  }
+}
+```
+
+**Response `200` (block):**
+```json
+{
+  "status": "success",
+  "data": {
+    "action": "CHAN",
+    "alreadyBlocked": false,
+    "matched": false,
+    "matchId": null
   }
 }
 ```
@@ -568,9 +632,12 @@ characters, matching the database constraint.
 }
 ```
 
-Returns `404` when the conversation does not exist or the caller is not a
-participant, `409` when the conversation is deactivated, and `422` for an empty
-or overlong message body.
+Returns `403 VERIFICATION_REQUIRED` when the sender's student card is not
+`DA_XAC_THUC`, `404` when the conversation does not exist or the caller is not
+a participant, `409 CONVERSATION_INACTIVE` when the conversation is
+deactivated, `409 PARTICIPANT_UNAVAILABLE` when either participant's account is
+no longer `HOAT_DONG` (C1, Constraint-05), and `422` for an empty or overlong
+message body.
 
 ### `DELETE /api/chat/:conversationId/messages/:messageId`
 
@@ -784,19 +851,19 @@ Submit or resubmit a student card/CCCD image URL for moderator review. Only HTTP
 
 ### `GET /api/users/verification/pending`
 
-Requires the `MODERATOR` or `ADMIN` role. Lists all student verification submissions waiting for review.
+Requires the `MODERATOR` role (C6, Constraint-08: `ADMIN` cannot view student cards). Lists all student verification submissions waiting for review.
 
 ### `GET /api/users/:userId/verification`
 
-Requires the `MODERATOR` or `ADMIN` role. Returns the verification record for a specific user.
+Requires the `MODERATOR` role. Returns the verification record for a specific user.
 
 ### `PUT /api/users/:userId/role`
 
-Requires the `ADMIN` role. Assign or promote an existing user to `MODERATOR` or `ADMIN`. `userId` must be a UUID.
+Requires the `ADMIN` role. Changes a user's role to `USER`, `MODERATOR` or `ADMIN` (C4, SEQ-28). `userId` must be a UUID and `reason` is mandatory. The role change and a `lich_su_xu_ly` record (actor, target, old/new role, reason, time) are written in the same transaction, and the user's cached access is cleared so the new role applies on their next request.
 
 **Request:**
 ```json
-{ "role": "MODERATOR" }
+{ "role": "USER", "reason": "Kết thúc nhiệm kỳ kiểm duyệt viên." }
 ```
 
 **Response `200`:**
@@ -811,17 +878,26 @@ Requires the `ADMIN` role. Assign or promote an existing user to `MODERATOR` or 
 }
 ```
 
-Returns `404` if the user does not exist, `409` if the change would downgrade an existing `ADMIN`, or `422` for an invalid UUID or role. This endpoint does not revoke roles. A changed role is included in the user's JWT the next time Supabase issues an access token after the Custom Access Token Hook runs.
+| Status | Code | Cause |
+|--------|------|-------|
+| `404` | `USER_NOT_FOUND` | The user does not exist |
+| `409` | `ROLE_UNCHANGED` | The user already has this role |
+| `409` | `LAST_ADMIN` | Demoting the last remaining `ADMIN` (checked under a row lock, so concurrent demotions cannot remove every admin) |
+| `409` | `SELF_DEMOTION` | An admin tried to lower their own role |
+| `409` | `ACCOUNT_NOT_ACTIVE` | Granting `MODERATOR`/`ADMIN` to an account that is not `HOAT_DONG` (demotion is always allowed) |
+| `422` | — | Invalid UUID, role, or blank reason |
+
+The Custom Access Token Hook still copies the role into the JWT for UI purposes, but the backend authorizes from the database.
 
 ### `PUT /api/users/:userId/verification/approve`
 
-Requires the `MODERATOR` or `ADMIN` role. Approves a pending verification.
+Requires the `MODERATOR` role. Approves a pending verification and records `DUYET_XAC_THUC` in `lich_su_xu_ly` in the same transaction.
 
 No request body is required.
 
 ### `PUT /api/users/:userId/verification/reject`
 
-Requires the `MODERATOR` or `ADMIN` role. Rejects a pending verification.
+Requires the `MODERATOR` role. Rejects a pending verification and records `TU_CHOI_XAC_THUC` (with the reason) in `lich_su_xu_ly` in the same transaction.
 
 **Request:**
 ```json
@@ -834,7 +910,7 @@ Rejection reason is required and cannot be blank. Both responses include the new
 
 ## Report Endpoints
 
-All report endpoints require a valid Supabase access token. Creating a report is available to any authenticated user; queue, detail, and review endpoints require `MODERATOR` or `ADMIN`.
+All report endpoints require a valid Supabase access token. Creating a report is available to any authenticated user. Queue, detail and review endpoints require the `MODERATOR` role (C6, Constraint-08: `ADMIN` only receives aggregated statistics). Deleting a student no longer cascades to their reports or report history (`ON DELETE RESTRICT`, M18).
 
 ### `POST /api/reports`
 
@@ -887,7 +963,7 @@ Creates a report ticket for another user. A report contains the reporter, report
 
 ### `GET /api/reports`
 
-Requires the `MODERATOR` or `ADMIN` role. Lists report tickets with cursor pagination.
+Requires the `MODERATOR` role. Lists report tickets with cursor pagination.
 
 **Query parameters:** `status` (optional), `limit` (1–100, default `20`), `cursor` (optional UUID).
 
@@ -904,11 +980,11 @@ Requires the `MODERATOR` or `ADMIN` role. Lists report tickets with cursor pagin
 
 ### `GET /api/reports/:reportId`
 
-Requires the `MODERATOR` or `ADMIN` role. Returns the report ticket, evidence URLs, and append-only processing history.
+Requires the `MODERATOR` role. Returns the report ticket, evidence URLs, and append-only processing history.
 
 ### `PATCH /api/reports/:reportId/status`
 
-Requires the `MODERATOR` or `ADMIN` role. Updates the report status and writes a processing-history record containing the reviewer, previous/new status, timestamp, and optional decision/action/note.
+Requires the `MODERATOR` role. Updates the report status and, in the same transaction, writes a `report_histories` record and a `lich_su_xu_ly` record (`XU_LY_BAO_CAO`) containing the reviewer, previous/new status, timestamp, and optional decision/action/note.
 
 **Request:**
 ```json
@@ -928,7 +1004,7 @@ Allowed statuses are `DANG_XU_LY`, `DA_XU_LY`, and `BAC_BO`. When status is `DA_
 
 | Enum | Values |
 |------|--------|
-| `AccountStatus` | `HOAT_DONG`, `TAM_KHOA`, `KHOA_VINH_VIEN` |
+| `AccountStatus` | `CHO_XAC_THUC`, `HOAT_DONG`, `TAM_KHOA`, `KHOA_VINH_VIEN`, `NGUNG_SU_DUNG` |
 | `ProfileVisibility` | `CON_HOAT_DONG`, `BI_AN`, `BI_KHOA`, `NGUNG_SU_DUNG` |
 | `VerificationStatus` | `CHUA_XAC_THUC`, `CHO_DUYET`, `DA_XAC_THUC`, `TU_CHOI` |
 | `InteractionKind` | `THICH`, `BO_QUA` |

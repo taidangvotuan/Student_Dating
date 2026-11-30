@@ -28,6 +28,14 @@ user room. Do not send a user ID or room name: clients cannot select rooms.
 An invalid or missing token rejects the connection with a `connect_error`
 whose message is `Unauthorized`.
 
+After the token check, the server also checks the account status from the
+database (C1, SEQ-14), exactly like the REST `authenticate` middleware. An
+account that is not `HOAT_DONG` is rejected with message `Forbidden`.
+`error.data.code` is one of `EMAIL_NOT_VERIFIED`, `ACCOUNT_LOCKED`,
+`ACCOUNT_DEACTIVATED` or `ACCOUNT_NOT_FOUND`. If the database cannot be
+reached, the message is `Service unavailable` with code `ACCOUNT_CHECK_FAILED`.
+Do not auto-retry on `ACCOUNT_LOCKED`.
+
 Socket.IO reconnects automatically by default. After each `connect` event,
 reload the current conversation and its messages through REST because events
 sent while disconnected are not queued or replayed:
@@ -37,8 +45,8 @@ socket.on('connect', () => {
   void refreshConversationAndMessages();
 });
 
-socket.on('connect_error', (error) => {
-  console.error('Realtime connection failed:', error.message);
+socket.on('connect_error', (error: Error & { data?: { code?: string } }) => {
+  console.error('Realtime connection failed:', error.message, error.data?.code);
 });
 ```
 

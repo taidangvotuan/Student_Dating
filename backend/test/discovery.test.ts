@@ -89,6 +89,9 @@ describe('Discovery feed query', () => {
     assert.match(query.sql, /FROM public\.matches AS match/);
     assert.match(query.sql, /FROM public\.blocks AS block/);
     assert.match(query.sql, /FROM public\.verifications AS verification/);
+    // C2 / SEQ-19: bộ lọc verifiedOnly phải được áp dụng, không nằm trong comment.
+    assert.match(query.sql, /NOT candidate\.verified_only/);
+    assert.doesNotMatch(query.sql, /\/\*\s*AND \(/);
     assert.doesNotMatch(query.sql, /search_preferences/);
     assert.match(query.sql, /candidate\.ranking_score DESC/);
   });

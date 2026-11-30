@@ -23,11 +23,62 @@ function createInteractionRepositoryStub(
   return {
     getActionEligibility: async () => ({ actorExists: true, targetIsActive: true }),
     hasBlockBetween: async () => false,
-    createBlock: async () => {},
-    deleteInteractionsBetween: async () => {},
+    blockStudent: async () => ({
+      kind: 'blocked',
+      alreadyBlocked: false,
+      cancelledMatchIds: [],
+    }),
     saveInteraction: async () => {},
     ...overrides,
   };
+}
+
+function createBlockTransaction(options: {
+  targetExists?: boolean;
+  insertedCount?: number;
+  cancelledMatchIds?: string[];
+} = {}) {
+  const calls: Array<{ operation: string; args: unknown }> = [];
+  const transaction = {
+    profile: {
+      findUnique: async (args: unknown) => {
+        calls.push({ operation: 'profile.findUnique', args });
+        return options.targetExists === false ? null : { studentId: targetId };
+      },
+    },
+    block: {
+      createMany: async (args: unknown) => {
+        calls.push({ operation: 'block.createMany', args });
+        return { count: options.insertedCount ?? 1 };
+      },
+    },
+    interaction: {
+      deleteMany: async (args: unknown) => {
+        calls.push({ operation: 'interaction.deleteMany', args });
+        return { count: 2 };
+      },
+    },
+    match: {
+      updateManyAndReturn: async (args: unknown) => {
+        calls.push({ operation: 'match.updateManyAndReturn', args });
+        return (options.cancelledMatchIds ?? []).map((id) => ({ id }));
+      },
+    },
+    conversation: {
+      updateMany: async (args: unknown) => {
+        calls.push({ operation: 'conversation.updateMany', args });
+        return { count: 1 };
+      },
+    },
+  };
+  let transactionCount = 0;
+  const client = {
+    $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) => {
+      transactionCount += 1;
+      return operation(transaction);
+    },
+  } as unknown as PrismaClient;
+  return { client, calls, transactionCount: () => transactionCount };
 }
 
 describe('InteractionTargetParamsSchema', () => {
@@ -73,6 +124,73 @@ describe('InteractionRepository', () => {
     assert.equal(profileQueries.length, 1);
   });
 
+  it('blocks, deletes both likes, cancels the match, and closes the conversation in one transaction (C7, SEQ-24)', async () => {
+    const { client, calls, transactionCount } = createBlockTransaction({
+      cancelledMatchIds: ['match-id'],
+    });
+    const repository = createPrismaInteractionRepository(client);
+
+    assert.deepEqual(await repository.blockStudent(actorId, targetId), {
+      kind: 'blocked',
+      alreadyBlocked: false,
+      cancelledMatchIds: ['match-id'],
+    });
+    assert.equal(transactionCount(), 1);
+    assert.deepEqual(calls.map((call) => call.operation), [
+      'profile.findUnique',
+      'block.createMany',
+      'interaction.deleteMany',
+      'match.updateManyAndReturn',
+      'conversation.updateMany',
+    ]);
+    // C7: chỉ cần hồ sơ đích tồn tại; không lọc theo visibility hay account_status.
+    assert.deepEqual(calls[0].args, {
+      where: { studentId: targetId },
+      select: { studentId: true },
+    });
+    assert.deepEqual(calls[2].args, {
+      where: {
+        OR: [
+          { actorId, targetId },
+          { actorId: targetId, targetId: actorId },
+        ],
+      },
+    });
+    assert.deepEqual(calls[3].args, {
+      where: { studentAId: actorId, studentBId: targetId, status: { not: 'DA_HUY' } },
+      data: { status: 'DA_HUY' },
+      select: { id: true },
+    });
+    assert.deepEqual(calls[4].args, {
+      where: { matchId: { in: ['match-id'] } },
+      data: { status: 'KHONG_HOAT_DONG' },
+    });
+  });
+
+  it('reports an existing block and skips conversation updates when no match is active (m4)', async () => {
+    const { client, calls } = createBlockTransaction({ insertedCount: 0 });
+    const repository = createPrismaInteractionRepository(client);
+
+    assert.deepEqual(await repository.blockStudent(actorId, targetId), {
+      kind: 'blocked',
+      alreadyBlocked: true,
+      cancelledMatchIds: [],
+    });
+    assert.equal(
+      calls.some((call) => call.operation === 'conversation.updateMany'),
+      false
+    );
+  });
+
+  it('returns target-not-found without writing when the target profile does not exist', async () => {
+    const { client, calls } = createBlockTransaction({ targetExists: false });
+    const repository = createPrismaInteractionRepository(client);
+
+    assert.deepEqual(await repository.blockStudent(actorId, targetId), {
+      kind: 'target-not-found',
+    });
+    assert.deepEqual(calls.map((call) => call.operation), ['profile.findUnique']);
+  });
 });
 
 describe('InteractionController', () => {
@@ -201,34 +319,83 @@ describe('InteractionService', () => {
     );
   });
 
-  it('creates a block, removes both interactions, and closes any active match', async () => {
+  it('blocks in one repository call, then announces cancelled matches after commit (C7, SEQ-24)', async () => {
     const callOrder: string[] = [];
     const service = createInteractionService(
       createInteractionRepositoryStub({
-        createBlock: async () => {
-          callOrder.push('create-block');
+        getActionEligibility: async () => {
+          throw new Error('Blocking must not require an active, visible target (C7).');
         },
-        deleteInteractionsBetween: async () => {
-          callOrder.push('delete-interactions');
+        blockStudent: async (blockerId, blockedId) => {
+          callOrder.push(`block:${blockerId}:${blockedId}`);
+          return { kind: 'blocked', alreadyBlocked: false, cancelledMatchIds: ['match-id'] };
         },
       }),
       undefined,
       {
-        cancelMatch: async () => {
-          callOrder.push('cancel-match');
+        announceMatchesCancelled: (first, second, matchIds) => {
+          callOrder.push(`announce:${first}:${second}:${matchIds.join(',')}`);
         },
       }
     );
 
     assert.deepEqual(await service.block(actorId, targetId), {
       action: 'CHAN',
+      alreadyBlocked: false,
       matched: false,
       matchId: null,
     });
     assert.deepEqual(callOrder, [
-      'create-block',
-      'delete-interactions',
-      'cancel-match',
+      `block:${actorId}:${targetId}`,
+      `announce:${actorId}:${targetId}:match-id`,
     ]);
+  });
+
+  it('does not announce anything when no match was cancelled and reports an existing block', async () => {
+    let announced = false;
+    const service = createInteractionService(
+      createInteractionRepositoryStub({
+        blockStudent: async () => ({ kind: 'blocked', alreadyBlocked: true, cancelledMatchIds: [] }),
+      }),
+      undefined,
+      {
+        announceMatchesCancelled: () => {
+          announced = true;
+        },
+      }
+    );
+
+    const result = await service.block(actorId, targetId);
+    assert.equal(result.alreadyBlocked, true);
+    assert.equal(announced, false);
+  });
+
+  it('rejects blocking yourself and a missing target', async () => {
+    let repositoryCalled = false;
+    const selfService = createInteractionService(
+      createInteractionRepositoryStub({
+        blockStudent: async () => {
+          repositoryCalled = true;
+          return { kind: 'blocked', alreadyBlocked: false, cancelledMatchIds: [] };
+        },
+      })
+    );
+    const missingService = createInteractionService(
+      createInteractionRepositoryStub({
+        blockStudent: async () => ({ kind: 'target-not-found' }),
+      })
+    );
+
+    await assert.rejects(
+      () => selfService.block(actorId, actorId),
+      (error: unknown) =>
+        error instanceof AppError && error.statusCode === 422 && error.code === 'SELF_INTERACTION'
+    );
+    assert.equal(repositoryCalled, false);
+    await assert.rejects(
+      () => missingService.block(actorId, targetId),
+      (error: unknown) =>
+        error instanceof AppError && error.statusCode === 404 && error.code === 'TARGET_NOT_FOUND'
+    );
   });
 });

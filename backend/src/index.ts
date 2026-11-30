@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import { app, httpServer } from './app/app.js';
-import { getRedisUrl } from './redis/redis.client.js';
+import { createRedisClient, getRedisUrl } from './redis/redis.client.js';
+import { createRedisAccountAccessCache } from './shared/auth/account-access.cache.js';
+import { configureAccountAccessCache } from './shared/auth/account-access.service.js';
 import { getSupabaseConfig, verifySupabaseConnection } from './supabase/supabase.js';
 import logger from './shared/logger/logger.js';
 import { createRealtimeRuntime, RealtimeRuntime } from './shared/realtime/realtime.server.js';
@@ -19,6 +21,7 @@ const port = Number(process.env.PORT) || 3000;
 export async function startApplication(exitOnError = true): Promise<void> {
   let supabaseUrl = 'unknown';
   let realtimeRuntime: RealtimeRuntime | undefined;
+  let accountAccessCacheClient: ReturnType<typeof createRedisClient> | undefined;
   try {
     const redisUrl = getRedisUrl();
     const { url } = getSupabaseConfig();
@@ -40,6 +43,12 @@ export async function startApplication(exitOnError = true): Promise<void> {
     configureRealtimePublisher(realtimeRuntime.publisher);
     logger.info('Connected to Redis for realtime delivery.');
 
+    // C1, m7: cache ngắn hạn cho trạng thái tài khoản và vai trò đọc từ CSDL.
+    accountAccessCacheClient = createRedisClient(redisUrl, 'account-access-cache');
+    await accountAccessCacheClient.connect();
+    configureAccountAccessCache(createRedisAccountAccessCache(accountAccessCacheClient));
+    logger.info('Connected to Redis for account access cache.');
+
     initializeMatchingModule();
     initializeNotificationModule();
 
@@ -58,6 +67,15 @@ export async function startApplication(exitOnError = true): Promise<void> {
       httpServer.listen(port);
     });
   } catch (err: unknown) {
+    if (accountAccessCacheClient?.isOpen) {
+      try {
+        await accountAccessCacheClient.quit();
+      } catch (closeError: unknown) {
+        logger.error('Account access cache cleanup failed during application startup failure.', {
+          error: closeError instanceof Error ? closeError.message : String(closeError),
+        });
+      }
+    }
     if (realtimeRuntime) {
       try {
         await realtimeRuntime.close();

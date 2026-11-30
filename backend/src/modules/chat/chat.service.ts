@@ -82,7 +82,14 @@ export function createChatService(
         throw new AppError(404, 'Conversation not found.');
       }
       if (result.kind === 'inactive') {
-        throw new AppError(409, 'Cannot send messages to an inactive conversation.');
+        throw new AppError(409, 'Cannot send messages to an inactive conversation.', 'CONVERSATION_INACTIVE');
+      }
+      if (result.kind === 'participant-unavailable') {
+        throw new AppError(
+          409,
+          'Cannot send messages because a participant account is not active.',
+          'PARTICIPANT_UNAVAILABLE'
+        );
       }
       logger.info('[Chat Service] Send message success', {
         action: 'chat.message.sent',
