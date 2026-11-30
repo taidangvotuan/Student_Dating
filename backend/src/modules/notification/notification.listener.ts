@@ -17,6 +17,10 @@ import {
   type ReportSubmittedEvent,
 } from '../../shared/events/report.events.js';
 import {
+  moderationEventBus,
+  type ModerationEvents,
+} from '../../shared/events/moderation.events.js';
+import {
   notificationService,
   type NotificationService,
 } from './notification.service.js';
@@ -112,10 +116,56 @@ export function registerNotificationListener(
     }
   );
 
+  // m3 / SEQ-23: tạo HUY_GHEP_DOI cho cả hai khi match bị hủy (hủy ghép đôi, chặn, khóa).
+  const unsubscribeCancelled = matchingBus.subscribe(
+    'matching.match-cancelled',
+    (event: MatchCancelledEvent) => {
+      for (const matchId of event.matchIds) {
+        void service
+          .notifyMatchCancelled(matchId, event.firstStudentId, event.secondStudentId)
+          .catch((error: unknown) => {
+            reportError('matching.match-cancelled', event, error);
+          });
+      }
+    }
+  );
+
   return () => {
     unsubscribeCreated();
     unsubscribeVerification();
     unsubscribeVerificationSubmitted();
+    unsubscribeCancelled();
+  };
+}
+
+/** M8 / SEQ-26, SEQ-27, SEQ-28: thông báo cho sinh viên bị xử lý hoặc được kiểm duyệt. */
+export function registerModerationNotificationListener(
+  moderationBus: EventBus<ModerationEvents> = moderationEventBus,
+  service: Pick<
+    NotificationService,
+    'notifySanctionApplied' | 'notifyAccountStatusChanged' | 'notifyContentReviewed'
+  > = notificationService
+): () => void {
+  const unsubscribeSanction = moderationBus.subscribe('moderation.sanction-applied', (event) => {
+    void service
+      .notifySanctionApplied(event.studentId, event.bienPhap, event.khoaDen)
+      .catch((error: unknown) => defaultReportError('moderation.sanction-applied', event, error));
+  });
+  const unsubscribeStatus = moderationBus.subscribe('moderation.account-status-changed', (event) => {
+    void service
+      .notifyAccountStatusChanged(event.studentId, event.accountStatus, event.khoaDen)
+      .catch((error: unknown) => defaultReportError('moderation.account-status-changed', event, error));
+  });
+  const unsubscribeContent = moderationBus.subscribe('moderation.content-reviewed', (event) => {
+    void service
+      .notifyContentReviewed(event.studentId, event.contentType, event.decision)
+      .catch((error: unknown) => defaultReportError('moderation.content-reviewed', event, error));
+  });
+
+  return () => {
+    unsubscribeSanction();
+    unsubscribeStatus();
+    unsubscribeContent();
   };
 }
 
@@ -153,6 +203,7 @@ export function registerReportNotificationListener(
 
 let unregisterNotificationListener: (() => void) | undefined;
 let unregisterReportNotificationListener: (() => void) | undefined;
+let unregisterModerationNotificationListener: (() => void) | undefined;
 
 export function initializeNotificationModule(): void {
   if (unregisterNotificationListener) {
@@ -160,4 +211,5 @@ export function initializeNotificationModule(): void {
   }
   unregisterNotificationListener = registerNotificationListener();
   unregisterReportNotificationListener = registerReportNotificationListener();
+  unregisterModerationNotificationListener = registerModerationNotificationListener();
 }

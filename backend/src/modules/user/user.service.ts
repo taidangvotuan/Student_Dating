@@ -15,20 +15,45 @@ import {
   invalidateAccountAccess,
   type AccountAccessService,
 } from '../../shared/auth/account-access.service.js';
+import {
+  PRIVATE_DOCUMENTS_BUCKET,
+  PRIVATE_READ_URL_EXPIRES_IN_SECONDS,
+  isOwnedPath,
+  mediaStorage,
+  type MediaStorage,
+} from '../../supabase/storage.js';
+import { PRIVATE_FOLDERS } from '../media/media.service.js';
 
 export function createUserService(
   repository: UserRepository,
   eventBus: EventBus<UserEvents> = userEventBus,
   accountAccess: Pick<AccountAccessService, 'invalidate'> = {
     invalidate: invalidateAccountAccess,
-  }
+  },
+  storage: Pick<MediaStorage, 'objectExists' | 'createSignedReadUrls'> = mediaStorage
 ) {
-  function toVerificationResponse(record: VerificationRecord) {
+  // M17: ảnh thẻ nằm trong bucket riêng tư; trả signed URL 5 phút. Bản ghi cũ còn lưu URL
+  // HTTPS ngoài thì trả nguyên văn.
+  async function signCardUrls(records: readonly VerificationRecord[]) {
+    const paths = records
+      .map((record) => record.cardStoragePath)
+      .filter((path): path is string => path !== null && !path.startsWith('https://'));
+    if (paths.length === 0) return new Map<string, string>();
+    return storage.createSignedReadUrls(
+      PRIVATE_DOCUMENTS_BUCKET,
+      paths,
+      PRIVATE_READ_URL_EXPIRES_IN_SECONDS
+    );
+  }
+
+  function toVerificationResponse(record: VerificationRecord, urls: ReadonlyMap<string, string>) {
+    const path = record.cardStoragePath;
     return {
       studentId: record.studentId,
       studentNumber: record.studentNumber,
       universityName: record.universityName,
-      cardUrl: record.cardStoragePath,
+      cardPath: path,
+      cardUrl: path === null ? null : path.startsWith('https://') ? path : urls.get(path) ?? null,
       status: record.status,
       reviewerId: record.reviewerId,
       rejectionReason: record.rejectionReason,
@@ -37,16 +62,30 @@ export function createUserService(
     };
   }
 
+  async function toVerificationResponses(records: readonly VerificationRecord[]) {
+    const urls = await signCardUrls(records);
+    return records.map((record) => toVerificationResponse(record, urls));
+  }
+
   return {
     async getVerification(userId: string) {
       const verification = await repository.getVerification(userId);
       if (!verification) {
         throw new AppError(404, 'Verification not found.', 'VERIFICATION_NOT_FOUND');
       }
-      return toVerificationResponse(verification);
+      const [response] = await toVerificationResponses([verification]);
+      return response;
     },
 
-    async submitVerification(userId: string, cardUrl: string) {
+    // M17 / SEQ-13: chỉ nhận file đã tải vào thư mục the-sinh-vien của chính sinh viên.
+    async submitVerification(userId: string, cardPath: string) {
+      if (!isOwnedPath(cardPath, userId, PRIVATE_FOLDERS.THE_SINH_VIEN)) {
+        throw new AppError(
+          422,
+          'The student card must be uploaded to your own student-card folder.',
+          'FILE_PATH_NOT_OWNED'
+        );
+      }
       const current = await repository.getVerification(userId);
       if (!current) {
         throw new AppError(404, 'Verification not found.', 'VERIFICATION_NOT_FOUND');
@@ -58,7 +97,11 @@ export function createUserService(
         throw new AppError(409, 'A verification is already pending review.', 'VERIFICATION_PENDING');
       }
 
-      const submitted = await repository.submitVerification(userId, cardUrl);
+      if (!(await storage.objectExists(PRIVATE_DOCUMENTS_BUCKET, cardPath))) {
+        throw new AppError(422, 'The uploaded student card was not found.', 'FILE_NOT_FOUND');
+      }
+
+      const submitted = await repository.submitVerification(userId, cardPath);
       if (!submitted) {
         throw new AppError(409, 'Verification could not be submitted.', 'VERIFICATION_STATE_CHANGED');
       }
@@ -70,12 +113,12 @@ export function createUserService(
       });
 
       eventBus.publish('user.verification-submitted', { userId });
-      return toVerificationResponse(submitted);
+      const [response] = await toVerificationResponses([submitted]);
+      return response;
     },
 
     async listPendingVerifications() {
-      const verifications = await repository.listPendingVerifications();
-      return verifications.map(toVerificationResponse);
+      return toVerificationResponses(await repository.listPendingVerifications());
     },
 
     // C4 / SEQ-28 / Constraint-07: đổi quyền (kể cả hạ về USER) kèm lý do; repository ghi

@@ -77,8 +77,18 @@ function createRepository(overrides: Partial<UserRepository> = {}) {
   return { repository, calls };
 }
 
+const cardPath = 'student-id/the-sinh-vien/card.jpg';
+
+function storageStub(exists = true) {
+  return {
+    objectExists: async () => exists,
+    createSignedReadUrls: async (_bucket: string, paths: readonly string[]) =>
+      new Map(paths.map((path) => [path, `https://signed.example/${path}`])),
+  };
+}
+
 describe('User service', () => {
-  it('submits a student card URL and publishes a pending event', async () => {
+  it('submits a private student-card path and returns a short-lived URL (M17, SEQ-13)', async () => {
     const { repository, calls } = createRepository({
       async getVerification() {
         return {
@@ -97,18 +107,57 @@ describe('User service', () => {
     const publishedEvents: UserEvents[keyof UserEvents][] = [];
     const eventBus = new EventBus<UserEvents>();
     eventBus.subscribe('user.verification-submitted', (event) => publishedEvents.push(event));
-    const service = createUserService(repository, eventBus);
+    const service = createUserService(repository, eventBus, undefined, storageStub());
 
-    const result = await service.submitVerification(
-      'student-id',
-      'https://cdn.example.com/card.jpg'
-    );
+    const result = await service.submitVerification('student-id', cardPath);
 
-    assert.equal(result.cardUrl, 'https://cdn.example.com/card.jpg');
+    assert.equal(result.cardPath, cardPath);
+    assert.equal(result.cardUrl, `https://signed.example/${cardPath}`);
     assert.deepEqual(publishedEvents, [{ userId: 'student-id' }]);
-    assert.deepEqual(calls, [
-      'submit:student-id:https://cdn.example.com/card.jpg',
-    ]);
+    assert.deepEqual(calls, [`submit:student-id:${cardPath}`]);
+  });
+
+  it('rejects card paths outside the student folder or missing from storage (M17)', async () => {
+    const { repository, calls } = createRepository({
+      async getVerification() {
+        return {
+          studentId: 'student-id',
+          studentNumber: 'SV001',
+          universityName: 'UIT',
+          cardStoragePath: null,
+          status: VerificationStatus.CHUA_XAC_THUC,
+          reviewerId: null,
+          rejectionReason: null,
+          submittedAt: null,
+          reviewedAt: null,
+        };
+      },
+    });
+
+    await assert.rejects(
+      createUserService(repository, undefined, undefined, storageStub())
+        .submitVerification('student-id', 'other-student/the-sinh-vien/card.jpg'),
+      (error: unknown) => error instanceof AppError && error.code === 'FILE_PATH_NOT_OWNED'
+    );
+    await assert.rejects(
+      createUserService(repository, undefined, undefined, storageStub())
+        .submitVerification('student-id', 'https://cdn.example.com/card.jpg'),
+      (error: unknown) => error instanceof AppError && error.code === 'FILE_PATH_NOT_OWNED'
+    );
+    await assert.rejects(
+      createUserService(repository, undefined, undefined, storageStub(false))
+        .submitVerification('student-id', cardPath),
+      (error: unknown) => error instanceof AppError && error.code === 'FILE_NOT_FOUND'
+    );
+    assert.deepEqual(calls, []);
+  });
+
+  it('returns legacy HTTPS card URLs unchanged', async () => {
+    const { repository } = createRepository();
+    const service = createUserService(repository, undefined, undefined, storageStub());
+
+    const verification = await service.getVerification('student-id');
+    assert.equal(verification.cardUrl, 'https://cdn.example.com/card.jpg');
   });
 
   it('does not allow a verified student to resubmit', async () => {
@@ -127,10 +176,10 @@ describe('User service', () => {
         };
       },
     });
-    const service = createUserService(repository);
+    const service = createUserService(repository, undefined, undefined, storageStub());
 
     await assert.rejects(
-      service.submitVerification('student-id', 'https://cdn.example.com/new-card.jpg'),
+      service.submitVerification('student-id', cardPath),
       (error: unknown) => error instanceof AppError && error.statusCode === 409
     );
     assert.deepEqual(calls, []);
@@ -362,17 +411,11 @@ describe('User request validation', () => {
     );
   });
 
-  it('requires a HTTPS student-card URL', () => {
+  it('requires a student-card storage path instead of an external URL (M17)', () => {
+    assert.equal(SubmitVerificationSchema.safeParse({ cardPath }).success, true);
+    assert.equal(SubmitVerificationSchema.safeParse({ cardPath: '  ' }).success, false);
     assert.equal(
-      SubmitVerificationSchema.safeParse({
-        cardUrl: 'https://cdn.example.com/card.jpg',
-      }).success,
-      true
-    );
-    assert.equal(
-      SubmitVerificationSchema.safeParse({
-        cardUrl: 'http://cdn.example.com/card.jpg',
-      }).success,
+      SubmitVerificationSchema.safeParse({ cardUrl: 'https://cdn.example.com/card.jpg' }).success,
       false
     );
   });

@@ -45,6 +45,7 @@ function createMockRecipientRecord(
       actor: {
         id: otherStudentId,
         accountStatus: 'HOAT_DONG',
+        khoaDen: null,
         createdAt: new Date(),
         updatedAt: new Date(),
         profile: {
@@ -417,7 +418,7 @@ describe('NotificationListener (In-memory Event Bus)', () => {
     });
   });
 
-  it('does not notify users when matching.match-cancelled is published', async () => {
+  it('notifies both users once per cancelled match (m3, SEQ-23)', async () => {
     const { EventBus } = await import('../src/shared/events/event-bus.js');
     const { registerNotificationListener } = await import(
       '../src/modules/notification/notification.listener.js'
@@ -442,7 +443,56 @@ describe('NotificationListener (In-memory Event Bus)', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     unregister();
 
-    assert.deepEqual(cancelledCalls, []);
+    assert.deepEqual(cancelledCalls, [
+      { matchId: 'match-1', a: studentId, b: otherStudentId },
+      { matchId: 'match-2', a: studentId, b: otherStudentId },
+    ]);
+  });
+
+  it('notifies sanctioned students, account status changes and content reviews (M8, SEQ-26, SEQ-27)', async () => {
+    const { EventBus } = await import('../src/shared/events/event-bus.js');
+    const { registerModerationNotificationListener } = await import(
+      '../src/modules/notification/notification.listener.js'
+    );
+    const bus = new EventBus<import('../src/shared/events/moderation.events.js').ModerationEvents>();
+    const calls: string[] = [];
+
+    const unregister = registerModerationNotificationListener(bus, {
+      notifySanctionApplied: async (id, bienPhap, khoaDen) => {
+        calls.push(`sanction:${id}:${bienPhap}:${khoaDen}`);
+        return 'n1';
+      },
+      notifyAccountStatusChanged: async (id, status) => {
+        calls.push(`status:${id}:${status}`);
+        return 'n2';
+      },
+      notifyContentReviewed: async (id, contentType, decision) => {
+        calls.push(`content:${id}:${contentType}:${decision}`);
+        return 'n3';
+      },
+    });
+
+    bus.publish('moderation.sanction-applied', {
+      studentId,
+      bienPhap: 'TAM_KHOA',
+      reportId: 'report-id',
+      khoaDen: '2026-12-31T00:00:00.000Z',
+    });
+    bus.publish('moderation.account-status-changed', { studentId, accountStatus: 'HOAT_DONG', khoaDen: null });
+    bus.publish('moderation.content-reviewed', {
+      studentId,
+      contentType: 'ANH_HO_SO',
+      contentId: 'photo-id',
+      decision: 'TU_CHOI',
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    unregister();
+
+    assert.deepEqual(calls, [
+      `sanction:${studentId}:TAM_KHOA:2026-12-31T00:00:00.000Z`,
+      `status:${studentId}:HOAT_DONG`,
+      `content:${studentId}:ANH_HO_SO:TU_CHOI`,
+    ]);
   });
 
   it('reports async error when notifyMatchCreated fails without throwing from eventBus', async () => {

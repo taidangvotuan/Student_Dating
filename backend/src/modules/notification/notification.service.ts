@@ -87,6 +87,24 @@ export interface NotificationService {
     senderId: string,
     recipientId: string
   ): Promise<string>;
+  /** M8 / SEQ-26: người bị xử lý được báo biện pháp và thời hạn khóa (nếu có). */
+  notifySanctionApplied(
+    studentId: string,
+    bienPhap: string,
+    khoaDen: string | null
+  ): Promise<string>;
+  /** SEQ-28: Admin đổi trạng thái hoặc hết hạn tạm khóa. */
+  notifyAccountStatusChanged(
+    studentId: string,
+    accountStatus: string,
+    khoaDen: string | null
+  ): Promise<string>;
+  /** SEQ-27: kết quả kiểm duyệt ảnh hoặc phần giới thiệu. */
+  notifyContentReviewed(
+    studentId: string,
+    contentType: 'ANH_HO_SO' | 'GIOI_THIEU',
+    decision: 'DUYET' | 'TU_CHOI' | 'AN'
+  ): Promise<string>;
 }
 
 export function createNotificationService(
@@ -261,6 +279,42 @@ export function createNotificationService(
     });
   }
 
+  async function notifySanctionApplied(
+    studentId: string,
+    bienPhap: string,
+    khoaDen: string | null
+  ): Promise<string> {
+    return createNotification({
+      type: NotificationType.XU_LY_VI_PHAM,
+      recipientIds: [studentId],
+      metadata: { bienPhap, khoaDen },
+    });
+  }
+
+  async function notifyAccountStatusChanged(
+    studentId: string,
+    accountStatus: string,
+    khoaDen: string | null
+  ): Promise<string> {
+    return createNotification({
+      type: NotificationType.TAI_KHOAN_CAP_NHAT,
+      recipientIds: [studentId],
+      metadata: { accountStatus, khoaDen },
+    });
+  }
+
+  async function notifyContentReviewed(
+    studentId: string,
+    contentType: 'ANH_HO_SO' | 'GIOI_THIEU',
+    decision: 'DUYET' | 'TU_CHOI' | 'AN'
+  ): Promise<string> {
+    return createNotification({
+      type: NotificationType.KIEM_DUYET_NOI_DUNG,
+      recipientIds: [studentId],
+      metadata: { contentType, decision },
+    });
+  }
+
   return {
     listNotifications,
     getUnreadCount,
@@ -275,6 +329,9 @@ export function createNotificationService(
     notifyReportSubmitted,
     notifyReportReviewed,
     notifyNewMessage,
+    notifySanctionApplied,
+    notifyAccountStatusChanged,
+    notifyContentReviewed,
   };
 }
 

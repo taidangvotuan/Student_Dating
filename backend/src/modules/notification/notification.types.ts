@@ -119,6 +119,21 @@ export function formatNotificationText(
           title: 'Report Status Updated',
           body: 'The status of your report has been updated.',
         };
+      case 'XU_LY_VI_PHAM':
+        return {
+          title: 'Community Guidelines Action',
+          body: 'A moderator has applied an action to your account because of a violation.',
+        };
+      case 'KIEM_DUYET_NOI_DUNG':
+        return {
+          title: 'Content Review Result',
+          body: 'A moderator has reviewed your profile content.',
+        };
+      case 'TAI_KHOAN_CAP_NHAT':
+        return {
+          title: 'Account Status Updated',
+          body: 'The status of your account has been updated.',
+        };
     }
   }
 
@@ -167,6 +182,21 @@ export function formatNotificationText(
       return {
         title: 'Cập nhật báo cáo',
         body: 'Trạng thái báo cáo của bạn đã được cập nhật.',
+      };
+    case 'XU_LY_VI_PHAM':
+      return {
+        title: 'Xử lý vi phạm',
+        body: 'Kiểm duyệt viên đã áp dụng biện pháp xử lý với tài khoản của bạn do vi phạm quy định.',
+      };
+    case 'KIEM_DUYET_NOI_DUNG':
+      return {
+        title: 'Kết quả kiểm duyệt nội dung',
+        body: 'Nội dung hồ sơ của bạn đã được kiểm duyệt viên xem xét.',
+      };
+    case 'TAI_KHOAN_CAP_NHAT':
+      return {
+        title: 'Cập nhật tài khoản',
+        body: 'Trạng thái tài khoản của bạn đã được cập nhật.',
       };
   }
 }

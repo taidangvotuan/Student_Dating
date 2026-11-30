@@ -17,15 +17,11 @@ export const RejectVerificationSchema = z.object({
   rejectionReason: z.string().trim().min(1),
 });
 
+// M17 / SEQ-13: đường dẫn "<student_id>/the-sinh-vien/<file>" trong bucket private-documents
+// (tải lên bằng POST /api/media/upload-url với purpose THE_SINH_VIEN). Không nhận URL ngoài.
 export const SubmitVerificationSchema = z
   .object({
-    cardUrl: z
-      .string()
-      .trim()
-      .url()
-      .refine((value) => new URL(value).protocol === 'https:', {
-        message: 'cardUrl must use HTTPS.',
-      }),
+    cardPath: z.string().trim().min(1).max(512),
   })
   .strict();
 

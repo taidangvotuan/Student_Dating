@@ -42,8 +42,8 @@ export function createUserController(
     },
     async submitVerification(req: Request, res: Response, next: NextFunction): Promise<void> {
       try {
-        const { cardUrl } = SubmitVerificationSchema.parse(req.body);
-        const verification = await service.submitVerification(req.user!.id, cardUrl);
+        const { cardPath } = SubmitVerificationSchema.parse(req.body);
+        const verification = await service.submitVerification(req.user!.id, cardPath);
         res.status(200).json({ status: 'success', data: verification });
       } catch (err) {
         next(err);
