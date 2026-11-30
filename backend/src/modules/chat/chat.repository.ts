@@ -145,6 +145,11 @@ export interface ChatRepository {
     messageId: string
   ): Promise<DeleteMessageResult>;
   markRead(studentId: string, conversationId: string): Promise<ReadMarkerResult | null>;
+  /**
+   * M3 / SEQ-22: ẩn hội thoại và lịch sử tin nhắn phía người gọi. Trả về false nếu người
+   * gọi không phải thành viên.
+   */
+  hideConversation(studentId: string, conversationId: string): Promise<boolean>;
 }
 
 interface ConversationCursor {
@@ -180,7 +185,7 @@ function conversationSelect(studentId: string) {
     },
     reads: {
       where: { studentId },
-      select: { lastReadAt: true },
+      select: { lastReadAt: true, historyClearedAt: true },
       take: 1,
     },
     messages: {
@@ -206,7 +211,19 @@ function toParticipant(profile: ConversationRecord['match']['studentA']): ChatPa
 }
 
 function toLatestMessage(record: ConversationRecord) {
-  return record.messages[0] ?? null;
+  const latest = record.messages[0] ?? null;
+  // M3: tin nhắn trước thời điểm người xem xóa hội thoại không hiện lại.
+  const clearedAt = record.reads[0]?.historyClearedAt;
+  if (latest && clearedAt && latest.sentAt <= clearedAt) return null;
+  return latest;
+}
+
+/** M3 / SEQ-22: hội thoại người xem đã ẩn (hidden_at còn giá trị) không hiện trong danh sách. */
+function visibleTo(studentId: string): Prisma.ConversationWhereInput {
+  return {
+    match: { is: participantWhere(studentId) },
+    NOT: { reads: { some: { studentId, hiddenAt: { not: null } } } },
+  };
 }
 
 export function createChatRepository(client: PrismaClient = prisma): ChatRepository {
@@ -256,7 +273,7 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
 
     async listConversations(studentId, limit, cursor) {
       return client.$transaction(async (transaction) => {
-        const access = { match: { is: participantWhere(studentId) } };
+        const access = visibleTo(studentId);
         const position = cursor ? decodeConversationCursor(cursor) : undefined;
         let snapshotAt: Date;
 
@@ -382,13 +399,23 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
           id: conversationId,
           match: { is: participantWhere(studentId) },
         },
-        select: { id: true },
+        select: {
+          id: true,
+          reads: { where: { studentId }, select: { historyClearedAt: true }, take: 1 },
+        },
       });
       if (!conversation) return null;
 
+      // M3: tin nhắn trước lúc người xem xóa hội thoại không còn hiện với người đó.
+      const clearedAt = conversation.reads[0]?.historyClearedAt ?? null;
+      const visibleMessages: Prisma.MessageWhereInput = {
+        conversationId,
+        ...(clearedAt && { sentAt: { gt: clearedAt } }),
+      };
+
       if (cursor) {
         const cursorMessage = await client.message.findFirst({
-          where: { id: cursor, conversationId },
+          where: { id: cursor, ...visibleMessages },
           select: { id: true },
         });
         if (!cursorMessage) {
@@ -397,7 +424,7 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
       }
 
       const records = await client.message.findMany({
-        where: { conversationId },
+        where: visibleMessages,
         orderBy: [{ sentAt: 'desc' }, { id: 'desc' }],
         take: limit + 1,
         ...(cursor && { cursor: { id: cursor }, skip: 1 }),
@@ -460,6 +487,11 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
         const message = await transaction.message.create({
           data: { conversationId, senderId: studentId, body, sentAt },
           select: messageSelect,
+        });
+        // M3: có tin nhắn mới thì hội thoại hiện lại với người đã ẩn.
+        await transaction.conversationRead.updateMany({
+          where: { conversationId, hiddenAt: { not: null } },
+          data: { hiddenAt: null },
         });
         const recipientId =
           conversation.match.studentAId === studentId
@@ -567,6 +599,31 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
               ? conversation.match.studentBId
               : conversation.match.studentAId,
         };
+      });
+    },
+
+    async hideConversation(studentId, conversationId) {
+      return client.$transaction(async (transaction) => {
+        const conversation = await transaction.conversation.findFirst({
+          where: { id: conversationId, match: { is: participantWhere(studentId) } },
+          select: { id: true },
+        });
+        if (!conversation) return false;
+
+        // Chỉ ảnh hưởng phía người gọi; người còn lại vẫn thấy toàn bộ hội thoại.
+        const now = new Date();
+        await transaction.conversationRead.upsert({
+          where: { conversationId_studentId: { conversationId, studentId } },
+          create: {
+            conversationId,
+            studentId,
+            lastReadAt: now,
+            hiddenAt: now,
+            historyClearedAt: now,
+          },
+          update: { lastReadAt: now, hiddenAt: now, historyClearedAt: now },
+        });
+        return true;
       });
     },
   };

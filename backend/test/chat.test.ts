@@ -32,6 +32,17 @@ const conversationId = 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22';
 const messageId = 'c0eebc99-9c0b-4ef8-bb6d-6bb9bd380a33';
 const recipientId = 'd0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44';
 
+// M4: test không cần cấu hình thật; lọc nội dung có test riêng.
+const allowAllContent = { assertAllowed: async () => {} };
+
+function createTestChatService(
+  repository: ChatRepository,
+  publisher: RealtimePublisher = createRealtimePublisherStub(),
+  contentPolicy: { assertAllowed: (fields: readonly { field: string; text: string | null | undefined }[]) => Promise<void> } = allowAllContent
+) {
+  return createChatService(repository, publisher, contentPolicy);
+}
+
 function createRealtimePublisherStub(
   publishToUsers: RealtimePublisher['publishToUsers'] = () => {}
 ): RealtimePublisher {
@@ -85,6 +96,7 @@ function createRepositoryStub(
       lastReadAt: new Date('2026-01-02T00:00:00.000Z'),
       recipientId,
     }),
+    hideConversation: async () => true,
     ...overrides,
   };
 }
@@ -107,7 +119,7 @@ describe('Chat request validation', () => {
 
 describe('Chat service', () => {
   it('identifies the Chat service and action in structured activity logs', async () => {
-    const service = createChatService(createRepositoryStub(), createRealtimePublisherStub());
+    const service = createTestChatService(createRepositoryStub(), createRealtimePublisherStub());
     const logs = await captureInfoLogs(async () => {
       await service.sendMessage(userId, conversationId, 'private message text');
     });
@@ -135,7 +147,7 @@ describe('Chat service', () => {
     });
 
     try {
-      const service = createChatService(
+      const service = createTestChatService(
         createRepositoryStub(),
         createRealtimePublisherStub()
       );
@@ -160,7 +172,7 @@ describe('Chat service', () => {
   it('publishes a committed message only to the other conversation participant', async () => {
     let delivery: { userIds: readonly string[]; event: unknown } | undefined;
     const calls: string[] = [];
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub({
         sendMessage: async (senderId, id, body) => {
           calls.push('persist');
@@ -207,7 +219,7 @@ describe('Chat service', () => {
 
   it('publishes a read receipt to the other participant and omits the internal recipient from the response', async () => {
     let delivery: { userIds: readonly string[]; event: unknown } | undefined;
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub(),
       createRealtimePublisherStub((userIds, event) => {
         delivery = { userIds, event };
@@ -236,7 +248,7 @@ describe('Chat service', () => {
 
   it('publishes message deletion only after a successful delete', async () => {
     let delivery: { userIds: readonly string[]; event: unknown } | undefined;
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub(),
       createRealtimePublisherStub((userIds, event) => {
         delivery = { userIds, event };
@@ -261,7 +273,7 @@ describe('Chat service', () => {
 
   it('passes conversation list pagination through to the repository', async () => {
     let received: unknown[] = [];
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub({
         listConversations: async (...args) => {
           received = args;
@@ -276,7 +288,7 @@ describe('Chat service', () => {
   });
 
   it('hides conversations from non-participants as not found', async () => {
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub({ getConversation: async () => null })
     );
 
@@ -287,7 +299,7 @@ describe('Chat service', () => {
   });
 
   it('returns a not-found error for message history outside the conversation', async () => {
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub({ listMessages: async () => null })
     );
 
@@ -298,7 +310,7 @@ describe('Chat service', () => {
   });
 
   it('returns a not-found error when marking an inaccessible conversation as read', async () => {
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub({ markRead: async () => null })
     );
 
@@ -314,6 +326,7 @@ describe('Chat service', () => {
       const responses: unknown[] = [];
       const controller = createChatController({
         listConversations: async () => ({ conversations: [], nextCursor: null }),
+        hideConversation: async () => { throw new Error('Unexpected hide.'); },
         getConversation: async () => { throw new Error('Unexpected conversation lookup.'); },
         listMessages: async () => { throw new Error('Unexpected message lookup.'); },
         sendMessage: async (...args) => {
@@ -455,7 +468,11 @@ describe('Chat service', () => {
       assert.deepEqual(query, {
         where: {
           AND: [
-            { match: { is: { OR: [{ studentAId: userId }, { studentBId: userId }] } } },
+            {
+              match: { is: { OR: [{ studentAId: userId }, { studentBId: userId }] } },
+              // M3: hội thoại người xem đã ẩn không hiện trong danh sách.
+              NOT: { reads: { some: { studentId: userId, hiddenAt: { not: null } } } },
+            },
             { updatedAt: { lte: new Date('2026-01-02T00:00:00.000Z') } },
           ],
         },
@@ -475,7 +492,7 @@ describe('Chat service', () => {
           },
           reads: {
             where: { studentId: userId },
-            select: { lastReadAt: true },
+            select: { lastReadAt: true, historyClearedAt: true },
             take: 1,
           },
           messages: {
@@ -546,6 +563,8 @@ describe('Chat service', () => {
           updateMany: async () => ({ count: 1 }),
         },
         message: { create: async () => message },
+        // M3: tin nhắn mới đưa hội thoại đã ẩn trở lại danh sách.
+        conversationRead: { updateMany: async () => ({ count: 0 }) },
       };
       const repository = createChatRepository({
         $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) =>
@@ -667,7 +686,7 @@ describe('Chat service', () => {
           },
           reads: {
             where: { studentId: userId },
-            select: { lastReadAt: true },
+            select: { lastReadAt: true, historyClearedAt: true },
             take: 1,
           },
           messages: {
@@ -692,7 +711,7 @@ describe('Chat service', () => {
       };
       const repository = createChatRepository({
         conversation: {
-          findFirst: async () => ({ id: conversationId }),
+          findFirst: async () => ({ id: conversationId, reads: [] }),
         },
         message: {
           findMany: async () => [tombstone],
@@ -848,7 +867,7 @@ describe('Chat service', () => {
   });
 
   it('returns a conflict instead of sending to an inactive conversation', async () => {
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub({
         sendMessage: async () => ({ kind: 'inactive' }),
       })
@@ -862,7 +881,7 @@ describe('Chat service', () => {
 
   it('maps a locked participant to 409 PARTICIPANT_UNAVAILABLE without publishing (C1)', async () => {
     let published = false;
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub({
         sendMessage: async () => ({ kind: 'participant-unavailable' }),
       }),
@@ -882,7 +901,7 @@ describe('Chat service', () => {
   });
 
   it('prevents deleting another participant’s message', async () => {
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub({
         deleteMessage: async () => ({ kind: 'forbidden' }),
       })
@@ -905,7 +924,7 @@ describe('Chat service', () => {
       deletedAt: new Date('2026-01-02T00:00:00.000Z'),
     };
     let deliveryCount = 0;
-    const service = createChatService(
+    const service = createTestChatService(
       createRepositoryStub({
         deleteMessage: async () => ({ kind: 'already-deleted', message: tombstone }),
       }),
@@ -919,5 +938,92 @@ describe('Chat service', () => {
       tombstone
     );
     assert.equal(deliveryCount, 0);
+  });
+});
+
+describe('Hide conversation (M3, SEQ-22)', () => {
+  it('hides the conversation and its history only for the caller', async () => {
+    let upsertArgs: unknown;
+    const transaction = {
+      conversation: { findFirst: async () => ({ id: conversationId }) },
+      conversationRead: {
+        upsert: async (args: unknown) => {
+          upsertArgs = args;
+          return {};
+        },
+      },
+    };
+    const repository = createChatRepository({
+      $transaction: async (work: (tx: typeof transaction) => Promise<unknown>) => work(transaction),
+    } as unknown as PrismaClient);
+
+    assert.equal(await repository.hideConversation(userId, conversationId), true);
+    const args = upsertArgs as {
+      where: unknown;
+      update: { hiddenAt: Date; historyClearedAt: Date; lastReadAt: Date };
+    };
+    assert.deepEqual(args.where, { conversationId_studentId: { conversationId, studentId: userId } });
+    assert.ok(args.update.hiddenAt instanceof Date);
+    assert.equal(args.update.hiddenAt.getTime(), args.update.historyClearedAt.getTime());
+  });
+
+  it('returns false for non-participants and the service maps it to 404', async () => {
+    const transaction = { conversation: { findFirst: async () => null } };
+    const repository = createChatRepository({
+      $transaction: async (work: (tx: typeof transaction) => Promise<unknown>) => work(transaction),
+    } as unknown as PrismaClient);
+    assert.equal(await repository.hideConversation(userId, conversationId), false);
+
+    const service = createTestChatService(createRepositoryStub({ hideConversation: async () => false }));
+    await assert.rejects(
+      service.hideConversation(userId, conversationId),
+      (error: unknown) => error instanceof AppError && error.code === 'CONVERSATION_NOT_FOUND'
+    );
+  });
+
+  it('only lists messages sent after the caller cleared the conversation', async () => {
+    const clearedAt = new Date('2026-12-01T00:00:00.000Z');
+    let findManyArgs: unknown;
+    const repository = createChatRepository({
+      conversation: {
+        findFirst: async () => ({ id: conversationId, reads: [{ historyClearedAt: clearedAt }] }),
+      },
+      message: {
+        findMany: async (args: unknown) => {
+          findManyArgs = args;
+          return [];
+        },
+      },
+    } as unknown as PrismaClient);
+
+    await repository.listMessages(userId, conversationId, 30);
+    assert.deepEqual((findManyArgs as { where: unknown }).where, {
+      conversationId,
+      sentAt: { gt: clearedAt },
+    });
+  });
+
+  it('blocks messages that violate the content policy before writing (M4)', async () => {
+    let written = false;
+    const service = createTestChatService(
+      createRepositoryStub({
+        sendMessage: async () => {
+          written = true;
+          throw new Error('must not write');
+        },
+      }),
+      createRealtimePublisherStub(),
+      {
+        assertAllowed: async () => {
+          throw new AppError(422, 'Blocked.', 'CONTENT_BLOCKED');
+        },
+      }
+    );
+
+    await assert.rejects(
+      service.sendMessage(userId, conversationId, 'chuyển khoản ở bit.ly/x'),
+      (error: unknown) => error instanceof AppError && error.code === 'CONTENT_BLOCKED'
+    );
+    assert.equal(written, false);
   });
 });

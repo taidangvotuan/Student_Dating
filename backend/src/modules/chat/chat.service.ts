@@ -6,6 +6,10 @@ import {
 } from './chat.repository.js';
 import type { RealtimePublisher } from '../../shared/realtime/realtime.events.js';
 import { publishRealtimeEvent } from '../../shared/realtime/realtime.publisher.js';
+import {
+  contentPolicy as defaultContentPolicy,
+  type ContentPolicyService,
+} from '../../shared/content-policy/content-policy.service.js';
 
 export interface ChatLifecycle {
   activateConversation(matchId: string): Promise<void>;
@@ -14,9 +18,24 @@ export interface ChatLifecycle {
 
 export function createChatService(
   repository: ChatRepository,
-  publisher: RealtimePublisher = { publishToUsers: publishRealtimeEvent }
+  publisher: RealtimePublisher = { publishToUsers: publishRealtimeEvent },
+  contentPolicy: Pick<ContentPolicyService, 'assertAllowed'> = defaultContentPolicy
 ) {
   return {
+    // M3 / SEQ-22: xóa hội thoại phía người gọi (ẩn khỏi danh sách và lịch sử của họ).
+    async hideConversation(studentId: string, conversationId: string) {
+      const hidden = await repository.hideConversation(studentId, conversationId);
+      if (!hidden) {
+        throw new AppError(404, 'Conversation not found.', 'CONVERSATION_NOT_FOUND');
+      }
+      logger.info('[Chat Service] Hide conversation success', {
+        action: 'chat.conversation.hidden',
+        studentId,
+        conversationId,
+      });
+      return { conversationId, hidden: true };
+    },
+
     async activateConversation(matchId: string) {
       await repository.activateConversation(matchId);
       logger.info('[Chat Service] Activate conversation success', {
@@ -77,6 +96,8 @@ export function createChatService(
     },
 
     async sendMessage(studentId: string, conversationId: string, body: string) {
+      // M4 / SEQ-22 bước 9: chặn từ khóa và tên miền cấm trước khi ghi.
+      await contentPolicy.assertAllowed([{ field: 'body', text: body }]);
       const result = await repository.sendMessage(studentId, conversationId, body);
       if (result.kind === 'not-found') {
         throw new AppError(404, 'Conversation not found.');
@@ -199,3 +220,4 @@ export const listMessages = chatService.listMessages;
 export const sendMessage = chatService.sendMessage;
 export const deleteMessage = chatService.deleteMessage;
 export const markRead = chatService.markRead;
+export const hideConversation = chatService.hideConversation;

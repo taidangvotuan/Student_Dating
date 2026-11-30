@@ -17,6 +17,7 @@ export function createChatController(
     | 'sendMessage'
     | 'deleteMessage'
     | 'markRead'
+    | 'hideConversation'
   > = ChatService
 ) {
   return {
@@ -81,6 +82,16 @@ export function createChatController(
       }
     },
 
+    async hideConversation(req: Request, res: Response, next: NextFunction): Promise<void> {
+      try {
+        const { conversationId } = ConversationParamsSchema.parse(req.params);
+        const result = await service.hideConversation(req.user!.id, conversationId);
+        res.status(200).json({ status: 'success', data: result });
+      } catch (error) {
+        next(error);
+      }
+    },
+
     async markRead(req: Request, res: Response, next: NextFunction): Promise<void> {
       try {
         const { conversationId } = ConversationParamsSchema.parse(req.params);
@@ -102,4 +113,5 @@ export const {
   sendMessage,
   deleteMessage,
   markRead,
+  hideConversation,
 } = chatController;
