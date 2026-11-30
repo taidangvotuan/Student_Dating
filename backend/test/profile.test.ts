@@ -42,12 +42,26 @@ function createProfileRepository(
     },
     countActiveInterests: async () => 0,
     replaceInterests: async () => {},
-    upsertPreferences: async () => {
-      throw new Error('Unexpected preference upsert.');
-    },
     listActiveInterests: async () => [],
+    upsertLocation: async () => {},
+    deleteLocation: async () => {},
+    updatePrivacy: async () => {},
+    findPrivacy: async () => undefined,
+    findPublicProfile: async () => null,
     ...overrides,
   };
+}
+
+// M4: chính sách nội dung và kho ảnh được stub; có test riêng trong content-policy.test.ts.
+const allowAllContent = { assertAllowed: async () => {} };
+const signNothing = { createSignedReadUrls: async () => new Map<string, string>() };
+
+function createTestProfileService(
+  repository: ProfileRepository,
+  config: { getMinimumAge: () => Promise<number> } = minimumAgeConfig,
+  contentPolicy: { assertAllowed: (fields: readonly { field: string; text: string | null | undefined }[]) => Promise<void> } = allowAllContent
+) {
+  return createProfileService(repository, config, { contentPolicy, storage: signNothing });
 }
 
 describe('Profile Module', () => {
@@ -172,7 +186,7 @@ describe('Profile Module', () => {
 
   describe('ProfileService', () => {
     it('logs profile updates with changed field names, not profile contents', async () => {
-      const service = createProfileService(
+      const service = createTestProfileService(
         createProfileRepository({
           findIdentityState: async () => identityState,
           updateProfile: async () => ({ studentId: 'student-id' } as never),
@@ -190,13 +204,14 @@ describe('Profile Module', () => {
           action: 'profile.updated',
           studentId: 'student-id',
           updatedFields: ['fullName'],
+          bioQueuedForReview: false,
         },
       }]);
       assert.equal(JSON.stringify(logs).includes('Private name'), false);
     });
 
     it('should throw 404 AppError when getProfile is called for non-existent student', async () => {
-      const service = createProfileService(createProfileRepository());
+      const service = createTestProfileService(createProfileRepository());
 
       await assert.rejects(
         () => service.getProfile('00000000-0000-0000-0000-000000000000'),
@@ -210,7 +225,7 @@ describe('Profile Module', () => {
     });
 
     it('should throw 404 AppError when updateProfile is called for non-existent student', async () => {
-      const service = createProfileService(createProfileRepository());
+      const service = createTestProfileService(createProfileRepository());
 
       await assert.rejects(
         () =>
@@ -228,7 +243,7 @@ describe('Profile Module', () => {
 
     it('rejects changed identity fields once the student card is verified (C5, SEQ-16)', async () => {
       let updated = false;
-      const service = createProfileService(
+      const service = createTestProfileService(
         createProfileRepository({
           findIdentityState: async () => ({ ...identityState, verificationStatus: 'DA_XAC_THUC' }),
           updateProfile: async () => {
@@ -258,11 +273,13 @@ describe('Profile Module', () => {
 
     it('allows a verified student to resend unchanged identity values with other edits', async () => {
       let updateData: unknown;
-      const service = createProfileService(
+      let bioSubmission: unknown;
+      const service = createTestProfileService(
         createProfileRepository({
           findIdentityState: async () => ({ ...identityState, verificationStatus: 'DA_XAC_THUC' }),
-          updateProfile: async (_studentId, data) => {
+          updateProfile: async (_studentId, data, bio) => {
             updateData = data;
+            bioSubmission = bio;
             return { studentId: 'student-id' } as never;
           },
         }),
@@ -277,13 +294,14 @@ describe('Profile Module', () => {
       assert.deepEqual(updateData, {
         fullName: identityState.fullName,
         birthDate: new Date('2004-05-10'),
-        bio: 'Thích đọc sách',
       });
+      // M5: giới thiệu mới vào hàng đợi kiểm duyệt thay vì ghi thẳng vào hồ sơ.
+      assert.equal(bioSubmission, 'Thích đọc sách');
     });
 
     it('lets an unverified student correct identity fields', async () => {
       let updated = false;
-      const service = createProfileService(
+      const service = createTestProfileService(
         createProfileRepository({
           findIdentityState: async () => identityState,
           updateProfile: async () => {
@@ -300,7 +318,7 @@ describe('Profile Module', () => {
 
     it('rejects a new birth date below the configured minimum age (C8)', async () => {
       let updated = false;
-      const service = createProfileService(
+      const service = createTestProfileService(
         createProfileRepository({
           findIdentityState: async () => identityState,
           updateProfile: async () => {
@@ -324,7 +342,7 @@ describe('Profile Module', () => {
     });
 
     it('maps a moderation-controlled visibility to 409 PROFILE_VISIBILITY_LOCKED (State-HoSoHenHo)', async () => {
-      const service = createProfileService(
+      const service = createTestProfileService(
         createProfileRepository({
           findIdentityState: async () => identityState,
           updateProfile: async () => null,
@@ -343,7 +361,7 @@ describe('Profile Module', () => {
 
     it('should reject inactive interest IDs before replacing selected interests', async () => {
       let replaced = false;
-      const service = createProfileService(
+      const service = createTestProfileService(
         createProfileRepository({
           hasProfile: async () => true,
           countActiveInterests: async () => 0,
@@ -412,11 +430,133 @@ describe('Profile Module', () => {
       const { client, calls } = createClient(1);
       const repository = createPrismaProfileRepository(client);
 
-      await repository.updateProfile('student-id', { bio: 'Xin chào' });
+      await repository.updateProfile('student-id', { connectionGoal: 'Bạn bè' });
       assert.deepEqual(calls[0].args, {
         where: { studentId: 'student-id' },
-        data: { bio: 'Xin chào' },
+        data: { connectionGoal: 'Bạn bè' },
       });
     });
+  });
+});
+
+describe('Profile location, privacy and public view (M14, M15, Constraint-06)', () => {
+  it('rounds coordinates to two decimals (~1 km) before saving', async () => {
+    let saved: unknown;
+    const service = createTestProfileService(
+      createProfileRepository({
+        hasProfile: async () => true,
+        upsertLocation: async (_id, latitude, longitude) => {
+          saved = { latitude, longitude };
+        },
+      })
+    );
+
+    assert.deepEqual(await service.setLocation('student-id', { latitude: 10.87039, longitude: 106.80325 }), {
+      latitude: 10.87,
+      longitude: 106.8,
+    });
+    assert.deepEqual(saved, { latitude: 10.87, longitude: 106.8 });
+  });
+
+  it('merges privacy flags with stored settings and treats unknown stored keys as hidden', async () => {
+    let saved: unknown;
+    const service = createTestProfileService(
+      createProfileRepository({
+        findPrivacy: async () => ({ tuoi: true, lop: 'yes' }),
+        updatePrivacy: async (_id, settings) => {
+          saved = settings;
+        },
+      })
+    );
+
+    const result = await service.updatePrivacy('student-id', { gioiThieu: true });
+    assert.equal(result.tuoi, true);
+    assert.equal(result.gioiThieu, true);
+    assert.equal(result.lop, false);
+    assert.equal(result.khoa, false);
+    assert.deepEqual(saved, result);
+  });
+
+  it('returns 404 for privacy updates without a profile', async () => {
+    const service = createTestProfileService(createProfileRepository());
+    await assert.rejects(
+      service.updatePrivacy('student-id', { tuoi: false }),
+      (error: unknown) => error instanceof AppError && error.code === 'PROFILE_NOT_FOUND'
+    );
+  });
+
+  it('projects another student profile through the owner privacy settings', async () => {
+    const service = createTestProfileService(
+      createProfileRepository({
+        findPublicProfile: async () => ({
+          studentId: 'target-id',
+          fullName: 'Trần Thị B',
+          birthDate: new Date('2004-01-01T00:00:00.000Z'),
+          gender: 'Nữ',
+          faculty: 'Hệ thống Thông tin',
+          cohort: 'K19',
+          lop: 'HTTT2024',
+          bio: 'Thích chạy bộ',
+          connectionGoal: 'Hẹn hò',
+          privacy: { tuoi: false, gioiTinh: true, khoa: true, khoaHoc: false, lop: false, gioiThieu: true, mucTieuKetNoi: false, soThich: true, khoangCach: true },
+          interests: ['Chạy bộ'],
+          photoPaths: [],
+          location: { latitude: 10.87, longitude: 106.8 },
+          viewerLocation: { latitude: 10.88, longitude: 106.8 },
+          matched: false,
+        }),
+      })
+    );
+
+    const profile = await service.getPublicProfile('viewer-id', 'target-id');
+    assert.deepEqual(profile, {
+      studentId: 'target-id',
+      fullName: 'Trần Thị B',
+      avatarUrl: null,
+      gender: 'Nữ',
+      faculty: 'Hệ thống Thông tin',
+      bio: 'Thích chạy bộ',
+      interests: ['Chạy bộ'],
+      distanceKm: 1.1,
+      photos: [],
+      matched: false,
+    });
+  });
+
+  it('hides blocked or invisible profiles as not found', async () => {
+    const service = createTestProfileService(createProfileRepository({ findPublicProfile: async () => null }));
+    await assert.rejects(
+      service.getPublicProfile('viewer-id', 'target-id'),
+      (error: unknown) => error instanceof AppError && error.statusCode === 404
+    );
+  });
+
+  it('clears the bio immediately with an empty string and rejects blocked content (M4, M5)', async () => {
+    let bioSubmission: unknown = 'not-called';
+    const service = createTestProfileService(
+      createProfileRepository({
+        findIdentityState: async () => identityState,
+        updateProfile: async (_id, _data, bio) => {
+          bioSubmission = bio;
+          return { studentId: 'student-id' } as never;
+        },
+      })
+    );
+    await service.updateProfile('student-id', { bio: '' });
+    assert.equal(bioSubmission, null);
+
+    const blocked = createTestProfileService(
+      createProfileRepository({ findIdentityState: async () => identityState }),
+      minimumAgeConfig,
+      {
+        assertAllowed: async () => {
+          throw new AppError(422, 'Blocked.', 'CONTENT_BLOCKED');
+        },
+      }
+    );
+    await assert.rejects(
+      blocked.updateProfile('student-id', { connectionGoal: 'Kiếm tiền nhanh' }),
+      (error: unknown) => error instanceof AppError && error.code === 'CONTENT_BLOCKED'
+    );
   });
 });

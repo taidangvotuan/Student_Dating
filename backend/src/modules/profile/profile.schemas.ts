@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UpdateDiscoveryCriteriaSchema } from '../discovery/discovery.schemas.js';
 
 /**
  * C5 / SEQ-16 / State-HoSoHenHo: các trường định danh bị khóa khi thẻ SV đã DA_XAC_THUC.
@@ -67,27 +68,30 @@ export const UpdateInterestsSchema = z.object({
     .max(20, 'Cannot select more than 20 interests.'),
 });
 
-export const UpdatePreferencesSchema = z
+/**
+ * M13 / SEQ-18: PUT /api/profile/preferences và PUT /api/discovery/criteria dùng chung một
+ * schema và một service (discovery.updateSearchCriteria).
+ */
+export const UpdatePreferencesSchema = UpdateDiscoveryCriteriaSchema;
+
+/** M14: tọa độ GPS; được làm tròn ~1 km trước khi lưu. */
+export const UpdateLocationSchema = z
   .object({
-    minAge: z.number().int().min(18).max(100).optional(),
-    maxAge: z.number().int().min(18).max(100).optional(),
-    preferredGender: z.string().trim().max(50).optional(),
-    preferredFaculty: z.string().trim().max(100).optional(),
-    maxDistanceKm: z.number().int().min(1).max(1000).optional(),
-    verifiedOnly: z.boolean().optional(),
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
   })
-  .refine(
-    (data) => {
-      if (data.minAge !== undefined && data.maxAge !== undefined) {
-        return data.minAge <= data.maxAge;
-      }
-      return true;
-    },
-    {
-      message: 'minAge cannot be greater than maxAge.',
-    }
-  );
+  .strict();
+
+export const StudentIdParamsSchema = z.object({
+  studentId: z.string().uuid(),
+});
+
+/** Làm tròn 2 chữ số thập phân (~1,1 km) để không lưu vị trí chính xác (M14, Constraint-06). */
+export function roundCoordinate(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 export type UpdateProfileBody = z.infer<typeof UpdateProfileSchema>;
 export type UpdateInterestsBody = z.infer<typeof UpdateInterestsSchema>;
 export type UpdatePreferencesBody = z.infer<typeof UpdatePreferencesSchema>;
+export type UpdateLocationBody = z.infer<typeof UpdateLocationSchema>;

@@ -11,8 +11,21 @@ export interface DiscoverySearchCriteria {
   readonly maxAge: number;
   readonly preferredGender: string | null;
   readonly preferredFaculty: string | null;
+  readonly preferredCohort: string | null;
+  readonly preferredLop: string | null;
+  readonly interestIds: readonly string[];
   readonly maxDistanceKm: number | null;
   readonly verifiedOnly: boolean;
+}
+
+/** M11 / SEQ-19: trọng số đọc từ cau_hinh_he_thong.trong_so_xep_hang. */
+export interface DiscoveryRankingWeights {
+  readonly interests: number;
+  readonly distance: number;
+  readonly faculty: number;
+  readonly age: number;
+  readonly gender: number;
+  readonly newUser: number;
 }
 
 export interface DiscoveryFeedRow {
@@ -22,9 +35,15 @@ export interface DiscoveryFeedRow {
   readonly gender: string | null;
   readonly bio: string | null;
   readonly faculty: string | null;
+  readonly cohort: string | null;
+  readonly lop: string | null;
   readonly connectionGoal: string | null;
   readonly interests: string[];
   readonly distanceKm: number | null;
+  /** M5: chỉ ảnh DA_DUYET; ưu tiên ảnh đại diện. */
+  readonly avatarPath: string | null;
+  /** M15: cấu hình hiển thị của chủ hồ sơ, service dùng để lọc trường. */
+  readonly privacy: unknown;
 }
 
 export function buildViewerContextQuery(studentId: string): Prisma.Sql {
@@ -42,10 +61,21 @@ export function buildViewerContextQuery(studentId: string): Prisma.Sql {
 export function buildDiscoveryFeedQuery(
   studentId: string,
   criteria: DiscoverySearchCriteria,
+  weights: DiscoveryRankingWeights,
   limit: number,
   offset: number
 ): Prisma.Sql {
-  const { weights, distanceScoreScaleKm, newUserBoostDays } = discoveryConfig;
+  const { distanceScoreScaleKm, newUserBoostDays } = discoveryConfig;
+  const interestFilter = criteria.interestIds.length > 0
+    ? Prisma.sql`
+        AND EXISTS (
+          SELECT 1
+          FROM public.profile_interests AS wanted
+          WHERE wanted.student_id = candidate.student_id
+            AND wanted.is_visible = true
+            AND wanted.interest_id IN (${Prisma.join(criteria.interestIds.map((id) => Prisma.sql`${id}::uuid`))})
+        )`
+    : Prisma.empty;
 
   return Prisma.sql`
     WITH viewer AS (
@@ -56,6 +86,8 @@ export function buildDiscoveryFeedQuery(
         ${criteria.maxAge}::integer AS max_age,
         ${criteria.preferredGender}::text AS preferred_gender,
         ${criteria.preferredFaculty}::text AS preferred_faculty,
+        ${criteria.preferredCohort}::text AS preferred_cohort,
+        ${criteria.preferredLop}::text AS preferred_lop,
         ${criteria.maxDistanceKm}::integer AS max_distance_km,
         ${criteria.verifiedOnly}::boolean AS verified_only,
         location.latitude,
@@ -87,16 +119,22 @@ export function buildDiscoveryFeedQuery(
         candidate.gender,
         candidate.bio,
         candidate.faculty,
+        candidate.cohort,
+        candidate.lop,
         candidate.connection_goal,
+        candidate.cau_hinh_hien_thi,
         candidate.created_at,
         viewer.student_id AS viewer_id,
         viewer.min_age,
         viewer.max_age,
         viewer.preferred_gender,
         viewer.preferred_faculty,
+        viewer.preferred_cohort,
+        viewer.preferred_lop,
         viewer.max_distance_km,
         viewer.verified_only,
         viewer.viewer_age,
+        (viewer.latitude IS NULL OR viewer.longitude IS NULL) AS viewer_without_location,
         CASE
           WHEN viewer.latitude IS NULL OR location.latitude IS NULL THEN NULL
           ELSE ST_Distance(
@@ -119,13 +157,21 @@ export function buildDiscoveryFeedQuery(
       SELECT candidate.*
       FROM candidate_distances AS candidate
       WHERE candidate.candidate_age BETWEEN candidate.min_age AND candidate.max_age
+        -- M14: người xem chưa chia sẻ vị trí thì bỏ qua tiêu chí khoảng cách.
         AND (
           candidate.max_distance_km IS NULL
+          OR candidate.viewer_without_location
           OR (
             candidate.distance_km IS NOT NULL
             AND candidate.distance_km <= candidate.max_distance_km
           )
         )
+        -- M13 / SEQ-18: lọc cứng khi tiêu chí được đặt.
+        AND (candidate.preferred_gender IS NULL OR candidate.gender = candidate.preferred_gender)
+        AND (candidate.preferred_faculty IS NULL OR candidate.faculty = candidate.preferred_faculty)
+        AND (candidate.preferred_cohort IS NULL OR candidate.cohort = candidate.preferred_cohort)
+        AND (candidate.preferred_lop IS NULL OR candidate.lop = candidate.preferred_lop)
+        ${interestFilter}
         -- C2 / Constraint-02 / SEQ-19: tôn trọng tiêu chí verifiedOnly của người xem.
         AND (
           NOT candidate.verified_only
@@ -221,12 +267,12 @@ export function buildDiscoveryFeedQuery(
       SELECT
         candidate.*,
         (
-          candidate.interest_score * ${weights.interests}
-          + candidate.distance_score * ${weights.distance}
-          + candidate.faculty_score * ${weights.faculty}
-          + candidate.age_score * ${weights.age}
-          + candidate.gender_score * ${weights.gender}
-          + candidate.new_user_score * ${weights.newUser}
+          candidate.interest_score * ${weights.interests}::double precision
+          + candidate.distance_score * ${weights.distance}::double precision
+          + candidate.faculty_score * ${weights.faculty}::double precision
+          + candidate.age_score * ${weights.age}::double precision
+          + candidate.gender_score * ${weights.gender}::double precision
+          + candidate.new_user_score * ${weights.newUser}::double precision
         )::double precision AS ranking_score
       FROM scored_candidates AS candidate
     )
@@ -237,6 +283,8 @@ export function buildDiscoveryFeedQuery(
       candidate.gender,
       candidate.bio,
       candidate.faculty,
+      candidate.cohort,
+      candidate.lop,
       candidate.connection_goal AS "connectionGoal",
       ARRAY(
         SELECT interest.name
@@ -248,7 +296,16 @@ export function buildDiscoveryFeedQuery(
           AND interest.is_active = true
         ORDER BY interest.name
       ) AS interests,
-      ROUND(candidate.distance_km::numeric, 1)::double precision AS "distanceKm"
+      ROUND(candidate.distance_km::numeric, 1)::double precision AS "distanceKm",
+      (
+        SELECT photo.duong_dan
+        FROM public.anh_ho_so AS photo
+        WHERE photo.student_id = candidate.student_id
+          AND photo.trang_thai_duyet = 'DA_DUYET'
+        ORDER BY photo.la_anh_dai_dien DESC, photo.thu_tu ASC
+        LIMIT 1
+      ) AS "avatarPath",
+      candidate.cau_hinh_hien_thi AS privacy
     FROM ranked_candidates AS candidate
     ORDER BY candidate.ranking_score DESC, candidate.created_at DESC, candidate.student_id ASC
     LIMIT ${limit} OFFSET ${offset}

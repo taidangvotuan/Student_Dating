@@ -1,10 +1,14 @@
 import type { Request, Response, NextFunction } from 'express';
 import {
-  UpdateProfileSchema,
+  StudentIdParamsSchema,
   UpdateInterestsSchema,
+  UpdateLocationSchema,
   UpdatePreferencesSchema,
+  UpdateProfileSchema,
 } from './profile.schemas.js';
+import { UpdatePrivacySchema } from './profile.privacy.js';
 import * as ProfileService from './profile.service.js';
+import * as DiscoveryService from '../discovery/discovery.service.js';
 
 export async function getProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -47,11 +51,12 @@ export async function setInterests(req: Request, res: Response, next: NextFuncti
   }
 }
 
+// M13 / SEQ-18: cùng service với PUT /api/discovery/criteria.
 export async function upsertPreferences(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const studentId = req.user!.id;
     const body = UpdatePreferencesSchema.parse(req.body);
-    const preferences = await ProfileService.upsertPreferences(studentId, body);
+    const preferences = await DiscoveryService.updateSearchCriteria(studentId, body);
     res.status(200).json({
       status: 'success',
       data: preferences,
@@ -68,6 +73,45 @@ export async function listInterests(_req: Request, res: Response, next: NextFunc
       status: 'success',
       data: interests,
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function setLocation(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const body = UpdateLocationSchema.parse(req.body);
+    const location = await ProfileService.setLocation(req.user!.id, body);
+    res.status(200).json({ status: 'success', data: location });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function clearLocation(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const location = await ProfileService.clearLocation(req.user!.id);
+    res.status(200).json({ status: 'success', data: location });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updatePrivacy(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const body = UpdatePrivacySchema.parse(req.body);
+    const settings = await ProfileService.updatePrivacy(req.user!.id, body);
+    res.status(200).json({ status: 'success', data: settings });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPublicProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { studentId } = StudentIdParamsSchema.parse(req.params);
+    const profile = await ProfileService.getPublicProfile(req.user!.id, studentId);
+    res.status(200).json({ status: 'success', data: profile });
   } catch (err) {
     next(err);
   }
