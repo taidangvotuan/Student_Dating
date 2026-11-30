@@ -21,6 +21,12 @@ import chatRouter from '../modules/chat/chat.router.js';
 import notificationRouter from '../modules/notification/notification.router.js';
 import mediaRouter from '../modules/media/media.router.js';
 import reportRouter from '../modules/report/report.router.js';
+import photoRouter from '../modules/photo/photo.router.js';
+import matchingRouter from '../modules/matching/matching.router.js';
+import moderationRouter from '../modules/moderation/moderation.router.js';
+import adminRouter from '../modules/admin/admin.router.js';
+import catalogRouter from '../modules/catalog/catalog.router.js';
+import systemConfigRouter from '../modules/system-config/system-config.router.js';
 
 
 export const app = express();
@@ -108,7 +114,17 @@ app.get('/api/prisma/status', async (_req: Request, res: Response) => {
 });
 
 // API Routes
+// M5: đặt trước /api/profile để /api/profile/photos không rơi vào GET /api/profile/:studentId.
+app.use('/api/profile/photos', photoRouter);
 app.use('/api/profile', profileRouter);
+// M2 / SEQ-23.
+app.use('/api/matches', matchingRouter);
+// M5 / SEQ-27 (MODERATOR).
+app.use('/api/moderation', moderationRouter);
+// M10, M11 / SEQ-28, SEQ-29 (ADMIN).
+app.use('/api/admin/config', systemConfigRouter);
+app.use('/api/admin', adminRouter);
+app.use('/api/admin', catalogRouter);
 app.use('/api/discovery', discoveryRouter);
 app.use('/api/interactions', interactionRouter);
 app.use('/api/chat', chatRouter);

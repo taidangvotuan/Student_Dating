@@ -8,7 +8,9 @@ import logger from './shared/logger/logger.js';
 import { createRealtimeRuntime, RealtimeRuntime } from './shared/realtime/realtime.server.js';
 import { prisma } from './database/prisma.js';
 import { configureRealtimePublisher } from './shared/realtime/realtime.publisher.js';
-import { initializeMatchingModule } from './modules/matching/matching.listener.js';
+import { configureRealtimeSessionControl } from './shared/realtime/realtime.session.js';
+import { configureRateLimitStore, createRedisRateLimitStore } from './shared/middleware/rate-limit.js';
+import { startUnlockExpiredSuspensionsJob } from './jobs/unlock-expired-suspensions.job.js';
 import { initializeNotificationModule } from './modules/notification/notification.listener.js';
 
 const isTestEnvironment =
@@ -41,15 +43,19 @@ export async function startApplication(exitOnError = true): Promise<void> {
     logger.info('Connecting to Redis for realtime delivery...');
     realtimeRuntime = await createRealtimeRuntime(httpServer, redisUrl);
     configureRealtimePublisher(realtimeRuntime.publisher);
+    configureRealtimeSessionControl(realtimeRuntime.sessions);
     logger.info('Connected to Redis for realtime delivery.');
 
     // C1, m7: cache ngắn hạn cho trạng thái tài khoản và vai trò đọc từ CSDL.
     accountAccessCacheClient = createRedisClient(redisUrl, 'account-access-cache');
     await accountAccessCacheClient.connect();
     configureAccountAccessCache(createRedisAccountAccessCache(accountAccessCacheClient));
+    // m6: rate limit dùng chung client Redis của cache.
+    configureRateLimitStore(createRedisRateLimitStore(accountAccessCacheClient));
     logger.info('Connected to Redis for account access cache.');
 
-    initializeMatchingModule();
+    // M9: ghép đôi chạy đồng bộ trong transaction của lượt thích, không còn listener riêng.
+    startUnlockExpiredSuspensionsJob();
     initializeNotificationModule();
 
     await new Promise<void>((resolve, reject) => {
