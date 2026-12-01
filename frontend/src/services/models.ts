@@ -12,6 +12,12 @@ export const preferencesSchema = z
     message: "Tuổi tối thiểu không được lớn hơn tuổi tối đa.",
   });
 
+export const profilePhotoSchema = z.object({
+  url: z.string(),
+  status: z.enum(["approved", "pending"]),
+});
+export type ProfilePhoto = z.infer<typeof profilePhotoSchema>;
+
 export const profileSchema = z.object({
   id: z.string(),
   fullName: z.string().trim().min(2).max(80),
@@ -24,6 +30,9 @@ export const profileSchema = z.object({
   interests: z.array(z.string()),
   connectionGoal: z.string(),
   avatar: z.string(),
+  photos: z.array(profilePhotoSchema).max(6).optional(),
+  sexualOrientation: z.string().max(60).optional(),
+  hidden: z.boolean().optional(),
   preferences: preferencesSchema,
 });
 export type Profile = z.infer<typeof profileSchema>;

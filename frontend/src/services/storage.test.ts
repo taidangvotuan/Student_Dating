@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createInitialState } from "../mocks/data";
-import { loadDemo, saveDemo } from "./storage";
+import { profileSchema } from "./models";
+import { loadDemo, saveDemo, STORAGE_KEY } from "./storage";
 
 describe("demo persistence boundary", () => {
   it("recovers safely from corrupt or outdated storage", () => {
@@ -41,5 +42,51 @@ describe("demo persistence boundary", () => {
         createInitialState(),
       ),
     ).toBe(false);
+  });
+  it("preserves legacy v1 payloads and persists optional photos, orientation, and hidden flag", () => {
+    const legacy = createInitialState();
+    const legacyResult = loadDemo({
+      getItem: (key) => (key === STORAGE_KEY ? JSON.stringify(legacy) : null),
+      setItem: () => {},
+    });
+    expect(legacyResult.recovered).toBe(false);
+    expect(legacyResult.state).toEqual(legacy);
+
+    const extended = createInitialState();
+    extended.profile = {
+      ...extended.profile,
+      photos: [
+        { url: "/images/minh.jpg", status: "approved" },
+        { url: "/images/linh.jpg", status: "pending" },
+      ],
+      sexualOrientation: "Dị tính",
+      hidden: true,
+    };
+
+    let stored = "";
+    expect(
+      saveDemo(
+        {
+          getItem: () => null,
+          setItem: (_key, value) => {
+            stored = value;
+          },
+        },
+        extended,
+      ),
+    ).toBe(true);
+
+    const loaded = loadDemo({ getItem: () => stored, setItem: () => {} });
+    expect(loaded.recovered).toBe(false);
+    expect(loaded.state.profile).toEqual(extended.profile);
+
+    const tooManyPhotos = {
+      ...extended.profile,
+      photos: Array.from({ length: 7 }, (_, idx) => ({
+        url: `/images/p${idx}.jpg`,
+        status: "approved" as const,
+      })),
+    };
+    expect(profileSchema.safeParse(tooManyPhotos).success).toBe(false);
   });
 });
