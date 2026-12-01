@@ -1,19 +1,34 @@
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-async function demo(page: Page) {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Trải nghiệm demo" }).click();
+async function registerAndEnter(
+  page: Page,
+  email = "24520001@gm.uit.edu.vn",
+  password = "StudentPass123!",
+) {
+  await page.goto("/register");
+  await page.getByLabel("Họ và tên", { exact: true }).fill("Nguyễn Nhật Minh");
+  await page.getByLabel("Email sinh viên").fill(email);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("2004-08-19");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Đăng ký tài khoản" }).click();
+  await expect(
+    page.getByRole("heading", { name: /Làm quen một chút nhé/ }),
+  ).toBeVisible();
+  await nav(page, "Khám phá");
   await expect(
     page.getByRole("heading", { name: /Gặp một người cùng nhịp/ }),
   ).toBeVisible();
 }
+
 async function nav(page: Page, name: string) {
   await page
     .getByRole("navigation", { name: "Điều hướng chính" })
     .getByRole("link", { name: new RegExp(`^${name}`) })
     .click();
 }
+
 async function audit(page: Page) {
   await expect(page.locator("main")).toBeVisible();
   const results = await new AxeBuilder({ page })
@@ -41,6 +56,7 @@ async function audit(page: Page) {
       ),
   ).toBe(true);
 }
+
 async function shot(page: Page, info: TestInfo, name: string) {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
@@ -49,7 +65,7 @@ async function shot(page: Page, info: TestInfo, name: string) {
   });
 }
 
-test("full demo acceptance, accessibility and persistence", async ({
+test("full account auth, acceptance, accessibility and persistence", async ({
   page,
 }, info) => {
   const errors: string[] = [];
@@ -57,10 +73,28 @@ test("full demo acceptance, accessibility and persistence", async ({
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
+
   await page.goto("/login");
+  await expect(
+    page.getByRole("button", { name: "Trải nghiệm demo" }),
+  ).toHaveCount(0);
+  await page.getByLabel("Email sinh viên").fill("unregistered@gm.uit.edu.vn");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("StudentPass123!");
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("không chính xác");
+  await expect(page).toHaveURL(/\/login$/);
   await audit(page);
   await shot(page, info, "login");
-  await page.getByRole("button", { name: "Trải nghiệm demo" }).click();
+
+  const email = "24520001@gm.uit.edu.vn";
+  const password = "StudentPass123!";
+  await registerAndEnter(page, email, password);
+
+  await expect(
+    page.getByRole("button", { name: "Đặt lại demo" }),
+  ).toHaveCount(0);
+  await expect(page.getByText("Chế độ demo")).toHaveCount(0);
+
   await audit(page);
   await shot(page, info, "discovery");
   await page.getByRole("button", { name: "Xem hồ sơ", exact: true }).click();
@@ -135,13 +169,23 @@ test("full demo acceptance, accessibility and persistence", async ({
   ).toHaveAttribute("aria-pressed", "true");
   await audit(page);
   await shot(page, info, "profile");
+
+  await page.getByRole("button", { name: "Đăng xuất" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.getByLabel("Email sinh viên").fill(email);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: /Gặp một người cùng nhịp/ }),
+  ).toBeVisible();
+
   expect(errors).toEqual([]);
 });
 
 test("block cancellation, keyboard focus, filtering and exhausted discovery", async ({
   page,
 }) => {
-  await demo(page);
+  await registerAndEnter(page);
   const block = page.getByRole("button", {
     name: "Chặn Trần Khánh Linh",
     exact: true,
@@ -179,7 +223,7 @@ test("block cancellation, keyboard focus, filtering and exhausted discovery", as
 test("empty chats and notifications, and clearing read notifications", async ({
   page,
 }) => {
-  await demo(page);
+  await registerAndEnter(page);
   await nav(page, "Trò chuyện");
   await expect(
     page.getByRole("heading", { name: "Câu chuyện đầu tiên đang chờ bạn" }),
@@ -213,39 +257,44 @@ test("registration validation, adult setup and password exclusion", async ({
   page,
 }) => {
   await page.goto("/register");
-  await page.getByRole("button", { name: "Tạo hồ sơ demo" }).click();
+  await page.getByRole("button", { name: "Đăng ký tài khoản" }).click();
   await expect(
     page.getByText("Sử dụng email sinh viên có đuôi .edu.vn."),
   ).toBeVisible();
   await page.getByLabel("Họ và tên", { exact: true }).fill("Đỗ Thanh Hà");
   await page.getByLabel("Email sinh viên").fill("24520002@gm.uit.edu.vn");
-  await page.getByLabel("Mật khẩu", { exact: true }).fill("DemoOnly123!");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("StudentOnly123!");
   await page.getByLabel("Ngày sinh", { exact: true }).fill("2020-01-01");
   await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Tạo hồ sơ demo" }).click();
+  await page.getByRole("button", { name: "Đăng ký tài khoản" }).click();
   await expect(
     page.getByText("Student Dating dành cho sinh viên từ 18 đến 100 tuổi."),
   ).toBeVisible();
   await page.getByLabel("Ngày sinh", { exact: true }).fill("2004-02-29");
-  await page.getByRole("button", { name: "Tạo hồ sơ demo" }).click();
+  await page.getByRole("button", { name: "Đăng ký tài khoản" }).click();
   await expect(
     page.getByRole("heading", { name: /Làm quen một chút nhé/ }),
   ).toBeVisible();
   await expect(page.getByLabel("Họ và tên", { exact: true })).toHaveValue(
     "Đỗ Thanh Hà",
   );
-  const persisted = await page.evaluate(() =>
+  const persistedState = await page.evaluate(() =>
     localStorage.getItem("student-dating:demo:v1"),
   );
-  expect(persisted).not.toContain("DemoOnly123!");
-  expect(persisted).not.toContain("password");
+  const persistedAccounts = await page.evaluate(() =>
+    localStorage.getItem("student-dating:accounts:v1"),
+  );
+  expect(persistedState).not.toContain("StudentOnly123!");
+  expect(persistedState).not.toContain("password");
+  expect(persistedAccounts).not.toContain("StudentOnly123!");
+  expect(persistedAccounts).not.toContain('"password"');
   await audit(page);
 });
 
 test("two matches route each notification to its own conversation", async ({
   page,
 }) => {
-  await demo(page);
+  await registerAndEnter(page);
   await page.getByRole("button", { name: "Bỏ qua Trần Khánh Linh" }).click();
   await page
     .getByRole("button", { name: "Thích Lê Hoài An", exact: true })

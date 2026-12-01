@@ -156,7 +156,7 @@ export default function ChatPage() {
                 }
                 description={
                   conversationId
-                    ? "Hội thoại này không có trong phiên demo hiện tại."
+                    ? "Hội thoại này hiện không tồn tại."
                     : "Một câu chuyện hay có thể bắt đầu bằng một lời chào thật đơn giản."
                 }
               >

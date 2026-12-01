@@ -84,7 +84,7 @@ export default function Filters({ onClose }: { onClose: () => void }) {
               setDraft({ ...draft, verifiedOnly: e.target.checked })
             }
           />
-          Chỉ hồ sơ đã xác thực (mô phỏng)
+          Chỉ hồ sơ đã xác thực
         </label>
         {error && (
           <p role="alert" className="error">

@@ -61,7 +61,6 @@ export default function ChatThread({
           </h2>
           <p>{person.faculty} · Sinh viên</p>
         </div>
-        <span className="thread-demo">Hội thoại demo</span>
       </header>
       <div
         className="messages"
@@ -98,7 +97,7 @@ export default function ChatThread({
                     {timeLabel(message.sentAt)}
                     {mine && (
                       <>
-                        <CheckCheck size={12} /> Đã gửi · Demo
+                        <CheckCheck size={12} /> Đã gửi
                       </>
                     )}
                   </time>

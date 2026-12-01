@@ -1,22 +1,24 @@
 import { useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Check,
   CheckCircle2,
   Heart,
   ImagePlus,
+  LogOut,
   Save,
   UserRound,
 } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
 import { avatars, faculties, interests } from "../../mocks/data";
 import { Button, Field, SelectField, Tags } from "../../components/ui";
+import { syncAccountProfile } from "../../services/accounts";
 import { birthDateError } from "../../services/auth";
 import { ageAt, profileSchema, type Profile } from "../../services/models";
-import DemoControls from "../../components/DemoControls";
 
 export default function ProfilePage() {
   const { state, update, notify } = useDemo();
+  const navigate = useNavigate();
   const [search] = useSearchParams();
   const [draft, setDraft] = useState<Profile>(() =>
     structuredClone(state.profile),
@@ -55,6 +57,7 @@ export default function ProfilePage() {
     setErrors(next);
     if (Object.keys(next).length || !result.success) return;
     update((s) => ({ ...s, profile: result.data }));
+    syncAccountProfile(window.localStorage, result.data);
     setSaved(true);
     notify("Đã lưu hồ sơ của bạn thành công.");
   }
@@ -157,7 +160,7 @@ export default function ProfilePage() {
                 label="Email sinh viên"
                 value={draft.email}
                 readOnly
-                hint="Email tài khoản demo"
+                hint="Email sinh viên đã đăng ký"
               />
             </div>
           </section>
@@ -287,7 +290,7 @@ export default function ProfilePage() {
                   })
                 }
               />
-              Chỉ hồ sơ đã xác thực (mô phỏng)
+              Chỉ hồ sơ đã xác thực
             </label>
             {errors.preferences && (
               <p role="alert" className="error">
@@ -302,7 +305,7 @@ export default function ProfilePage() {
                   <CheckCircle2 size={16} /> Đã lưu thành công
                 </>
               ) : (
-                "Thay đổi được lưu trên trình duyệt này."
+                "Cập nhật thông tin để tìm kết nối phù hợp hơn."
               )}
             </span>
             <Button type="submit">
@@ -346,7 +349,7 @@ export default function ProfilePage() {
           </section>
           <section className="panel preview-card">
             <span className="eyebrow">XEM TRƯỚC HỒ SƠ</span>
-            <img src={draft.avatar} alt="Ảnh minh họa hồ sơ" />
+            <img src={draft.avatar} alt={`Ảnh đại diện của ${draft.fullName}`} />
             <h2>
               {draft.fullName}, {ageAt(draft.birthDate) || "—"}
             </h2>
@@ -361,7 +364,22 @@ export default function ProfilePage() {
           </section>
         </aside>
       </div>
-      <DemoControls />
+      <section className="panel mobile-account-controls">
+        <h2>Tài khoản</h2>
+        <p>Quản lý phiên đăng nhập trên thiết bị này.</p>
+        <div className="account-control-buttons">
+          <Button
+            variant="secondary"
+            leftIcon={<LogOut size={16} />}
+            onClick={() => {
+              update((s) => ({ ...s, session: false }));
+              navigate("/login");
+            }}
+          >
+            Đăng xuất
+          </Button>
+        </div>
+      </section>
     </>
   );
 }

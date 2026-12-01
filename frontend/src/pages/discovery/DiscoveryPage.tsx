@@ -116,7 +116,7 @@ export default function DiscoveryPage() {
             <div className="panel">
               <EmptyState
                 title="Bạn đã gặp hết gợi ý hôm nay"
-                description="Một kết nối đẹp cũng cần chút thời gian. Thử mở rộng bộ lọc hoặc đặt lại demo để trải nghiệm từ đầu."
+                description="Một kết nối đẹp cũng cần chút thời gian. Hãy thử mở rộng bộ lọc tìm kiếm để khám phá thêm hồ sơ mới."
               >
                 <Button variant="secondary" onClick={() => setFilters(true)}>
                   <SlidersHorizontal size={16} /> Điều chỉnh bộ lọc
@@ -186,9 +186,6 @@ export default function DiscoveryPage() {
               <p>Tôn trọng ranh giới. Chỉ chia sẻ khi bạn thấy sẵn sàng.</p>
             </div>
           </div>
-          <span className="fiction-note">
-            Tất cả nhân vật và khoảng cách trong bản demo đều là hư cấu.
-          </span>
         </aside>
       </div>
       {filters && <Filters onClose={() => setFilters(false)} />}
@@ -201,7 +198,7 @@ export default function DiscoveryPage() {
           <img
             className="detail-photo"
             src={details.avatar}
-            alt={`Ảnh minh họa ${details.fullName}`}
+            alt={`Ảnh hồ sơ ${details.fullName}`}
           />
           <div className="detail-name">
             <h2>
@@ -263,7 +260,7 @@ export default function DiscoveryPage() {
             </span>
             <img
               src={matchedPerson.avatar}
-              alt={`Ảnh minh họa ${matchedPerson.fullName}`}
+              alt={`Ảnh hồ sơ ${matchedPerson.fullName}`}
             />
           </div>
           <h3>

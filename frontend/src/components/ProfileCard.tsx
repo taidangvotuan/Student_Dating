@@ -20,12 +20,9 @@ export default function ProfileCard({
   return (
     <article className="discovery-card">
       <div className="candidate-photo">
-        <img
-          src={person.avatar}
-          alt={`Ảnh minh họa hồ sơ ${person.fullName}`}
-        />
+        <img src={person.avatar} alt={`Ảnh hồ sơ ${person.fullName}`} />
         <span className="photo-caption">
-          <MapPin size={13} /> Cách bạn {person.distanceKm} km · Mô phỏng
+          <MapPin size={13} /> Cách bạn {person.distanceKm} km
         </span>
         <div className="photo-info">
           <span className="photo-small">MỘT NGƯỜI BẠN CHƯA GẶP</span>
@@ -41,10 +38,10 @@ export default function ProfileCard({
         <div className="candidate-top">
           {person.verified ? (
             <span className="verified">
-              <BadgeCheck size={15} /> Sinh viên đã xác thực*
+              <BadgeCheck size={15} /> Sinh viên đã xác thực
             </span>
           ) : (
-            <span className="muted">Sinh viên chưa xác thực*</span>
+            <span className="muted">Sinh viên chưa xác thực</span>
           )}
           <Button
             variant="ghost"
@@ -59,7 +56,7 @@ export default function ProfileCard({
           <GraduationCap size={20} />
           <div>
             <strong>{person.faculty}</strong>
-            <span>Trường Đại học Bình Minh · Hư cấu</span>
+            <span>Trường Đại học Bình Minh</span>
           </div>
         </div>
         <div className="candidate-section">
@@ -77,9 +74,6 @@ export default function ProfileCard({
         <Button variant="secondary" onClick={onDetails} className="full-width">
           Xem hồ sơ <span aria-hidden="true">↗</span>
         </Button>
-        <small className="candidate-footnote">
-          *Trạng thái xác thực chỉ dùng để minh họa.
-        </small>
       </div>
     </article>
   );

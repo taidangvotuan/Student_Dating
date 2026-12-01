@@ -116,7 +116,7 @@ export default function NotificationsPage() {
                           (n) => n.id !== item.id,
                         ),
                       }));
-                      notify("Đã ẩn thông báo khỏi hộp thư demo.");
+                      notify("Đã ẩn thông báo.");
                     }}
                   >
                     <X size={16} />
