@@ -56,6 +56,16 @@ const notificationSchema = z.object({
   readAt: z.string().nullable(),
   createdAt: z.string(),
 });
+export const studentVerificationSchema = z.object({
+  status: z.enum(["unsubmitted", "pending", "rejected", "approved"]),
+  studentId: z.string().max(32).default(""),
+  university: z.string().max(160).default(""),
+  documentName: z.string().max(255).optional(),
+  rejectionReason: z.string().max(500).optional(),
+  submittedAt: z.string().optional(),
+});
+export type StudentVerification = z.infer<typeof studentVerificationSchema>;
+
 export const stateSchema = z.object({
   version: z.literal(1),
   session: z.boolean(),
@@ -63,6 +73,7 @@ export const stateSchema = z.object({
   interactions: z.record(z.string(), z.enum(["THICH", "BO_QUA", "CHAN"])),
   conversations: z.array(conversationSchema),
   notifications: z.array(notificationSchema),
+  studentVerification: studentVerificationSchema.optional(),
 });
 export type DemoState = z.infer<typeof stateSchema>;
 export type Conversation = z.infer<typeof conversationSchema>;

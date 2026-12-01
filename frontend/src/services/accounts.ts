@@ -115,3 +115,25 @@ export function syncAccountProfile(
   next[index] = { ...next[index], profile: { ...profile, email } };
   saveAccounts(storage, next);
 }
+
+export function resetAccountPassword(
+  storage: AccountStorage,
+  emailInput: string,
+  newPassword: string,
+): { ok: true; updated: boolean } {
+  const email = normalizeEmail(emailInput);
+  const accounts = loadAccounts(storage);
+  const index = accounts.findIndex(
+    (item) => normalizeEmail(item.email) === email,
+  );
+  if (index === -1) {
+    return { ok: true, updated: false };
+  }
+  const next = [...accounts];
+  next[index] = {
+    ...next[index],
+    passwordHash: hashPassword(email, newPassword),
+  };
+  saveAccounts(storage, next);
+  return { ok: true, updated: true };
+}

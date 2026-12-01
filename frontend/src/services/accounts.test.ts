@@ -5,6 +5,7 @@ import {
   authenticateAccount,
   loadAccounts,
   registerAccount,
+  resetAccountPassword,
   syncAccountProfile,
   type AccountStorage,
 } from "./accounts";
@@ -84,5 +85,41 @@ describe("local account auth store", () => {
     syncAccountProfile(storage, updatedProfile);
     const saved = loadAccounts(storage);
     expect(saved[0]?.profile.bio).toBe("Thích cà phê và đọc sách.");
+  });
+
+  it("resets password hash cleanly without storing plaintext password", () => {
+    const storage = memoryStorage();
+    const profile = {
+      ...createInitialState().profile,
+      fullName: "Nguyễn Minh Anh",
+      email: "24520015@gm.uit.edu.vn",
+    };
+    registerAccount(storage, {
+      email: profile.email,
+      password: "OldPassword123!",
+      profile,
+    });
+
+    const resetResult = resetAccountPassword(
+      storage,
+      " 24520015@GM.UIT.EDU.VN ",
+      "NewPassword456!",
+    );
+    expect(resetResult).toEqual({ ok: true, updated: true });
+
+    expect(
+      authenticateAccount(storage, profile.email, "OldPassword123!").ok,
+    ).toBe(false);
+    expect(
+      authenticateAccount(storage, profile.email, "NewPassword456!").ok,
+    ).toBe(true);
+
+    const raw = storage.getItem(ACCOUNTS_STORAGE_KEY) ?? "";
+    expect(raw).not.toContain("NewPassword456!");
+    expect(raw).not.toContain('"password"');
+
+    expect(
+      resetAccountPassword(storage, "missing@gm.uit.edu.vn", "NewPassword456!"),
+    ).toEqual({ ok: true, updated: false });
   });
 });
