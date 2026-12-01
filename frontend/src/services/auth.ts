@@ -32,7 +32,7 @@ export function validateAuth(values: AuthValues, signup: boolean): AuthErrors {
     if (birthdayError) errors.birthDate = birthdayError;
     if (!values.accepted)
       errors.accepted =
-        "Vui lòng xác nhận bạn đủ 18 tuổi và đồng ý trải nghiệm demo.";
+        "Vui lòng xác nhận bạn đủ 18 tuổi và đồng ý với điều khoản sử dụng.";
   }
   return errors;
 }

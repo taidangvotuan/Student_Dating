@@ -12,6 +12,11 @@ import { Brand, Button, Field, SelectField } from "../../components/ui";
 import { useDemo } from "../../app/DemoProvider";
 import { createInitialState, faculties } from "../../mocks/data";
 import {
+  authenticateAccount,
+  normalizeEmail,
+  registerAccount,
+} from "../../services/accounts";
+import {
   validateAuth,
   type AuthErrors,
   type AuthValues,
@@ -31,38 +36,74 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
   const [faculty, setFaculty] = useState("");
   const [cohort, setCohort] = useState("");
   const [errors, setErrors] = useState<AuthErrors>({});
+  const [authError, setAuthError] = useState("");
   const [visible, setVisible] = useState(false);
+
   function set(name: keyof AuthValues, value: string | boolean) {
     setValues((old) => ({ ...old, [name]: value }));
     setErrors((old) => ({ ...old, [name]: undefined }));
+    setAuthError("");
   }
+
   function submit(event: FormEvent) {
     event.preventDefault();
+    setAuthError("");
     const next = validateAuth(values, signup);
     setErrors(next);
     if (Object.keys(next).length) return;
-    if (signup)
-      update(() => {
-        const fresh = createInitialState();
-        return {
-          ...fresh,
-          session: true,
-          profile: {
-            ...fresh.profile,
-            fullName: values.fullName.trim(),
-            email: values.email.trim(),
-            birthDate: values.birthDate,
-            gender,
-            faculty,
-            cohort,
-            bio: "",
-            interests: [],
-          },
-        };
+
+    if (signup) {
+      const fresh = createInitialState();
+      const nextProfile = {
+        ...fresh.profile,
+        fullName: values.fullName.trim(),
+        email: normalizeEmail(values.email),
+        birthDate: values.birthDate,
+        gender,
+        faculty,
+        cohort,
+        bio: "",
+        interests: [],
+      };
+      const result = registerAccount(window.localStorage, {
+        email: values.email,
+        password: values.password,
+        profile: nextProfile,
       });
-    else update((state) => ({ ...state, session: true }));
-    navigate(signup ? "/profile?setup=1" : "/discover");
+      if (!result.ok) {
+        setErrors({ email: result.error });
+        return;
+      }
+      update(() => ({
+        ...fresh,
+        session: true,
+        profile: result.account.profile,
+      }));
+      navigate("/profile?setup=1");
+      return;
+    }
+
+    const authResult = authenticateAccount(
+      window.localStorage,
+      values.email,
+      values.password,
+    );
+    if (!authResult.ok) {
+      setAuthError(authResult.error);
+      return;
+    }
+    update((state) =>
+      normalizeEmail(state.profile.email) === authResult.account.email
+        ? { ...state, session: true, profile: authResult.account.profile }
+        : {
+            ...createInitialState(),
+            session: true,
+            profile: authResult.account.profile,
+          },
+    );
+    navigate("/discover");
   }
+
   return (
     <div className="auth-page">
       <section className="auth-story">
@@ -85,7 +126,7 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
             <img
               className="portrait-one"
               src="/images/linh.jpg"
-              alt="Ảnh minh họa một sinh viên"
+              alt="Ảnh sinh viên"
             />
             <span className="portrait-heart">
               <Heart fill="currentColor" size={32} />
@@ -93,7 +134,7 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
             <img
               className="portrait-two"
               src="/images/minh.jpg"
-              alt="Ảnh minh họa một sinh viên"
+              alt="Ảnh sinh viên"
             />
             <span className="floating-note">
               <Sparkles size={16} /> Bắt đầu bằng một lời chào
@@ -123,10 +164,18 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
               : "Đăng nhập để tiếp tục những kết nối còn dang dở."}
           </p>
           <div className="auth-tabs">
-            <Link to="/login" className={!signup ? "selected" : ""}>
+            <Link
+              to="/login"
+              className={!signup ? "selected" : ""}
+              onClick={() => setAuthError("")}
+            >
               Đăng nhập
             </Link>
-            <Link to="/register" className={signup ? "selected" : ""}>
+            <Link
+              to="/register"
+              className={signup ? "selected" : ""}
+              onClick={() => setAuthError("")}
+            >
               Đăng ký
             </Link>
           </div>
@@ -225,7 +274,7 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
                       errors.accepted ? "consent-error" : undefined
                     }
                   />
-                  Tôi đủ 18 tuổi và đồng ý trải nghiệm với dữ liệu demo.
+                  Tôi đủ 18 tuổi và đồng ý với điều khoản sử dụng.
                 </label>
                 {errors.accepted && (
                   <p className="error" id="consent-error">
@@ -234,28 +283,26 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
                 )}
               </>
             )}
+            {authError && (
+              <p className="error auth-form-error" role="alert">
+                {authError}
+              </p>
+            )}
             <Button type="submit" className="full-width">
-              {signup ? "Tạo hồ sơ demo" : "Đăng nhập demo"}{" "}
+              {signup ? "Đăng ký tài khoản" : "Đăng nhập"}{" "}
               <ArrowRight size={18} />
             </Button>
           </form>
-          <div className="or-divider">
-            <span>hoặc làm quen trước</span>
-          </div>
-          <Button
-            variant="secondary"
-            className="full-width"
-            onClick={() => {
-              update((s) => ({ ...s, session: true }));
-              navigate("/discover");
-            }}
-          >
-            <Sparkles size={18} /> Trải nghiệm demo
-          </Button>
-          <p className="auth-disclaimer">
-            Đây là bản mô phỏng. Form không xác thực tài khoản thật.
-            <br />
-            Không dùng mật khẩu thật; mật khẩu không được lưu.
+          <p className="auth-switch">
+            {signup ? (
+              <>
+                Đã có tài khoản? <Link to="/login">Đăng nhập</Link>
+              </>
+            ) : (
+              <>
+                Chưa có tài khoản? <Link to="/register">Đăng ký ngay</Link>
+              </>
+            )}
           </p>
           {(notice || storageWarning) && (
             <p role="status">{notice || storageWarning}</p>
