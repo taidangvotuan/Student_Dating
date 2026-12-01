@@ -119,6 +119,22 @@ export function formatNotificationText(
           title: 'Report Status Updated',
           body: 'The status of your report has been updated.',
         };
+      // C3 / C4 / SEQ-26 / SEQ-28 / State-TaiKhoan: render outcomes for the affected account.
+      case 'TAI_KHOAN_BI_KHOA':
+        return {
+          title: 'Account Locked',
+          body: 'Your account has been locked following a moderation review.',
+        };
+      case 'QUYEN_DA_THAY_DOI':
+        return {
+          title: 'Account Role Changed',
+          body: 'An administrator has changed your account role.',
+        };
+      case 'HO_SO_BI_KIEM_DUYET':
+        return {
+          title: 'Profile Moderated',
+          body: 'The visibility of your profile has changed following a moderation review.',
+        };
     }
   }
 
@@ -167,6 +183,21 @@ export function formatNotificationText(
       return {
         title: 'Cập nhật báo cáo',
         body: 'Trạng thái báo cáo của bạn đã được cập nhật.',
+      };
+    case 'TAI_KHOAN_BI_KHOA':
+      return {
+        title: 'Tài khoản bị khóa',
+        body: 'Tài khoản của bạn đã bị khóa sau khi kiểm duyệt.',
+      };
+    case 'QUYEN_DA_THAY_DOI':
+      return {
+        title: 'Quyền tài khoản đã thay đổi',
+        body: 'Quản trị viên đã thay đổi vai trò của tài khoản bạn.',
+      };
+    case 'HO_SO_BI_KIEM_DUYET':
+      return {
+        title: 'Hồ sơ đã được kiểm duyệt',
+        body: 'Trạng thái hiển thị hồ sơ của bạn đã thay đổi sau khi kiểm duyệt.',
       };
   }
 }

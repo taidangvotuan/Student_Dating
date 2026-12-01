@@ -269,3 +269,32 @@ Apply via the Supabase CLI:
 ```bash
 supabase db push
 ```
+
+## Đợt 3 — Dữ liệu demo
+
+Migration `20261201030000_demo_seed_notifications.sql` thêm ba giá trị vào `public.notification_type` cho khóa tài khoản, đổi quyền và kiểm duyệt hồ sơ (C3, C4, C5, SEQ-26, SEQ-28, Constraint-07). Seed dùng các bảng `profiles`, `nhom_so_thich` và `lich_su_xu_ly` từ migration Đợt 1.
+
+| Database | Cách áp dụng từ thư mục `backend` |
+| --- | --- |
+| Supabase local mới | Chạy `supabase start` để dựng dự án và áp dụng chuỗi migration. Dùng `supabase status` để lấy cấu hình local. |
+| Supabase từ xa mới | Liên kết đúng dự án bằng `supabase link --project-ref <project-ref>`, rồi chạy `supabase db push` để áp dụng chuỗi migration. |
+| Database đang chạy | Kiểm tra lịch sử bằng `supabase migration list`, rồi chạy `supabase db push --local` cho DB local hoặc `supabase db push` cho dự án từ xa đã liên kết. Migration enum giữ dữ liệu hộp thư hiện có. |
+
+Sau khi áp dụng migration, chạy `npm run prisma:generate`. Chạy `npm run db:seed:demo` trên database demo theo [hướng dẫn và bảng tài khoản](../SEED-ACCOUNTS.md).
+
+Seed dùng mốc tháng 3 và tháng 10 theo giờ Việt Nam làm ngày đại diện cho học kỳ II và I, với dữ liệu rải qua nhiều ngày. Mốc mới được dùng sau khi đủ 21 ngày để quan hệ và xử lý diễn ra trước ngày chạy. Đây là quy ước của dữ liệu thử. Thời điểm của các dòng đã ghi vào `lich_su_xu_ly` được giữ nguyên khi chạy lại vì nhật ký chỉ cho phép thêm. [Lịch học kỳ II 2025–2026 của UIT](https://oep.uit.edu.vn/vi/tbthoi-khoa-bieu-hoc-ky-2-nam-hoc-2025-2026) · [Lịch học kỳ I 2026–2027 của UIT](https://oep.uit.edu.vn/vi/tbthong-bao-thoi-khoa-bieu-hoc-ky-1-nam-hoc-2026-2027)
+
+`main` hiện mới tham chiếu Dashboard và chưa định nghĩa danh sách 10 báo cáo. Dữ liệu demo cung cấp các nguồn dưới đây để đối chiếu truy vấn khi đặc tả có sẵn.
+
+| Nhóm số liệu có mẫu | Bảng nguồn |
+| --- | --- |
+| Tài khoản theo thời gian và vai trò | `students`, `user_roles` |
+| Trạng thái và thời gian xác thực | `verifications` |
+| Hồ sơ theo khoa, lớp, khóa và trạng thái hiển thị | `profiles` |
+| Sở thích theo nhóm | `nhom_so_thich`, `interests`, `profile_interests` |
+| Lượt thích và bỏ qua | `interactions` |
+| Ghép đôi và hủy ghép đôi | `matches` |
+| Hội thoại, tin nhắn và mốc đọc | `conversations`, `messages`, `conversation_reads` |
+| Lượt chặn | `blocks` |
+| Báo cáo theo lý do, trạng thái và lịch sử xử lý | `reports`, `report_histories` |
+| Nhật ký kiểm duyệt, đổi quyền và thông báo | `lich_su_xu_ly`, `notifications`, `notification_recipients` |
