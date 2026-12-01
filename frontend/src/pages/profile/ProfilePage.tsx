@@ -1,20 +1,102 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  Check,
   CheckCircle2,
+  Clock,
+  EyeOff,
   Heart,
   ImagePlus,
   LogOut,
+  Plus,
   Save,
-  UserRound,
+  Search,
+  Star,
+  X,
 } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
-import { avatars, faculties, interests } from "../../mocks/data";
-import { Button, Field, SelectField, Tags } from "../../components/ui";
+import { avatars, faculties } from "../../mocks/data";
+import {
+  Button,
+  Field,
+  Modal,
+  SelectField,
+  StatusBadge,
+  Tags,
+  ToggleSwitch,
+  VerifiedBadge,
+} from "../../components/ui";
 import { syncAccountProfile } from "../../services/accounts";
 import { birthDateError } from "../../services/auth";
-import { ageAt, profileSchema, type Profile } from "../../services/models";
+import {
+  ageAt,
+  profileSchema,
+  type Profile,
+  type ProfilePhoto,
+} from "../../services/models";
+import "./ProfilePage.css";
+
+const MAX_PHOTOS = 6;
+const MAX_DISPLAY_NAME_LENGTH = 50;
+const MAX_BIO_LENGTH = 500;
+
+const CONNECTION_GOALS = [
+  "Mối quan hệ nghiêm túc",
+  "Bạn bè",
+  "Cùng khám phá",
+  "Học nhóm",
+];
+
+const SEXUAL_ORIENTATIONS = [
+  "Dị tính",
+  "Đồng tính",
+  "Song tính",
+  "Toàn tính",
+  "Vô tính",
+  "Khác",
+];
+
+const INTEREST_CATEGORIES: ReadonlyArray<{
+  title: string;
+  items: readonly string[];
+}> = [
+  {
+    title: "Âm nhạc & Nghệ thuật",
+    items: ["Âm nhạc", "Nhiếp ảnh", "Thiết kế", "Indie", "Nhạc Việt", "Guitar"],
+  },
+  {
+    title: "Thể thao & Khám phá",
+    items: ["Chạy bộ", "Du lịch", "Cầu lông", "Bơi lội", "Bóng rổ"],
+  },
+  {
+    title: "Học thuật & Công nghệ",
+    items: ["Đọc sách", "Công nghệ", "Lập trình", "Ngoại ngữ", "Nghiên cứu"],
+  },
+  {
+    title: "Phim ảnh & Ẩm thực",
+    items: ["Điện ảnh", "Cà phê", "Nấu ăn", "Anime", "Phim Hàn"],
+  },
+];
+
+const KNOWN_INTERESTS = new Set(
+  INTEREST_CATEGORIES.flatMap((group) => group.items),
+);
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+}
+
+function getPhotos(profile: Profile): ProfilePhoto[] {
+  if (profile.photos && profile.photos.length > 0) {
+    return profile.photos.slice(0, MAX_PHOTOS);
+  }
+  return [{ url: profile.avatar, status: "approved" }];
+}
 
 export default function ProfilePage() {
   const { state, update, notify } = useDemo();
@@ -25,11 +107,124 @@ export default function ProfilePage() {
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+  const [interestQuery, setInterestQuery] = useState("");
+  const [pickerSlot, setPickerSlot] = useState<number | null>(null);
+  const [pendingOnPick, setPendingOnPick] = useState(false);
+
+  const photos = useMemo(() => getPhotos(draft), [draft]);
+  const pendingPhotoIndexes = useMemo(
+    () =>
+      photos
+        .map((photo, index) => (photo.status === "pending" ? index + 1 : null))
+        .filter((index): index is number => index !== null),
+    [photos],
+  );
+
   function set<K extends keyof Profile>(key: K, value: Profile[K]) {
-    setDraft((s) => ({ ...s, [key]: value }));
+    setDraft((prev) => ({ ...prev, [key]: value }));
     setSaved(false);
-    setErrors((s) => ({ ...s, [key]: "" }));
+    setErrors((prev) => ({ ...prev, [key]: "" }));
   }
+
+  function applyPhotos(nextPhotos: ProfilePhoto[]) {
+    const normalized = nextPhotos.slice(0, MAX_PHOTOS);
+    setDraft((prev) => ({
+      ...prev,
+      avatar: normalized[0]?.url || prev.avatar,
+      photos: normalized,
+    }));
+    setSaved(false);
+  }
+
+  function openPhotoPicker(slotIndex: number) {
+    const existing = photos[slotIndex];
+    setPendingOnPick(slotIndex > 0 && existing?.status === "pending");
+    setPickerSlot(slotIndex);
+  }
+
+  function handleSelectAvatar(avatarUrl: string) {
+    if (pickerSlot === null) return;
+    const status: ProfilePhoto["status"] =
+      pickerSlot > 0 && pendingOnPick ? "pending" : "approved";
+    if (pickerSlot < photos.length) {
+      const next = photos.map((item, idx) =>
+        idx === pickerSlot ? { url: avatarUrl, status } : item,
+      );
+      applyPhotos(next);
+    } else {
+      applyPhotos([...photos, { url: avatarUrl, status }]);
+    }
+    setPickerSlot(null);
+  }
+
+  function promotePhoto(index: number) {
+    if (index <= 0 || index >= photos.length) return;
+    const chosen: ProfilePhoto = { ...photos[index], status: "approved" };
+    const rest = photos.filter((_, idx) => idx !== index);
+    applyPhotos([chosen, ...rest]);
+  }
+
+  function togglePhotoStatus(index: number) {
+    if (index <= 0 || index >= photos.length) return;
+    const next = photos.map((item, idx) =>
+      idx === index
+        ? {
+            ...item,
+            status:
+              item.status === "pending"
+                ? ("approved" as const)
+                : ("pending" as const),
+          }
+        : item,
+    );
+    applyPhotos(next);
+  }
+
+  function removePhoto(index: number) {
+    if (photos.length <= 1) return;
+    const next = photos.filter((_, idx) => idx !== index);
+    if (next[0] && next[0].status === "pending") {
+      next[0] = { ...next[0], status: "approved" };
+    }
+    applyPhotos(next);
+  }
+
+  function toggleInterest(interest: string) {
+    const next = draft.interests.includes(interest)
+      ? draft.interests.filter((item) => item !== interest)
+      : [...draft.interests, interest];
+    set("interests", next);
+  }
+
+  function handleReset() {
+    setDraft(structuredClone(state.profile));
+    setErrors({});
+    setSaved(false);
+    setInterestQuery("");
+    notify("Đã hoàn tác các thay đổi chưa lưu.");
+  }
+
+  const normalizedQuery = normalizeSearchText(interestQuery);
+  const filteredGroups = useMemo(() => {
+    const customInterests = draft.interests.filter(
+      (item) => !KNOWN_INTERESTS.has(item),
+    );
+    const groups = customInterests.length
+      ? [...INTEREST_CATEGORIES, { title: "Khác", items: customInterests }]
+      : INTEREST_CATEGORIES;
+
+    return groups
+      .map((group) => ({
+        title: group.title,
+        items: group.items.filter(
+          (item) =>
+            !normalizedQuery ||
+            normalizeSearchText(item).includes(normalizedQuery),
+        ),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [draft.interests, normalizedQuery]);
+
   const steps = [
     !!draft.fullName && !!draft.birthDate,
     !!draft.gender && !!draft.faculty && !!draft.cohort,
@@ -38,22 +233,30 @@ export default function ProfilePage() {
     !!draft.connectionGoal,
   ];
   const progress = steps.filter(Boolean).length * 20;
+
   function save(event: FormEvent) {
     event.preventDefault();
     const next: Record<string, string> = {};
     const dateError = birthDateError(draft.birthDate);
     if (dateError) next.birthDate = dateError;
-    if (draft.fullName.trim().length < 2)
+    const trimmedName = draft.fullName.trim();
+    if (trimmedName.length < 2) {
       next.fullName = "Vui lòng nhập họ tên có ít nhất 2 ký tự.";
-    if (!/^\d{4}$/.test(draft.cohort) && draft.cohort)
+    } else if (trimmedName.length > MAX_DISPLAY_NAME_LENGTH) {
+      next.fullName = `Tên hiển thị tối đa ${MAX_DISPLAY_NAME_LENGTH} ký tự.`;
+    }
+    if (!/^\d{4}$/.test(draft.cohort) && draft.cohort) {
       next.cohort = "Khóa học cần có 4 chữ số.";
+    }
     const result = profileSchema.safeParse(draft);
-    if (!result.success)
-      for (const issue of result.error.issues)
+    if (!result.success) {
+      for (const issue of result.error.issues) {
         next[String(issue.path[0])] =
           issue.path[0] === "preferences"
             ? "Độ tuổi cần từ 18 đến 100 và tuổi tối thiểu không lớn hơn tối đa."
             : "Vui lòng kiểm tra lại thông tin.";
+      }
+    }
     setErrors(next);
     if (Object.keys(next).length || !result.success) return;
     update((s) => ({ ...s, profile: result.data }));
@@ -61,64 +264,266 @@ export default function ProfilePage() {
     setSaved(true);
     notify("Đã lưu hồ sơ của bạn thành công.");
   }
+
   return (
-    <>
-      <div className="page-heading">
-        <div>
-          <span className="eyebrow">LÀ CHÍNH BẠN, THEO CÁCH CỦA BẠN</span>
+    <div className="profile-page">
+      <header className="profile-action-bar">
+        <div className="profile-action-copy">
           <h1>
-            {search.has("setup") ? "Làm quen một chút nhé" : "Hồ sơ của tôi"}
-            <span className="heading-dot">.</span>
+            {search.has("setup")
+              ? "Làm quen một chút nhé"
+              : "Chỉnh sửa hồ sơ cá nhân"}
           </h1>
-          <p>Một hồ sơ chân thành là khởi đầu của một kết nối đẹp.</p>
+          <p>Hãy để mọi người biết điều làm nên bạn.</p>
         </div>
-        <span className="section-chip">
-          <UserRound size={16} /> Góc riêng của bạn
-        </span>
-      </div>
+
+        <div className="profile-action-controls">
+          <ToggleSwitch
+            checked={!!draft.hidden}
+            onChange={(checked) => set("hidden", checked)}
+            label="Tạm ẩn hồ sơ"
+          />
+          <div className="profile-action-buttons">
+            <Button variant="secondary" onClick={handleReset}>
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              form="profile-edit-form"
+              variant="primary"
+              leftIcon={<Save size={16} />}
+            >
+              Lưu hồ sơ
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {draft.hidden && (
+        <div className="profile-hidden-banner" role="status">
+          <div className="profile-hidden-banner-copy">
+            <EyeOff size={18} aria-hidden="true" />
+            <span>
+              Hồ sơ đang tạm ẩn khỏi mục Khám phá. Các kết nối và cuộc trò
+              chuyện hiện có vẫn hoạt động bình thường.
+            </span>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => set("hidden", false)}
+          >
+            Bật hiển thị lại
+          </Button>
+        </div>
+      )}
+
       <div className="profile-layout">
-        <form className="profile-form" noValidate onSubmit={save}>
-          <section className="panel">
-            <div className="section-title">
-              <span className="number-step">01</span>
-              <h2>Thông tin cơ bản</h2>
-            </div>
-            <div className="avatar-editor">
-              <img
-                className="profile-avatar"
-                src={draft.avatar}
-                alt="Ảnh đại diện đã chọn"
-              />
-              <div>
-                <h3>Chọn một phiên bản của bạn</h3>
-                <p className="muted">
-                  Ảnh mẫu để thử giao diện, chưa hỗ trợ tải ảnh.
-                </p>
-                <div className="avatar-options">
-                  {avatars.map((avatar, index) => (
-                    <button
-                      type="button"
-                      key={avatar}
-                      aria-label={`Chọn ảnh mẫu ${index + 1}`}
-                      aria-pressed={draft.avatar === avatar}
-                      className={draft.avatar === avatar ? "chosen" : ""}
-                      onClick={() => set("avatar", avatar)}
-                    >
-                      <img src={avatar} alt="" />
-                    </button>
-                  ))}
-                </div>
+        <form
+          id="profile-edit-form"
+          className="profile-form"
+          noValidate
+          onSubmit={save}
+        >
+          <section className="panel profile-panel">
+            <div className="profile-section-head">
+              <span className="profile-step-badge">01</span>
+              <div className="profile-section-copy">
+                <h2>Ảnh hồ sơ</h2>
+                <p>Tối thiểu 1 ảnh, tối đa 6 ảnh</p>
               </div>
             </div>
+
+            <div className="photo-manager">
+              <div className="photo-grid">
+                {Array.from({ length: MAX_PHOTOS }, (_, slotIndex) => {
+                  const photo = photos[slotIndex];
+                  if (!photo) {
+                    return (
+                      <button
+                        key={`empty-${slotIndex}`}
+                        type="button"
+                        className="photo-slot photo-slot-empty"
+                        aria-label={`Thêm ảnh vào vị trí ${slotIndex + 1}`}
+                        onClick={() => openPhotoPicker(slotIndex)}
+                      >
+                        <Plus size={22} aria-hidden="true" />
+                        <span>Thêm ảnh</span>
+                      </button>
+                    );
+                  }
+                  const isPrimary = slotIndex === 0;
+                  const isPending = photo.status === "pending";
+                  return (
+                    <div
+                      key={`photo-${slotIndex}-${photo.url}`}
+                      className={`photo-slot ${isPending ? "photo-slot-pending" : ""}`.trim()}
+                    >
+                      <img
+                        className="photo-slot-img"
+                        src={photo.url}
+                        alt={
+                          isPrimary
+                            ? "Ảnh đại diện đã chọn"
+                            : `Ảnh hồ sơ ${slotIndex + 1}`
+                        }
+                      />
+                      {isPending && (
+                        <div className="photo-slot-scrim" aria-hidden="true" />
+                      )}
+                      <div className="photo-slot-overlay">
+                        <div className="photo-slot-top">
+                          {!isPrimary && (
+                            <span
+                              className="photo-order-badge"
+                              aria-hidden="true"
+                            >
+                              {slotIndex + 1}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            className="photo-icon-btn"
+                            aria-label={
+                              isPrimary
+                                ? "Đổi ảnh đại diện"
+                                : `Thay thế ảnh ${slotIndex + 1}`
+                            }
+                            title={
+                              isPrimary
+                                ? "Đổi ảnh đại diện"
+                                : `Thay thế ảnh ${slotIndex + 1}`
+                            }
+                            onClick={() => openPhotoPicker(slotIndex)}
+                          >
+                            <ImagePlus size={14} aria-hidden="true" />
+                          </button>
+                          {!isPrimary && (
+                            <>
+                              <button
+                                type="button"
+                                className="photo-icon-btn"
+                                aria-label={`Đặt ảnh ${slotIndex + 1} làm ảnh đại diện`}
+                                title="Đặt làm ảnh đại diện"
+                                onClick={() => promotePhoto(slotIndex)}
+                              >
+                                <Star size={14} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                className="photo-icon-btn"
+                                aria-label={
+                                  isPending
+                                    ? `Duyệt hiển thị ảnh ${slotIndex + 1}`
+                                    : `Chuyển ảnh ${slotIndex + 1} sang Chờ kiểm duyệt`
+                                }
+                                title={
+                                  isPending
+                                    ? "Chuyển sang Đã duyệt"
+                                    : "Xem trước trạng thái Chờ kiểm duyệt"
+                                }
+                                onClick={() => togglePhotoStatus(slotIndex)}
+                              >
+                                <Clock size={14} aria-hidden="true" />
+                              </button>
+                            </>
+                          )}
+                          {photos.length > 1 && (
+                            <button
+                              type="button"
+                              className="photo-icon-btn"
+                              aria-label={`Xóa ảnh ${slotIndex + 1}`}
+                              title={`Xóa ảnh ${slotIndex + 1}`}
+                              onClick={() => removePhoto(slotIndex)}
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="photo-slot-bottom">
+                          {isPending ? (
+                            <StatusBadge
+                              status="pending"
+                              label="Chờ kiểm duyệt"
+                            />
+                          ) : (
+                            isPrimary && (
+                              <span className="photo-primary-pill">
+                                Ảnh đại diện
+                              </span>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <aside className="photo-tips-card" aria-label="Gợi ý chọn ảnh">
+                <h3>Là bạn, thật tự nhiên</h3>
+                <p>Chọn ảnh rõ mặt, đủ sáng và chỉ có bạn.</p>
+                <p>Ảnh đầu tiên sẽ là ảnh đại diện.</p>
+                {pendingPhotoIndexes.length > 0 ? (
+                  <p className="photo-tips-warning">
+                    Ảnh {pendingPhotoIndexes.join(", ")} đang chờ kiểm duyệt —
+                    hãy thay thế hoặc chờ phê duyệt để hiển thị.
+                  </p>
+                ) : (
+                  <p>Nhấn vào ô trống để chọn thêm từ bộ ảnh mẫu của bạn.</p>
+                )}
+              </aside>
+            </div>
+          </section>
+
+          <section className="panel profile-panel">
+            <div className="profile-section-head">
+              <span className="profile-step-badge">02</span>
+              <div className="profile-section-copy">
+                <h2>Thông tin cá nhân</h2>
+                <p>Thể hiện cá tính theo cách riêng của bạn.</p>
+              </div>
+            </div>
+
+            <Field
+              label="Họ và tên"
+              required
+              value={draft.fullName}
+              maxLength={MAX_DISPLAY_NAME_LENGTH}
+              error={errors.fullName}
+              hint={`Tên hiển thị trên hồ sơ · ${draft.fullName.length}/${MAX_DISPLAY_NAME_LENGTH} ký tự`}
+              onChange={(e) => set("fullName", e.target.value)}
+            />
+
             <div className="form-grid">
-              <Field
-                label="Họ và tên"
-                required
-                value={draft.fullName}
-                maxLength={80}
-                error={errors.fullName}
-                onChange={(e) => set("fullName", e.target.value)}
-              />
+              <SelectField
+                label="Khoa / Ngành học"
+                value={draft.faculty}
+                onChange={(e) => set("faculty", e.target.value)}
+              >
+                <option value="">Chọn khoa</option>
+                {faculties.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </SelectField>
+
+              <SelectField
+                label="Xu hướng tính dục"
+                value={draft.sexualOrientation ?? ""}
+                onChange={(e) =>
+                  set("sexualOrientation", e.target.value || undefined)
+                }
+              >
+                <option value="">Chưa chia sẻ</option>
+                {SEXUAL_ORIENTATIONS.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </SelectField>
+
               <Field
                 label="Ngày sinh"
                 required
@@ -127,6 +532,7 @@ export default function ProfilePage() {
                 error={errors.birthDate}
                 onChange={(e) => set("birthDate", e.target.value)}
               />
+
               <SelectField
                 label="Giới tính"
                 value={draft.gender}
@@ -137,16 +543,7 @@ export default function ProfilePage() {
                 <option>Nữ</option>
                 <option>Khác</option>
               </SelectField>
-              <SelectField
-                label="Khoa"
-                value={draft.faculty}
-                onChange={(e) => set("faculty", e.target.value)}
-              >
-                <option value="">Chọn khoa</option>
-                {faculties.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-              </SelectField>
+
               <Field
                 label="Khóa học"
                 value={draft.cohort}
@@ -156,6 +553,7 @@ export default function ProfilePage() {
                 inputMode="numeric"
                 onChange={(e) => set("cohort", e.target.value)}
               />
+
               <Field
                 label="Email sinh viên"
                 value={draft.email}
@@ -163,64 +561,111 @@ export default function ProfilePage() {
                 hint="Email sinh viên đã đăng ký"
               />
             </div>
-          </section>
-          <section className="panel">
-            <div className="section-title">
-              <span className="number-step">02</span>
-              <h2>Một chút về bạn</h2>
-            </div>
-            <div className="field">
+
+            <fieldset className="profile-fieldset">
+              <legend>Định hướng kết nối</legend>
+              <Tags
+                items={CONNECTION_GOALS}
+                variant="selectable"
+                selected={draft.connectionGoal ? [draft.connectionGoal] : []}
+                onToggle={(item) => set("connectionGoal", item)}
+              />
+            </fieldset>
+
+            <div className="field bio-field">
               <label htmlFor="bio">Giới thiệu bản thân</label>
               <textarea
                 id="bio"
                 rows={4}
-                maxLength={500}
+                maxLength={MAX_BIO_LENGTH}
                 value={draft.bio}
                 onChange={(e) => set("bio", e.target.value)}
                 placeholder="Một điều bạn thích, một câu chuyện muốn kể…"
               />
-              <small className="muted">{draft.bio.length}/500 ký tự</small>
+              <div className="bio-footer">
+                <small className="bio-counter">
+                  {draft.bio.length}/{MAX_BIO_LENGTH} ký tự
+                </small>
+              </div>
             </div>
-            <fieldset className="interest-fieldset">
-              <legend>Sở thích</legend>
-              <p className="muted">Những điều khiến bạn thấy vui.</p>
-              <div className="tags">
-                {interests.map((interest) => (
-                  <button
-                    type="button"
-                    className={`tag selectable ${draft.interests.includes(interest) ? "selected" : ""}`}
-                    key={interest}
-                    aria-pressed={draft.interests.includes(interest)}
-                    onClick={() =>
-                      set(
-                        "interests",
-                        draft.interests.includes(interest)
-                          ? draft.interests.filter((item) => item !== interest)
-                          : [...draft.interests, interest],
-                      )
-                    }
+          </section>
+
+          <section className="panel profile-panel">
+            <div className="profile-section-head">
+              <span className="profile-step-badge">03</span>
+              <div className="profile-section-copy">
+                <h2>Sở thích</h2>
+                <p>Chọn điều bạn yêu thích để dễ gặp người đồng điệu.</p>
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="interest-search">Tìm sở thích</label>
+              <div className="interest-search-wrap">
+                <Search
+                  size={18}
+                  className="interest-search-icon"
+                  aria-hidden="true"
+                />
+                <input
+                  id="interest-search"
+                  className="interest-search-input"
+                  type="search"
+                  value={interestQuery}
+                  onChange={(e) => setInterestQuery(e.target.value)}
+                  placeholder="Tìm kiếm sở thích..."
+                />
+                {interestQuery && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="interest-search-clear"
+                    aria-label="Xóa từ khóa tìm kiếm sở thích"
+                    onClick={() => setInterestQuery("")}
                   >
-                    {draft.interests.includes(interest) && <Check size={14} />}
-                    {interest}
-                  </button>
+                    <X size={16} aria-hidden="true" />
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {filteredGroups.length > 0 ? (
+              <div className="interest-groups">
+                {filteredGroups.map((group) => (
+                  <div key={group.title}>
+                    <h3 className="interest-group-title">{group.title}</h3>
+                    <Tags
+                      items={[...group.items]}
+                      variant="selectable"
+                      selected={draft.interests}
+                      onToggle={toggleInterest}
+                    />
+                  </div>
                 ))}
               </div>
-            </fieldset>
+            ) : (
+              <div className="interest-empty">
+                <span>Không tìm thấy sở thích phù hợp với “{interestQuery}”.</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setInterestQuery("")}
+                >
+                  Xóa bộ lọc
+                </Button>
+              </div>
+            )}
           </section>
-          <section className="panel">
-            <div className="section-title">
-              <span className="number-step">03</span>
-              <h2>Bạn đang tìm kiếm điều gì?</h2>
+
+          <section className="panel profile-panel">
+            <div className="profile-section-head">
+              <span className="profile-step-badge">04</span>
+              <div className="profile-section-copy">
+                <h2>Tiêu chí tìm kiếm</h2>
+                <p>Thiết lập độ tuổi và khoa phù hợp với mong muốn của bạn.</p>
+              </div>
             </div>
-            <SelectField
-              label="Mong muốn kết nối"
-              value={draft.connectionGoal}
-              onChange={(e) => set("connectionGoal", e.target.value)}
-            >
-              <option>Mối quan hệ nghiêm túc</option>
-              <option>Bạn bè</option>
-              <option>Cùng khám phá</option>
-            </SelectField>
+
             <div className="form-grid">
               <Field
                 label="Tuổi tối thiểu"
@@ -279,6 +724,7 @@ export default function ProfilePage() {
                 ))}
               </SelectField>
             </div>
+
             <label className="checkbox-row">
               <input
                 type="checkbox"
@@ -292,34 +738,34 @@ export default function ProfilePage() {
               />
               Chỉ hồ sơ đã xác thực
             </label>
+
             {errors.preferences && (
               <p role="alert" className="error">
                 {errors.preferences}
               </p>
             )}
           </section>
-          <div className="profile-save">
-            <span className="muted">
-              {saved ? (
-                <>
-                  <CheckCircle2 size={16} /> Đã lưu thành công
-                </>
-              ) : (
-                "Cập nhật thông tin để tìm kết nối phù hợp hơn."
-              )}
-            </span>
-            <Button type="submit">
-              <Save size={18} /> Lưu hồ sơ
-            </Button>
+
+          <div className="profile-form-footer">
+            <p className="profile-privacy-note">
+              Chỉ những thông tin bạn chọn công khai mới hiển thị trên hồ sơ.
+            </p>
+            {saved && (
+              <span className="profile-saved-pill" role="status">
+                <CheckCircle2 size={15} aria-hidden="true" />
+                Đã lưu thành công
+              </span>
+            )}
           </div>
         </form>
+
         <aside className="profile-preview">
           <section className="panel completion-panel">
             <span className="eyebrow">SẴN SÀNG ĐỂ KẾT NỐI</span>
             <div className="completion-number">
               {progress}
               <span>%</span>
-              <ImagePlus size={24} />
+              <ImagePlus size={24} aria-hidden="true" />
             </div>
             <progress
               value={progress}
@@ -331,39 +777,66 @@ export default function ProfilePage() {
                 ? "Hồ sơ đã sẵn sàng. Hãy để một kết nối mới tìm thấy bạn!"
                 : "Thêm vài điều về bạn để hồ sơ trọn vẹn hơn."}
             </p>
-            {[
-              "Họ tên và ngày sinh",
-              "Thông tin sinh viên",
-              "Giới thiệu bản thân",
-              "Sở thích",
-              "Mong muốn kết nối",
-            ].map((label, i) => (
-              <div
-                className={`completion-step ${steps[i] ? "done" : ""}`}
-                key={label}
-              >
-                <CheckCircle2 size={16} />
-                {label}
-              </div>
-            ))}
+            <div className="completion-steps">
+              {[
+                "Họ tên và ngày sinh",
+                "Thông tin sinh viên",
+                "Giới thiệu bản thân",
+                "Sở thích",
+                "Mong muốn kết nối",
+              ].map((label, i) => (
+                <div
+                  className={`completion-step ${steps[i] ? "done" : ""}`.trim()}
+                  key={label}
+                >
+                  <CheckCircle2 size={16} aria-hidden="true" />
+                  <span>{label}</span>
+                </div>
+              ))}
+            </div>
           </section>
+
           <section className="panel preview-card">
             <span className="eyebrow">XEM TRƯỚC HỒ SƠ</span>
-            <img src={draft.avatar} alt={`Ảnh đại diện của ${draft.fullName}`} />
-            <h2>
-              {draft.fullName}, {ageAt(draft.birthDate) || "—"}
-            </h2>
-            <p>
-              {draft.faculty} · K{draft.cohort}
-            </p>
-            <Tags items={draft.interests} />
+            <div className="preview-photo-wrap">
+              <img
+                src={draft.avatar}
+                alt={`Ảnh đại diện của ${draft.fullName || "bạn"}`}
+              />
+              {draft.hidden && (
+                <StatusBadge
+                  status="pending"
+                  label="Đang tạm ẩn"
+                  className="preview-hidden-chip"
+                />
+              )}
+            </div>
+            <div className="preview-identity">
+              <h2>
+                <span>
+                  {draft.fullName || "Tên hiển thị"},{" "}
+                  {ageAt(draft.birthDate) || "—"}
+                </span>
+                <VerifiedBadge size="sm" />
+              </h2>
+              <p>
+                {draft.faculty || "Chưa chọn khoa"}
+                {draft.cohort ? ` · K${draft.cohort}` : ""}
+                {draft.sexualOrientation
+                  ? ` · ${draft.sexualOrientation}`
+                  : ""}
+              </p>
+            </div>
+            {draft.bio.trim() && <p className="preview-bio">{draft.bio}</p>}
+            {draft.interests.length > 0 && <Tags items={draft.interests} />}
             <span className="preview-goal">
-              <Heart size={15} />
-              {draft.connectionGoal}
+              <Heart size={15} aria-hidden="true" />
+              {draft.connectionGoal || "Chưa chọn định hướng"}
             </span>
           </section>
         </aside>
       </div>
+
       <section className="panel mobile-account-controls">
         <h2>Tài khoản</h2>
         <p>Quản lý phiên đăng nhập trên thiết bị này.</p>
@@ -380,6 +853,52 @@ export default function ProfilePage() {
           </Button>
         </div>
       </section>
-    </>
+
+      {pickerSlot !== null && (
+        <Modal
+          title={
+            pickerSlot < photos.length
+              ? `Thay đổi ảnh ${pickerSlot + 1}`
+              : `Thêm ảnh vào vị trí ${pickerSlot + 1}`
+          }
+          description="Chọn ảnh từ bộ sưu tập mẫu để cập nhật hồ sơ của bạn."
+          onClose={() => setPickerSlot(null)}
+        >
+          <div className="avatar-picker-grid">
+            {avatars.map((avatarUrl, index) => {
+              const isChosen = photos[pickerSlot]?.url === avatarUrl;
+              return (
+                <button
+                  key={avatarUrl}
+                  type="button"
+                  aria-label={`Chọn ảnh mẫu ${index + 1}`}
+                  aria-pressed={isChosen}
+                  className={`avatar-picker-option ${isChosen ? "chosen" : ""}`.trim()}
+                  onClick={() => handleSelectAvatar(avatarUrl)}
+                >
+                  <img src={avatarUrl} alt="" />
+                  <span>Ảnh mẫu {index + 1}</span>
+                </button>
+              );
+            })}
+          </div>
+          {pickerSlot > 0 && (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={pendingOnPick}
+                onChange={(e) => setPendingOnPick(e.target.checked)}
+              />
+              Đánh dấu ảnh ở trạng thái Chờ kiểm duyệt
+            </label>
+          )}
+          <div className="modal-actions">
+            <Button variant="secondary" onClick={() => setPickerSlot(null)}>
+              Đóng
+            </Button>
+          </div>
+        </Modal>
+      )}
+    </div>
   );
 }
