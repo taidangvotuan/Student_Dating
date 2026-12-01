@@ -1,168 +1,3 @@
-.auth-page {
-  display: grid;
-  grid-template-columns: 48% 52%;
-  min-height: 100dvh;
-  background: white;
-}
-.auth-story {
-  background: var(--brand-primary-soft);
-  padding: 38px 48px;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  overflow: hidden;
-}
-.story-copy {
-  max-width: 520px;
-  margin: 76px auto 50px;
-  width: 100%;
-}
-.story-copy h1 {
-  font-size: clamp(36px, 3.5vw, 54px);
-  line-height: 1.25;
-  letter-spacing: -2px;
-  margin: 20px 0;
-}
-.story-copy h1 em {
-  color: var(--brand-primary-text);
-  font-style: normal;
-}
-.story-copy > p {
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.9;
-}
-.story-portraits {
-  height: 330px;
-  position: relative;
-  max-width: 400px;
-  margin: 35px auto;
-}
-.story-portraits img {
-  width: 180px;
-  height: 240px;
-  border: 8px solid #fff;
-  border-bottom-width: 24px;
-  border-radius: 10px;
-  position: absolute;
-  box-shadow: 0 12px 30px #385f3112;
-}
-.portrait-one {
-  left: 6px;
-  top: 0;
-  transform: rotate(-9deg);
-}
-.portrait-two {
-  right: 0;
-  top: 50px;
-  transform: rotate(9deg);
-}
-.portrait-heart {
-  position: absolute;
-  z-index: 1;
-  left: 43%;
-  top: 115px;
-  color: var(--brand-primary-text);
-  background: white;
-  padding: 18px;
-  border-radius: 50%;
-  border: 5px solid var(--brand-primary-soft);
-}
-.floating-note {
-  position: absolute;
-  bottom: 0;
-  left: 20px;
-  background: white;
-  padding: 9px 15px;
-  border-radius: 8px;
-  color: var(--brand-primary-text);
-  font-size: 10px;
-  transform: rotate(-3deg);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.story-trust {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-.story-bottom {
-  margin-top: auto;
-  color: var(--text-secondary);
-  font-size: 10px;
-}
-.auth-form-panel {
-  padding: 60px 30px 22px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-.auth-form-wrap {
-  width: min(100%, 400px);
-  margin: auto;
-}
-.auth-form-wrap h2 {
-  font-size: 27px;
-  letter-spacing: -1px;
-  margin-bottom: 8px;
-}
-.auth-form-wrap > p {
-  font-size: 12px;
-}
-.auth-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  background: var(--bg-subtle);
-  border-radius: 10px;
-  padding: 4px;
-  margin: 28px 0;
-}
-.auth-tabs a {
-  text-align: center;
-  padding: 9px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  border-radius: 7px;
-}
-.auth-tabs .selected {
-  color: var(--brand-primary-text);
-  background: white;
-  box-shadow: 0 2px 5px #183f2610;
-  font-weight: 600;
-}
-.password-field {
-  position: relative;
-}
-.password-field > .button {
-  position: absolute;
-  top: 27px;
-  right: 3px;
-}
-.password-field input {
-  padding-right: 48px;
-}
-.auth-form-error {
-  margin-bottom: var(--space-4);
-}
-.auth-switch {
-  font-size: var(--font-size-xs);
-  color: var(--text-secondary);
-  text-align: center;
-  margin-top: var(--space-5);
-}
-.auth-switch a {
-  font-weight: var(--font-weight-semibold);
-}
-.auth-footer {
-  margin-top: 45px;
-  font-size: 10px;
-  color: var(--text-secondary);
-}
 .profile-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;
@@ -1219,13 +1054,6 @@ progress::-webkit-progress-value {
   .panel {
     padding: 20px;
   }
-  .auth-story {
-    padding-inline: 30px;
-  }
-  .story-portraits img {
-    width: 150px;
-    height: 210px;
-  }
 }
 @media (max-width: 800px) {
   .mobile-account-controls {
@@ -1418,30 +1246,6 @@ progress::-webkit-progress-value {
   .profile-save > span {
     max-width: 160px;
   }
-  .auth-page {
-    display: block;
-  }
-  .auth-story {
-    display: none;
-  }
-  .auth-form-panel {
-    padding: 28px 24px;
-    min-height: 100dvh;
-  }
-  .auth-mobile-logo {
-    display: block;
-    margin-bottom: 48px;
-    align-self: flex-start;
-  }
-  .auth-form-wrap {
-    margin: auto;
-  }
-  .auth-form-wrap h2 {
-    font-size: 24px;
-  }
-  .auth-form-wrap > .eyebrow {
-    font-size: 8px;
-  }
   .form-grid {
     gap: 0 12px;
   }
@@ -1470,15 +1274,10 @@ progress::-webkit-progress-value {
 
 /* Larger desktop type; retain existing page typography on desktop while letting tokens/ui.css/Shell.css govern primitives and shell. */
 @media (min-width: 801px) {
-  .story-copy > p,
   .thread-header h2,
   .notification-copy strong {
     font-size: 16px;
   }
-  .floating-note,
-  .story-bottom,
-  .auth-switch,
-  .auth-footer,
   .avatar-editor p,
   .completion-step,
   .preview-card p,
@@ -1499,8 +1298,6 @@ progress::-webkit-progress-value {
     font-size: 13px;
   }
   .page-heading p,
-  .auth-form-wrap > p,
-  .auth-tabs a,
   .avatar-editor h3,
   .discovery-toolbar > span:first-child,
   .candidate-faculty strong,
@@ -1514,7 +1311,6 @@ progress::-webkit-progress-value {
   .notification-tabs > button {
     font-size: 15px;
   }
-  .story-trust,
   .number-step,
   .interest-fieldset p,
   .profile-save > span,
@@ -1551,9 +1347,6 @@ progress::-webkit-progress-value {
   .notification-tabs span,
   .notification-copy > small {
     font-size: 12px;
-  }
-  .auth-form-wrap h2 {
-    font-size: 30px;
   }
   .section-title h2,
   .preview-card h2 {
