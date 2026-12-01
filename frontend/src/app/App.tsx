@@ -2,6 +2,8 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { DemoProvider, useDemo } from "./DemoProvider";
 import Shell from "../components/layout/Shell";
 import AuthPage from "../pages/auth/AuthPage";
+import ForgotPasswordPage from "../pages/auth/ForgotPasswordPage";
+import VerifyStudentPage from "../pages/auth/VerifyStudentPage";
 import ProfilePage from "../pages/profile/ProfilePage";
 import DiscoveryPage from "../pages/discovery/DiscoveryPage";
 import ChatPage from "../pages/chat/ChatPage";
@@ -13,6 +15,8 @@ function AppRoutes() {
     <Routes>
       <Route path="/login" element={<AuthPage key="login" />} />
       <Route path="/register" element={<AuthPage key="signup" signup />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/verify-student" element={<VerifyStudentPage />} />
       <Route
         element={state.session ? <Shell /> : <Navigate to="/login" replace />}
       >
