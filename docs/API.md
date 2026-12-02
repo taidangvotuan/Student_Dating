@@ -49,7 +49,7 @@ const { data, error } = await supabase.auth.signUp({
 
 > **Email rules:** The email domain must equal, or be a subdomain of, an entry in the `mien_email_cho_phep` system setting (default `uit.edu.vn`, so `gm.uit.edu.vn` is accepted). The first 8 characters of the email local-part are stored as the student number on the verification record (e.g. `24520001@gm.uit.edu.vn` → `studentNumber: "24520001"`); the API's `studentId` is the Supabase Auth UUID.
 >
-> **Age rule (C8):** The birth date must make the student at least `tuoi_toi_thieu` years old (default `18`, configurable no lower than 18). The same rule is enforced again by `PATCH /api/profile`.
+> **Age rule (C8):** The birth date must make the student at least `tuoi_toi_thieu` years old (default `18`, configurable no lower than 18). This is validated during signup and by the database trigger.
 
 A PostgreSQL BEFORE INSERT trigger validates the email domain, `fullname`, and `birthday` against `cau_hinh_he_thong`. If validation fails, the entire signup is rejected. On success, an AFTER INSERT trigger automatically creates rows in `students`, `profiles`, and `verifications`.
 
@@ -113,7 +113,6 @@ Domain errors raised by the services return `{ "status": "fail", "error": "<mess
 | `VERIFICATION_REQUIRED` | 403 | Student card is not `DA_XAC_THUC` |
 | `IDENTITY_LOCKED` | 409 | Verified identity fields cannot be changed |
 | `PROFILE_VISIBILITY_LOCKED` | 409 | Visibility is controlled by moderation (`BI_KHOA`, `NGUNG_SU_DUNG`) |
-| `UNDERAGE` | 422 | Birth date below the configured minimum age |
 | `PARTICIPANT_UNAVAILABLE` | 409 | A chat participant account is not active |
 | `ROLE_UNCHANGED`, `LAST_ADMIN`, `SELF_DEMOTION`, `ACCOUNT_NOT_ACTIVE` | 409 | Role change rejected |
 | `SELF_INTERACTION` | 422 | Liking, skipping or blocking yourself |
@@ -132,7 +131,7 @@ dot-separated string:
   "error": "Validation Error",
   "issues": [
     {
-      "path": "birthDate",
+      "path": "soDienThoai",
       "message": "Invalid input"
     }
   ]
@@ -292,8 +291,6 @@ one field must be provided.
 **Request Body:**
 ```json
 {
-  "fullName": "Nguyen Van A",
-  "birthDate": "2006-01-15",
   "gender": "Nam",
   "bio": "Hello world",
   "faculty": "Khoa học máy tính",
@@ -307,9 +304,9 @@ one field must be provided.
 
 `soDienThoai` must be a Vietnamese mobile number (`0` or `+84` followed by `3/5/7/8/9` and 8 digits). Send `null` to clear it. The phone number and class name are not readable through the Supabase Data API.
 
-**Identity lock (C5):** once the student card is `DA_XAC_THUC`, changing `fullName`, `birthDate`, `gender`, `faculty`, `cohort` or `lop` returns `409 IDENTITY_LOCKED`. Re-sending the stored value is allowed, so a client may submit the whole form.
+**Read-only identity fields:** `fullName` and `birthDate` remain available in profile responses but cannot be changed through this endpoint. If sent alongside supported fields, they are ignored. A request containing only unsupported/read-only fields fails validation because no editable fields remain.
 
-**Minimum age (C8):** a changed `birthDate` below `tuoi_toi_thieu` returns `422 UNDERAGE`.
+**Identity lock (C5):** once the student card is `DA_XAC_THUC`, changing `gender`, `faculty`, `cohort` or `lop` returns `409 IDENTITY_LOCKED`. Re-sending a stored value is allowed.
 
 **`visibility` values users may set:**
 
