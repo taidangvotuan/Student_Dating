@@ -9,6 +9,11 @@ import DiscoveryPage from "../pages/discovery/DiscoveryPage";
 import SentLikesPage from "../pages/likes/SentLikesPage";
 import ChatPage from "../pages/chat/ChatPage";
 import NotificationsPage from "../pages/notifications/NotificationsPage";
+import ModeratorShell from "../pages/moderator/ModeratorShell";
+import ModeratorVerifyPage from "../pages/moderator/ModeratorVerifyPage";
+import ModeratorReportsPage from "../pages/moderator/ModeratorReportsPage";
+import ModeratorContentPage from "../pages/moderator/ModeratorContentPage";
+import ModeratorHistoryPage from "../pages/moderator/ModeratorHistoryPage";
 
 function AppRoutes() {
   const { state } = useDemo();
@@ -18,6 +23,13 @@ function AppRoutes() {
       <Route path="/register" element={<AuthPage key="signup" signup />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/verify-student" element={<VerifyStudentPage />} />
+      <Route path="/moderator" element={<ModeratorShell />}>
+        <Route index element={<Navigate to="verify" replace />} />
+        <Route path="verify" element={<ModeratorVerifyPage />} />
+        <Route path="reports" element={<ModeratorReportsPage />} />
+        <Route path="content" element={<ModeratorContentPage />} />
+        <Route path="history" element={<ModeratorHistoryPage />} />
+      </Route>
       <Route
         element={state.session ? <Shell /> : <Navigate to="/login" replace />}
       >
