@@ -13,7 +13,7 @@ import { Brand, Button, StatusBadge, VerifiedBadge } from "../ui";
 
 const links = [
   { to: "/discover", label: "Khám phá", Icon: Compass },
-  { to: "/notifications", label: "Lượt thích", Icon: Heart },
+  { to: "/likes", label: "Lượt thích", Icon: Heart },
   { to: "/chat", label: "Tin nhắn", Icon: MessageCircle },
   { to: "/profile", label: "Hồ sơ", Icon: UserRound },
 ];
@@ -27,8 +27,9 @@ export default function Shell() {
     (sum, item) => sum + item.unreadCount,
     0,
   );
-  const title =
-    links.find((link) => pathname.startsWith(link.to))?.label || "Khám phá";
+  const title = pathname.startsWith("/notifications")
+    ? "Thông báo"
+    : links.find((link) => pathname.startsWith(link.to))?.label || "Khám phá";
 
   return (
     <div className="app-shell">
@@ -68,12 +69,7 @@ export default function Shell() {
 
         <nav aria-label="Điều hướng chính" className="main-nav">
           {links.map(({ to, label, Icon }) => {
-            const count =
-              to === "/notifications"
-                ? unread
-                : to === "/chat"
-                  ? chatUnread
-                  : 0;
+            const count = to === "/chat" ? chatUnread : 0;
             return (
               <NavLink
                 key={to}

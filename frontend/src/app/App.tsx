@@ -6,6 +6,7 @@ import ForgotPasswordPage from "../pages/auth/ForgotPasswordPage";
 import VerifyStudentPage from "../pages/auth/VerifyStudentPage";
 import ProfilePage from "../pages/profile/ProfilePage";
 import DiscoveryPage from "../pages/discovery/DiscoveryPage";
+import SentLikesPage from "../pages/likes/SentLikesPage";
 import ChatPage from "../pages/chat/ChatPage";
 import NotificationsPage from "../pages/notifications/NotificationsPage";
 
@@ -22,6 +23,7 @@ function AppRoutes() {
       >
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/discover" element={<DiscoveryPage />} />
+        <Route path="/likes" element={<SentLikesPage />} />
         <Route path="/chat/:conversationId?" element={<ChatPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
       </Route>
