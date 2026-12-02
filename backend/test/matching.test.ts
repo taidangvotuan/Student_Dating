@@ -1,14 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { NextFunction, Request, Response } from 'express';
 import { MatchStatus, type PrismaClient } from '@prisma/client';
 import { EventBus } from '../src/shared/events/event-bus.js';
 import { AppError } from '../src/shared/errors/AppError.js';
-import type { MatchingEvents } from '../src/shared/events/matching.events.js';
-import { createMatchingService } from '../src/modules/matching/matching.service.js';
+import { createMatchingController } from '../src/modules/matching/matching.controller.js';
 import {
   createMatchingRepository,
   type MatchingRepository,
 } from '../src/modules/matching/matching.repository.js';
+import { createMatchingService } from '../src/modules/matching/matching.service.js';
+import type { MatchingEvents } from '../src/shared/events/matching.events.js';
 import type { RealtimePublisher } from '../src/shared/realtime/realtime.events.js';
 
 const actorId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
@@ -44,6 +46,37 @@ describe('MatchingRepository', () => {
       },
       data: { status: MatchStatus.DA_HUY },
       select: { id: true },
+    });
+  });
+});
+
+describe('MatchingController', () => {
+  it('cancels the match with the authenticated actor and target from the URL', async () => {
+    let cancellation: { actorId: string; targetId: string } | undefined;
+    let response: unknown;
+    const controller = createMatchingController({
+      cancelMatch: async (actorId, targetStudentId) => {
+        cancellation = { actorId, targetId: targetStudentId };
+      },
+    });
+    const req = { params: { targetId }, user: { id: actorId } } as Request;
+    const res = {
+      status: () => res,
+      json: (body: unknown) => {
+        response = body;
+        return res;
+      },
+    } as Response;
+    const next: NextFunction = (error) => {
+      if (error) throw error;
+    };
+
+    await controller.cancelMatch(req, res, next);
+
+    assert.deepEqual(cancellation, { actorId, targetId });
+    assert.deepEqual(response, {
+      status: 'success',
+      data: { action: 'HUY_KET_NOI' },
     });
   });
 });

@@ -13,12 +13,13 @@
 4. [Profile Endpoints](#profile-endpoints)
 5. [Discovery Endpoints](#discovery-endpoints)
 6. [Interaction Endpoints](#interaction-endpoints)
-7. [Media Endpoints](#media-endpoints)
-8. [Chat Endpoints](#chat-endpoints)
-9. [Notification Endpoints](#notification-endpoints)
-10. [User Endpoints](#user-endpoints)
-11. [Report Endpoints](#report-endpoints)
-12. [Enum Reference](#enum-reference)
+7. [Matching Endpoints](#matching-endpoints)
+8. [Media Endpoints](#media-endpoints)
+9. [Chat Endpoints](#chat-endpoints)
+10. [Notification Endpoints](#notification-endpoints)
+11. [User Endpoints](#user-endpoints)
+12. [Report Endpoints](#report-endpoints)
+13. [Enum Reference](#enum-reference)
 
 ---
 
@@ -587,6 +588,26 @@ your own profile returns `422 SELF_INTERACTION`.
     "action": "BO_QUA",
     "matched": false,
     "matchId": null
+  }
+}
+```
+
+## Matching Endpoints
+
+### `DELETE /api/matching/:targetId`
+
+Cancel the authenticated student's match with `targetId`. The caller must be
+authenticated; the target ID must be a UUID. The existing match is marked
+`DA_HUY`, its conversation is deactivated, and a cancellation event is
+published to both participants after the updates succeed. Interaction history
+is retained. Repeating the request when no active match exists is safe.
+
+**Response `200`:**
+```json
+{
+  "status": "success",
+  "data": {
+    "action": "HUY_KET_NOI"
   }
 }
 ```
