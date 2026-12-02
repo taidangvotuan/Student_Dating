@@ -5,6 +5,7 @@ import { useDemo } from "../../app/DemoProvider";
 import { candidateById } from "../../mocks/data";
 import { dateLabel, openNotification, timeLabel } from "../../services/chat";
 import { Button, EmptyState } from "../../components/ui";
+import "./NotificationsPage.css";
 
 export default function NotificationsPage() {
   const { state, update, notify } = useDemo();

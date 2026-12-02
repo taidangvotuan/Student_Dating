@@ -10,6 +10,7 @@ import {
 } from "../../services/chat";
 import { EmptyState } from "../../components/ui";
 import ChatThread from "./ChatThread";
+import "./ChatPage.css";
 
 export default function ChatPage() {
   const { state, update } = useDemo();
@@ -119,7 +120,10 @@ export default function ChatPage() {
                         <div className="conversation-preview">
                           <p>
                             {!item.active
-                              ? "Kết nối đã ngừng hoạt động"
+                              ? item.disabledReason === "blocked" ||
+                                state.interactions[item.participantId] === "CHAN"
+                                ? "Người dùng đã bị chặn"
+                                : "Kết nối đã bị hủy"
                               : last
                                 ? `${last.senderId === state.profile.id ? "Bạn: " : ""}${last.body}`
                                 : "Gửi lời chào đầu tiên"}
