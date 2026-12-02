@@ -22,6 +22,7 @@
   --neutral-100: #f1f5f9;
   --neutral-200: #e2e8f0;
   --neutral-400: #94a3b8;
+  --neutral-500: #64748b;
   --neutral-600: #475569;
   --neutral-700: #334155;
   --neutral-800: #1e293b;
@@ -116,27 +117,34 @@
   --bg-canvas: var(--neutral-50);
   --bg-surface: var(--neutral-0);
   --bg-subtle: var(--neutral-100);
+  --bg-control-thumb: var(--neutral-0);
 
   --border-default: var(--neutral-200);
+  --border-input: var(--neutral-500);
 
   --text-primary: var(--neutral-900);
   --text-secondary: var(--neutral-600);
+  --text-brand: var(--rose-700);
   --text-inverse: var(--neutral-0);
 
   --brand-primary: var(--rose-500);
   --brand-primary-hover: var(--rose-600);
   --brand-primary-soft: var(--rose-50);
+  --brand-primary-action: var(--rose-600);
+  --brand-primary-action-hover: var(--rose-700);
   --brand-admin: var(--violet-500);
+  --brand-admin-hover: var(--violet-600);
   --brand-admin-soft: var(--violet-50);
 
-  /* WCAG AA accessible helpers for rose foreground/background pairings */
-  --brand-primary-accessible: var(--rose-600);
-  --brand-primary-text: var(--rose-700);
+  /* Backward-compatible WCAG AA aliases */
+  --brand-primary-accessible: var(--brand-primary-action);
+  --brand-primary-text: var(--text-brand);
 
   --action-like: var(--rose-500);
-  --action-pass: var(--neutral-400);
-  --action-verified: var(--sky-500);
+  --action-pass: var(--neutral-500);
+  --action-verified: var(--sky-700);
   --action-match: var(--violet-500);
+  --action-danger-hover: var(--red-700);
 
   --status-active-bg: var(--emerald-50);
   --status-active-text: var(--emerald-700);
@@ -160,7 +168,7 @@
   /* ------------------------------------------------------------------------
      03_Layout_Tokens — Desktop (Default) & Sizing Scale
      ------------------------------------------------------------------------ */
-  --layout-sidebar-width: 320px;
+  --layout-sidebar-width: 280px;
   --layout-card-max-width: 420px;
   --layout-container-padding: 24px;
   --layout-section-gap: 24px;
@@ -202,8 +210,10 @@
   --bg-canvas: var(--neutral-950);
   --bg-surface: var(--neutral-900);
   --bg-subtle: var(--neutral-800);
+  --bg-control-thumb: var(--neutral-0);
 
   --border-default: var(--neutral-700);
+  --border-input: var(--neutral-500);
 
   --text-primary: var(--neutral-50);
   --text-secondary: var(--neutral-400);

@@ -33,7 +33,7 @@ textarea {
 }
 
 a {
-  color: var(--brand-primary-text);
+  color: var(--text-brand);
   text-decoration: none;
 }
 
@@ -60,7 +60,7 @@ a {
 }
 
 :focus-visible {
-  outline: var(--border-width-focus) solid var(--brand-primary);
+  outline: var(--border-width-focus) solid var(--brand-primary-action);
   outline-offset: 2px;
 }
 
@@ -106,7 +106,7 @@ h3 {
 
 .eyebrow {
   display: block;
-  color: var(--brand-primary-text);
+  color: var(--text-brand);
   font-size: var(--font-size-xs);
   line-height: var(--font-line-height-xs);
   letter-spacing: 0.08em;
@@ -130,9 +130,11 @@ h3 {
 
 .checkbox-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-3);
-  font-size: var(--font-size-xs);
+  min-height: var(--size-44);
+  padding-block: var(--space-1);
+  font-size: var(--font-size-sm);
   line-height: var(--font-line-height-sm);
   color: var(--text-secondary);
   margin-bottom: var(--space-4);
@@ -178,7 +180,8 @@ h3 {
   color: var(--status-pending-text);
   border-bottom: var(--border-width-default) solid var(--border-default);
   padding: var(--space-3) var(--space-6);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-sm);
   font-weight: var(--font-weight-medium);
 }
 
@@ -189,7 +192,7 @@ h3 {
 
   .toast {
     bottom: 88px;
-    font-size: var(--font-size-xs);
+    font-size: var(--font-size-sm);
   }
 }
 
