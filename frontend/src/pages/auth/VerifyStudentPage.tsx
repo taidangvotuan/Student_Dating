@@ -14,7 +14,9 @@ import {
   Button,
   Field,
   Modal,
+  SegmentedControl,
   StatusBadge,
+  Stepper,
 } from "../../components/ui";
 import { useDemo } from "../../app/DemoProvider";
 import "./AuthPage.css";
@@ -159,29 +161,21 @@ export default function VerifyStudentPage() {
       </header>
 
       <main className="auth-center-main">
-        <div
-          className="verify-state-switcher"
-          role="group"
-          aria-label="Xem trước trạng thái xác thực"
-        >
-          {(
-            [
-              { key: "unsubmitted", label: "Chưa gửi" },
-              { key: "pending", label: "Chờ duyệt" },
-              { key: "rejected", label: "Bị từ chối" },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              aria-pressed={viewState === item.key}
-              className={`verify-state-tab ${viewState === item.key ? "active" : ""}`}
-              onClick={() => setViewState(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="verify-stepper-wrap">
+          <Stepper currentStep={3} />
         </div>
+
+        <SegmentedControl
+          className="verify-state-switcher"
+          ariaLabel="Xem trước trạng thái xác thực"
+          options={[
+            { value: "unsubmitted", label: "Chưa gửi" },
+            { value: "pending", label: "Chờ duyệt" },
+            { value: "rejected", label: "Bị từ chối" },
+          ]}
+          value={viewState}
+          onChange={setViewState}
+        />
 
         {viewState === "unsubmitted" && (
           <section className="auth-card auth-card-verify">

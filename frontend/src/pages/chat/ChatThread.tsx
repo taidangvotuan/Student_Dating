@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import {
   ArrowLeft,
   BadgeCheck,
-  CheckCheck,
   Heart,
   Send,
   ShieldCheck,
@@ -12,7 +11,7 @@ import { useDemo } from "../../app/DemoProvider";
 import { candidateById } from "../../mocks/data";
 import { dateLabel, sendMessage, timeLabel } from "../../services/chat";
 import type { Conversation } from "../../services/models";
-import { Button } from "../../components/ui";
+import { Button, MessageBubble } from "../../components/ui";
 
 export default function ChatThread({
   conversation,
@@ -92,15 +91,13 @@ export default function ChatThread({
                   <img className="message-avatar" src={person.avatar} alt="" />
                 )}
                 <div className="message-content">
-                  <div className="message-bubble">{message.body}</div>
-                  <time dateTime={message.sentAt}>
-                    {timeLabel(message.sentAt)}
-                    {mine && (
-                      <>
-                        <CheckCheck size={12} /> Đã gửi
-                      </>
-                    )}
-                  </time>
+                  <MessageBubble
+                    sender={mine ? "me" : "other"}
+                    body={message.body}
+                    timestamp={timeLabel(message.sentAt)}
+                    dateTime={message.sentAt}
+                    delivery={mine ? "sent" : undefined}
+                  />
                 </div>
               </div>
             </div>

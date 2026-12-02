@@ -1,7 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Check } from "lucide-react";
-import { Brand, Button, Field, OTPInput, Tags } from "../../components/ui";
+import {
+  Brand,
+  Button,
+  Field,
+  OTPInput,
+  Stepper,
+  Tags,
+} from "../../components/ui";
 import { useDemo } from "../../app/DemoProvider";
 import { createInitialState } from "../../mocks/data";
 import {
@@ -279,7 +286,7 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
 
   return (
     <div className="auth-register-page">
-      <section className="auth-welcome" aria-label="Giới thiệu chung nhịp">
+      <section className="auth-welcome" aria-label="Giới thiệu CampusDate">
         <div className="auth-welcome-brand">
           <Link to="/login" className="brand-link">
             <Brand />
@@ -359,28 +366,16 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
         </div>
 
         <section className="auth-card auth-card-register">
+          <Stepper
+            currentStep={registerStep === "form" ? 1 : 2}
+            onStepClick={(step) => {
+              if (step === 1) setRegisterStep("form");
+              else if (step === 2) previewOtpStep();
+            }}
+          />
+
           {registerStep === "form" ? (
             <>
-              <div className="auth-steps" aria-label="Các bước đăng ký">
-                <button
-                  type="button"
-                  aria-current="step"
-                  className="auth-step-btn active"
-                  onClick={() => setRegisterStep("form")}
-                >
-                  <span>01</span>
-                  <span>Tạo tài khoản</span>
-                </button>
-                <button
-                  type="button"
-                  className="auth-step-btn"
-                  onClick={previewOtpStep}
-                >
-                  <span>02</span>
-                  <span>Xác thực email</span>
-                </button>
-              </div>
-
               <div className="auth-card-header">
                 <h2 className="auth-card-title">Bắt đầu kết nối</h2>
                 <p className="auth-card-subtitle">

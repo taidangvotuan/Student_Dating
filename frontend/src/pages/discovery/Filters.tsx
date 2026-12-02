@@ -1,7 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { useDemo } from "../../app/DemoProvider";
 import { defaultPreferences, faculties } from "../../mocks/data";
-import { Button, Field, Modal, SelectField } from "../../components/ui";
+import {
+  Button,
+  Field,
+  Modal,
+  SegmentedControl,
+  SelectField,
+} from "../../components/ui";
 import { preferencesSchema } from "../../services/models";
 
 export default function Filters({ onClose }: { onClose: () => void }) {
@@ -52,18 +58,18 @@ export default function Filters({ onClose }: { onClose: () => void }) {
             }
           />
         </div>
-        <SelectField
+        <SegmentedControl
           label="Giới tính muốn gặp"
+          options={[
+            { value: "Nam", label: "Nam" },
+            { value: "Nữ", label: "Nữ" },
+            { value: "", label: "Tất cả" },
+          ]}
           value={draft.preferredGender}
-          onChange={(e) =>
-            setDraft({ ...draft, preferredGender: e.target.value })
+          onChange={(preferredGender) =>
+            setDraft({ ...draft, preferredGender })
           }
-        >
-          <option value="">Tất cả</option>
-          <option>Nam</option>
-          <option>Nữ</option>
-          <option>Khác</option>
-        </SelectField>
+        />
         <SelectField
           label="Khoa muốn gặp"
           value={draft.preferredFaculty}
