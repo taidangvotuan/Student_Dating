@@ -424,6 +424,10 @@ enum NotificationType {
   XAC_THUC_TU_CHOI
   BAO_CAO_TIEP_NHAN
   BAO_CAO_CAP_NHAT
+  // C3 / C4 / C5 / SEQ-26 / SEQ-28: receipt types for demo moderation and role changes.
+  TAI_KHOAN_BI_KHOA
+  QUYEN_DA_THAY_DOI
+  HO_SO_BI_KIEM_DUYET
 
   @@map("notification_type")
 }

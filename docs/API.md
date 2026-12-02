@@ -703,6 +703,8 @@ documented above.
 
 All notification endpoints require authentication via Supabase JWT. Text is dynamically formatted on read using the requested locale (`vi` or `en`), guaranteeing zero static text in database storage.
 
+Đợt 3 bổ sung ba giá trị `type` trong hộp thư demo cho tài khoản bị khóa, đổi quyền hoặc hồ sơ bị kiểm duyệt. Danh sách email, vai trò và cách chạy seed có trong [Tài khoản demo](SEED-ACCOUNTS.md).
+
 ### `GET /api/notifications`
 
 Retrieve paginated notifications for the authenticated user ordered newest-first.
@@ -1011,7 +1013,7 @@ Allowed statuses are `DANG_XU_LY`, `DA_XU_LY`, and `BAC_BO`. When status is `DA_
 | `MatchStatus` | `DA_GHEP_DOI`, `DANG_HOAT_DONG`, `DA_HUY` |
 | `ConversationStatus` | `HOAT_DONG`, `KHONG_HOAT_DONG` |
 | `MessageStatus` | `DA_GUI`, `DA_XOA` |
-| `NotificationType` | `GHEP_DOI`, `HUY_GHEP_DOI`, `TIN_NHAN_MOI`, `XAC_THUC_DUYET`, `XAC_THUC_TU_CHOI` |
+| `NotificationType` | `GHEP_DOI`, `HUY_GHEP_DOI`, `TIN_NHAN_MOI`, `XAC_THUC_CHO_DUYET`, `XAC_THUC_DUYET`, `XAC_THUC_TU_CHOI`, `BAO_CAO_TIEP_NHAN`, `BAO_CAO_CAP_NHAT`, `TAI_KHOAN_BI_KHOA`, `QUYEN_DA_THAY_DOI`, `HO_SO_BI_KIEM_DUYET` |
 | `NotificationStatus` | `CHUA_DOC`, `DA_DOC` |
 | `UserRole` | `USER`, `MODERATOR`, `ADMIN` |
 | `ReportReasonCategory` | `QUAY_ROI`, `NOI_DUNG_KHONG_PHU_HOP`, `LUA_DAO`, `GIAO_MAO`, `SPAM`, `KHAC` |
