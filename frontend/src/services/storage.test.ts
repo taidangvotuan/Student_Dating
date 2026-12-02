@@ -89,4 +89,46 @@ describe("demo persistence boundary", () => {
     };
     expect(profileSchema.safeParse(tooManyPhotos).success).toBe(false);
   });
+
+  it("persists optional className, publicVisibility, and extended studentVerification fields cleanly", () => {
+    const withVerification = createInitialState();
+    withVerification.profile = {
+      ...withVerification.profile,
+      className: "KTPM2024",
+      publicVisibility: {
+        sexualOrientation: false,
+        connectionGoal: true,
+        bio: true,
+        interests: false,
+      },
+    };
+    withVerification.studentVerification = {
+      status: "pending",
+      studentId: "24520001",
+      university: "Đại học Công nghệ Thông tin – ĐHQG TP.HCM",
+      className: "KTPM2024",
+      cohort: "Khóa 19 / 2024",
+      notifyOnApproval: true,
+    };
+
+    let stored = "";
+    expect(
+      saveDemo(
+        {
+          getItem: () => null,
+          setItem: (_key, value) => {
+            stored = value;
+          },
+        },
+        withVerification,
+      ),
+    ).toBe(true);
+
+    const loaded = loadDemo({ getItem: () => stored, setItem: () => {} });
+    expect(loaded.recovered).toBe(false);
+    expect(loaded.state.profile).toEqual(withVerification.profile);
+    expect(loaded.state.studentVerification).toEqual(
+      withVerification.studentVerification,
+    );
+  });
 });

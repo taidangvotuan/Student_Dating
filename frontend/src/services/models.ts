@@ -18,6 +18,14 @@ export const profilePhotoSchema = z.object({
 });
 export type ProfilePhoto = z.infer<typeof profilePhotoSchema>;
 
+export const profileVisibilitySchema = z.object({
+  sexualOrientation: z.boolean().optional(),
+  connectionGoal: z.boolean().optional(),
+  bio: z.boolean().optional(),
+  interests: z.boolean().optional(),
+});
+export type ProfileVisibility = z.infer<typeof profileVisibilitySchema>;
+
 export const profileSchema = z.object({
   id: z.string(),
   fullName: z.string().trim().min(2).max(80),
@@ -25,6 +33,7 @@ export const profileSchema = z.object({
   birthDate: z.string(),
   gender: z.string(),
   faculty: z.string().max(100),
+  className: z.string().max(60).optional(),
   cohort: z.string().max(4),
   bio: z.string().max(500),
   interests: z.array(z.string()),
@@ -33,6 +42,7 @@ export const profileSchema = z.object({
   photos: z.array(profilePhotoSchema).max(6).optional(),
   sexualOrientation: z.string().max(60).optional(),
   hidden: z.boolean().optional(),
+  publicVisibility: profileVisibilitySchema.optional(),
   preferences: preferencesSchema,
 });
 export type Profile = z.infer<typeof profileSchema>;
@@ -69,9 +79,12 @@ export const studentVerificationSchema = z.object({
   status: z.enum(["unsubmitted", "pending", "rejected", "approved"]),
   studentId: z.string().max(32).default(""),
   university: z.string().max(160).default(""),
+  className: z.string().max(60).optional(),
+  cohort: z.string().max(40).optional(),
   documentName: z.string().max(255).optional(),
   rejectionReason: z.string().max(500).optional(),
   submittedAt: z.string().optional(),
+  notifyOnApproval: z.boolean().optional(),
 });
 export type StudentVerification = z.infer<typeof studentVerificationSchema>;
 
