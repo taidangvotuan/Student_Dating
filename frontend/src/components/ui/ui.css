@@ -538,6 +538,10 @@ textarea {
   border-color: var(--status-danger-text);
 }
 
+.otp-group .otp-box-error:focus {
+  border-color: var(--status-danger-text);
+}
+
 @media (max-width: 800px) {
   .otp-group .otp-box {
     width: var(--size-44);

@@ -8,7 +8,7 @@ import {
   type FormEvent,
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowUp, HelpCircle } from "lucide-react";
+import { Bell, Check, HelpCircle, Upload } from "lucide-react";
 import {
   Brand,
   Button,
@@ -19,13 +19,16 @@ import {
   Stepper,
 } from "../../components/ui";
 import { useDemo } from "../../app/DemoProvider";
+import { loadAccounts, normalizeEmail } from "../../services/accounts";
 import "./AuthPage.css";
+import "./VerifyStudentPage.css";
 
 type VerificationViewState = "unsubmitted" | "pending" | "rejected";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png"]);
 const DEFAULT_REJECTION_REASON = "Ảnh thẻ bị mờ, không rõ MSSV";
+const RESERVED_STUDENT_IDS = new Set(["23520123"]);
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) {
@@ -35,7 +38,7 @@ function formatFileSize(bytes: number): string {
 }
 
 export default function VerifyStudentPage() {
-  const { state, update } = useDemo();
+  const { state, update, notice, notify } = useDemo();
   const navigate = useNavigate();
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -53,6 +56,16 @@ export default function VerifyStudentPage() {
     state.studentVerification?.university ||
       "Đại học Công nghệ Thông tin – ĐHQG TP.HCM",
   );
+  const [className, setClassName] = useState(
+    state.studentVerification?.className || state.profile.className || "",
+  );
+  const [cohort, setCohort] = useState(
+    state.studentVerification?.cohort ||
+      (state.profile.cohort ? `Khóa ${state.profile.cohort}` : ""),
+  );
+  const [notifyEnabled, setNotifyEnabled] = useState(
+    !!state.studentVerification?.notifyOnApproval,
+  );
   const [selectedFile, setSelectedFile] = useState<{
     name: string;
     size: number;
@@ -62,6 +75,8 @@ export default function VerifyStudentPage() {
   const [errors, setErrors] = useState<{
     studentId?: string;
     university?: string;
+    className?: string;
+    cohort?: string;
     file?: string;
   }>({});
   const [helpOpen, setHelpOpen] = useState(false);
@@ -72,6 +87,20 @@ export default function VerifyStudentPage() {
       if (url) URL.revokeObjectURL(url);
     };
   }, [selectedFile?.previewUrl]);
+
+  function isDuplicateStudentId(rawId: string): boolean {
+    const trimmed = rawId.trim().toLowerCase();
+    if (!trimmed) return false;
+    if (RESERVED_STUDENT_IDS.has(trimmed)) return true;
+    const currentEmail = normalizeEmail(state.profile.email);
+    const accounts = loadAccounts(window.localStorage);
+    return accounts.some((account) => {
+      const accountEmail = normalizeEmail(account.email);
+      if (accountEmail === currentEmail) return false;
+      const localPart = accountEmail.split("@")[0];
+      return localPart === trimmed;
+    });
+  }
 
   function handleFile(file: File | undefined) {
     if (!file) return;
@@ -109,18 +138,38 @@ export default function VerifyStudentPage() {
     handleFile(event.dataTransfer.files?.[0]);
   }
 
+  function handleStudentIdBlur() {
+    if (isDuplicateStudentId(studentId)) {
+      setErrors((prev) => ({
+        ...prev,
+        studentId: "MSSV này đã được liên kết với một tài khoản khác",
+      }));
+    }
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const nextErrors: {
       studentId?: string;
       university?: string;
+      className?: string;
+      cohort?: string;
       file?: string;
     } = {};
     if (studentId.trim().length < 4) {
       nextErrors.studentId = "Vui lòng nhập mã số sinh viên hợp lệ.";
+    } else if (isDuplicateStudentId(studentId)) {
+      nextErrors.studentId =
+        "MSSV này đã được liên kết với một tài khoản khác";
     }
     if (university.trim().length < 3) {
       nextErrors.university = "Vui lòng nhập tên trường đại học.";
+    }
+    if (className.trim().length < 2) {
+      nextErrors.className = "Vui lòng nhập lớp học.";
+    }
+    if (cohort.trim().length < 2) {
+      nextErrors.cohort = "Vui lòng nhập khóa học.";
     }
     if (!selectedFile) {
       nextErrors.file = "Vui lòng tải lên ảnh thẻ sinh viên hoặc CCCD.";
@@ -128,17 +177,48 @@ export default function VerifyStudentPage() {
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
+    const extractedYear = cohort.match(/\b(20\d{2})\b/)?.[1];
+
     update((prev) => ({
       ...prev,
+      profile: {
+        ...prev.profile,
+        className: className.trim(),
+        cohort: extractedYear || prev.profile.cohort,
+      },
       studentVerification: {
         status: "pending",
         studentId: studentId.trim(),
         university: university.trim(),
+        className: className.trim(),
+        cohort: cohort.trim(),
         documentName: selectedFile?.name,
         submittedAt: new Date().toISOString(),
+        notifyOnApproval: notifyEnabled,
       },
     }));
     setViewState("pending");
+  }
+
+  function handleEnableApprovalNotification() {
+    setNotifyEnabled(true);
+    update((prev) => ({
+      ...prev,
+      studentVerification: {
+        status: prev.studentVerification?.status || "pending",
+        studentId: prev.studentVerification?.studentId || studentId.trim(),
+        university: prev.studentVerification?.university || university.trim(),
+        className: prev.studentVerification?.className || className.trim(),
+        cohort: prev.studentVerification?.cohort || cohort.trim(),
+        documentName: prev.studentVerification?.documentName,
+        rejectionReason: prev.studentVerification?.rejectionReason,
+        submittedAt: prev.studentVerification?.submittedAt,
+        notifyOnApproval: true,
+      },
+    }));
+    notify(
+      "Đã bật thông báo! Chúng mình sẽ báo ngay khi hồ sơ của bạn được duyệt.",
+    );
   }
 
   const rejectionReason =
@@ -161,9 +241,11 @@ export default function VerifyStudentPage() {
       </header>
 
       <main className="auth-center-main">
-        <div className="verify-stepper-wrap">
-          <Stepper currentStep={3} />
-        </div>
+        {viewState !== "unsubmitted" && (
+          <div className="verify-stepper-wrap">
+            <Stepper currentStep={3} />
+          </div>
+        )}
 
         <SegmentedControl
           className="verify-state-switcher"
@@ -178,9 +260,10 @@ export default function VerifyStudentPage() {
         />
 
         {viewState === "unsubmitted" && (
-          <section className="auth-card auth-card-verify">
+          <section className="auth-card auth-card-verify verify-card-wide">
+            <Stepper currentStep={3} />
+
             <div className="auth-card-header">
-              <span className="eyebrow">HOÀN THIỆN TÀI KHOẢN · 02 / 03</span>
               <h1 className="auth-card-title">Xác thực sinh viên chính quy</h1>
               <p className="auth-card-subtitle">
                 Một bước nhỏ để cộng đồng luôn an toàn. Thông tin của bạn sẽ
@@ -189,19 +272,6 @@ export default function VerifyStudentPage() {
             </div>
 
             <form className="auth-form" noValidate onSubmit={handleSubmit}>
-              <Field
-                label="Mã số sinh viên (MSSV)"
-                placeholder="Nhập mã số sinh viên"
-                value={studentId}
-                error={errors.studentId}
-                maxLength={32}
-                onChange={(e) => {
-                  setStudentId(e.target.value);
-                  setErrors((prev) => ({ ...prev, studentId: undefined }));
-                }}
-                required
-              />
-
               <Field
                 label="Trường đại học"
                 placeholder="Đại học Công nghệ Thông tin – ĐHQG TP.HCM"
@@ -214,6 +284,48 @@ export default function VerifyStudentPage() {
                 }}
                 required
               />
+
+              <div className="verify-fields-row">
+                <Field
+                  label="MSSV *"
+                  placeholder="Nhập mã số sinh viên"
+                  value={studentId}
+                  error={errors.studentId}
+                  maxLength={32}
+                  onChange={(e) => {
+                    setStudentId(e.target.value);
+                    setErrors((prev) => ({ ...prev, studentId: undefined }));
+                  }}
+                  onBlur={handleStudentIdBlur}
+                  required
+                />
+
+                <Field
+                  label="Lớp *"
+                  placeholder="KTPM2024"
+                  value={className}
+                  error={errors.className}
+                  maxLength={60}
+                  onChange={(e) => {
+                    setClassName(e.target.value);
+                    setErrors((prev) => ({ ...prev, className: undefined }));
+                  }}
+                  required
+                />
+
+                <Field
+                  label="Khóa học *"
+                  placeholder="Khóa 19 / 2024"
+                  value={cohort}
+                  error={errors.cohort}
+                  maxLength={40}
+                  onChange={(e) => {
+                    setCohort(e.target.value);
+                    setErrors((prev) => ({ ...prev, cohort: undefined }));
+                  }}
+                  required
+                />
+              </div>
 
               <div>
                 {selectedFile ? (
@@ -239,6 +351,7 @@ export default function VerifyStudentPage() {
                       id={fileInputId}
                       type="file"
                       accept="image/jpeg,image/png"
+                      aria-label="Chọn ảnh thẻ sinh viên hoặc CCCD"
                       className="verify-file-input"
                       onChange={onFileInputChange}
                     />
@@ -259,11 +372,16 @@ export default function VerifyStudentPage() {
                       id={fileInputId}
                       type="file"
                       accept="image/jpeg,image/png"
+                      aria-label="Chọn ảnh thẻ sinh viên hoặc CCCD"
                       className="verify-file-input"
                       onChange={onFileInputChange}
                     />
-                    <span className="verify-upload-icon" aria-hidden="true">
-                      <ArrowUp size={20} />
+                    <span className="verify-upload-icon">
+                      <Upload
+                        size={24}
+                        role="img"
+                        aria-label="Tải lên ảnh thẻ sinh viên hoặc CCCD"
+                      />
                     </span>
                     <span className="verify-dropzone-title">
                       Tải lên hoặc chụp ảnh
@@ -284,8 +402,9 @@ export default function VerifyStudentPage() {
                 )}
               </div>
 
-              <p className="auth-legal-note">
-                Ảnh được mã hóa và chỉ dùng để đối chiếu
+              <p className="verify-privacy-note">
+                Ảnh thẻ sinh viên/CCCD được mã hóa và tự động xóa sau 3 ngày kể
+                từ khi được duyệt
               </p>
 
               <Button type="submit" variant="primary" size="lg" fullWidth>
@@ -303,18 +422,36 @@ export default function VerifyStudentPage() {
               Hồ sơ của bạn đang được Kiểm duyệt viên đối chiếu (dự kiến trong
               24h)
             </p>
-            <Button
-              variant="secondary"
-              size="md"
-              fullWidth
-              onClick={() =>
-                navigate(state.session ? "/profile?setup=1" : "/login")
-              }
-            >
-              {state.session
-                ? "Tiếp tục thiết lập hồ sơ"
-                : "Quay lại đăng nhập"}
-            </Button>
+            {notifyEnabled && (
+              <p className="verify-notify-banner" role="status">
+                Bạn sẽ nhận thông báo ngay khi hồ sơ được duyệt.
+              </p>
+            )}
+            <div className="verify-status-actions">
+              <Button
+                variant="primary"
+                size="lg"
+                fullWidth
+                leftIcon={
+                  notifyEnabled ? <Check size={18} /> : <Bell size={18} />
+                }
+                onClick={handleEnableApprovalNotification}
+              >
+                {notifyEnabled
+                  ? "Đã bật thông báo khi được duyệt"
+                  : "Bật thông báo khi được duyệt"}
+              </Button>
+              <Button
+                variant="secondary"
+                size="lg"
+                fullWidth
+                onClick={() =>
+                  navigate(state.session ? "/profile?setup=1" : "/login")
+                }
+              >
+                {state.session ? "Hoàn thiện hồ sơ trước" : "Quay lại đăng nhập"}
+              </Button>
+            </div>
           </section>
         )}
 
@@ -359,6 +496,12 @@ export default function VerifyStudentPage() {
             </Button>
           </div>
         </Modal>
+      )}
+
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+        </div>
       )}
     </div>
   );

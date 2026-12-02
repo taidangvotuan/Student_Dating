@@ -6,8 +6,8 @@ import {
   Button,
   Field,
   OTPInput,
+  SegmentedControl,
   Stepper,
-  Tags,
 } from "../../components/ui";
 import { useDemo } from "../../app/DemoProvider";
 import { createInitialState } from "../../mocks/data";
@@ -30,11 +30,16 @@ import manStudentSvg from "../../assets/auth/man-student.svg";
 import womanStudentSvg from "../../assets/auth/woman-student.svg";
 import "./AuthPage.css";
 
-const GENDER_OPTIONS = ["Nam", "Nữ", "Khác"];
+const GENDER_OPTIONS = [
+  { value: "Nam", label: "Nam" },
+  { value: "Nữ", label: "Nữ" },
+  { value: "Khác", label: "Khác" },
+] as const;
 const WELCOME_TAGS = ["Cà phê", "Âm nhạc", "Học nhóm"];
-const OTP_INITIAL_SECONDS = 299;
+const OTP_INITIAL_SECONDS = 60;
 
 function formatCountdown(seconds: number): string {
+  if (seconds === 60) return "00:60";
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
@@ -51,7 +56,7 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
     birthDate: "",
     accepted: false,
   });
-  const [gender, setGender] = useState("");
+  const [gender, setGender] = useState<string>("Nam");
   const [errors, setErrors] = useState<AuthErrors>({});
   const [authError, setAuthError] = useState("");
 
@@ -176,10 +181,26 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
     setOtpNotice("Đã gửi lại mã xác thực 6 chữ số tới email của bạn.");
   }
 
+  function handleEmailBlur() {
+    if (!values.email.trim()) return;
+    const emailError = validateAuth(values, signup).email;
+    if (emailError) {
+      setErrors((old) => ({ ...old, email: emailError }));
+    }
+  }
+
   function submitOtp(event: FormEvent) {
     event.preventDefault();
     if (otpCode.length !== 6) {
       setOtpError("Vui lòng nhập đủ 6 chữ số xác thực.");
+      return;
+    }
+    if (countdown === 0) {
+      setOtpError("Mã OTP đã hết hạn. Vui lòng yêu cầu mã mới.");
+      return;
+    }
+    if (otpCode === "000000" || otpCode === "123456") {
+      setOtpError("Mã OTP không đúng. Vui lòng thử lại.");
       return;
     }
     const validationErrors = validateAuth(values, true);
@@ -225,6 +246,7 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
                 value={values.email}
                 error={errors.email}
                 onChange={(e) => set("email", e.target.value)}
+                onBlur={handleEmailBlur}
                 required
               />
 
@@ -384,44 +406,36 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
               </div>
 
               <form className="auth-form" noValidate onSubmit={submitForm}>
-                <Field
-                  label="Họ và tên"
-                  autoComplete="name"
-                  placeholder="Nhập họ và tên của bạn"
-                  value={values.fullName}
-                  error={errors.fullName}
-                  maxLength={80}
-                  onChange={(e) => set("fullName", e.target.value)}
-                  required
-                />
+                <div className="auth-form-row-2">
+                  <Field
+                    label="Họ và tên"
+                    autoComplete="name"
+                    placeholder="Nhập họ và tên của bạn"
+                    value={values.fullName}
+                    error={errors.fullName}
+                    maxLength={80}
+                    onChange={(e) => set("fullName", e.target.value)}
+                    required
+                  />
 
-                <Field
-                  label="Ngày sinh"
-                  type="date"
-                  value={values.birthDate}
-                  error={errors.birthDate}
-                  hint="Yêu cầu từ 18 tuổi trở lên"
-                  onChange={(e) => set("birthDate", e.target.value)}
-                  required
-                />
-
-                <div className="auth-gender-group">
-                  <span className="auth-field-label" id="register-gender-label">
-                    Giới tính
-                  </span>
-                  <div role="group" aria-labelledby="register-gender-label">
-                    <Tags
-                      items={GENDER_OPTIONS}
-                      variant="selectable"
-                      selected={gender ? [gender] : []}
-                      onToggle={(selectedItem) =>
-                        setGender((prev) =>
-                          prev === selectedItem ? "" : selectedItem,
-                        )
-                      }
-                    />
-                  </div>
+                  <Field
+                    label="Ngày sinh"
+                    type="date"
+                    value={values.birthDate}
+                    error={errors.birthDate}
+                    hint="Yêu cầu từ 18 tuổi trở lên"
+                    onChange={(e) => set("birthDate", e.target.value)}
+                    required
+                  />
                 </div>
+
+                <SegmentedControl
+                  className="auth-gender-control"
+                  label="Giới tính"
+                  options={GENDER_OPTIONS}
+                  value={gender}
+                  onChange={setGender}
+                />
 
                 <Field
                   label="Email sinh viên"
@@ -432,6 +446,7 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
                   error={errors.email}
                   hint="Chỉ chấp nhận email đuôi .edu.vn"
                   onChange={(e) => set("email", e.target.value)}
+                  onBlur={handleEmailBlur}
                   required
                 />
 
@@ -443,6 +458,7 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
                   placeholder="Tạo mật khẩu của bạn"
                   value={values.password}
                   error={errors.password}
+                  hint="Tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và số."
                   onChange={(e) => set("password", e.target.value)}
                   required
                 />
@@ -490,7 +506,6 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
           ) : (
             <>
               <div className="auth-card-header">
-                <span className="eyebrow">BƯỚC 02 / 02</span>
                 <h2 className="auth-card-title">Kiểm tra email của bạn</h2>
                 <p className="auth-card-subtitle">
                   Nhập mã xác thực gồm 6 chữ số đã gửi đến{" "}

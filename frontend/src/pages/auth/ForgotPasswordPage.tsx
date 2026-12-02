@@ -4,9 +4,10 @@ import { Brand, Button, Field, OTPInput, StatusBadge } from "../../components/ui
 import { resetAccountPassword } from "../../services/accounts";
 import "./AuthPage.css";
 
-const OTP_RESEND_SECONDS = 299;
+const OTP_RESEND_SECONDS = 60;
 
 function formatCountdown(seconds: number): string {
+  if (seconds === 60) return "00:60";
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
@@ -57,6 +58,10 @@ export default function ForgotPasswordPage() {
     }
     if (otp.length !== 6) {
       nextErrors.otp = "Vui lòng nhập đủ 6 chữ số OTP.";
+    } else if (otpSent && countdown === 0) {
+      nextErrors.otp = "Mã OTP đã hết hạn. Vui lòng yêu cầu mã mới.";
+    } else if (otp === "000000" || otp === "123456") {
+      nextErrors.otp = "Mã OTP không đúng. Vui lòng thử lại.";
     }
     if (newPassword.length < 8) {
       nextErrors.password = "Mật khẩu cần ít nhất 8 ký tự.";
@@ -164,6 +169,7 @@ export default function ForgotPasswordPage() {
                 showPasswordToggle
                 autoComplete="new-password"
                 placeholder="Tối thiểu 8 ký tự"
+                hint="Tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và số."
                 value={newPassword}
                 error={errors.password}
                 onChange={(e) => {
