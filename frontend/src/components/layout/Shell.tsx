@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Bell,
   Compass,
+  Heart,
   LogOut,
   MessageCircle,
   ShieldCheck,
@@ -12,8 +13,8 @@ import { Brand, Button, StatusBadge, VerifiedBadge } from "../ui";
 
 const links = [
   { to: "/discover", label: "Khám phá", Icon: Compass },
-  { to: "/chat", label: "Trò chuyện", Icon: MessageCircle },
-  { to: "/notifications", label: "Thông báo", Icon: Bell },
+  { to: "/notifications", label: "Lượt thích", Icon: Heart },
+  { to: "/chat", label: "Tin nhắn", Icon: MessageCircle },
   { to: "/profile", label: "Hồ sơ", Icon: UserRound },
 ];
 
@@ -38,7 +39,7 @@ export default function Shell() {
         <NavLink
           to="/discover"
           className="brand-link"
-          aria-label="Student Dating, về Khám phá"
+          aria-label="CampusDate, về Khám phá"
         >
           <Brand />
         </NavLink>
@@ -95,14 +96,17 @@ export default function Shell() {
         </nav>
 
         <div className="sidebar-bottom">
-          <span className="safe-caption">
-            <ShieldCheck size={16} aria-hidden="true" /> Kết nối chân thành ·
-            Cộng đồng 18+
-          </span>
+          <div className="sidebar-safety-card">
+            <strong className="sidebar-safety-title">An toàn &amp; Tài khoản</strong>
+            <span className="safe-caption">
+              <ShieldCheck size={16} aria-hidden="true" /> Quyền riêng tư · Hỗ
+              trợ · 18+
+            </span>
+          </div>
           <div className="sidebar-actions">
             <Button
               variant="ghost"
-              size="sm"
+              size="md"
               leftIcon={<LogOut size={16} />}
               onClick={() => {
                 update((s) => ({ ...s, session: false }));
@@ -125,7 +129,7 @@ export default function Shell() {
           <NavLink
             className="mobile-brand"
             to="/discover"
-            aria-label="Student Dating, về Khám phá"
+            aria-label="CampusDate, về Khám phá"
           >
             <Brand />
           </NavLink>
@@ -164,7 +168,7 @@ export default function Shell() {
         </main>
 
         <footer className="page-footer">
-          <span>© {new Date().getFullYear()} Student Dating</span>
+          <span>© {new Date().getFullYear()} CampusDate</span>
           <span>Kết nối chân thành. Tôn trọng khác biệt.</span>
           <span>An toàn · Tôn trọng · Cộng đồng 18+</span>
         </footer>
