@@ -364,6 +364,55 @@
   margin-bottom: var(--space-0);
 }
 
+.profile-verified-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.profile-verified-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.profile-verified-field .field {
+  margin-bottom: var(--space-0);
+}
+
+.profile-verified-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.profile-verify-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-sm);
+  color: var(--text-brand);
+  text-decoration: underline;
+}
+
+.profile-optional-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.profile-optional-group .field {
+  margin-bottom: var(--space-0);
+}
+
+.profile-visibility-status {
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-sm);
+  color: var(--text-secondary);
+}
+
 .profile-fieldset {
   border: 0;
   margin: 0;
@@ -405,6 +454,41 @@
 /* --------------------------------------------------------------------------
    Section 03: Interests Search & Groups
    -------------------------------------------------------------------------- */
+.interest-category-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.interest-category-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-sm);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.interest-category-tab:hover {
+  background: var(--bg-subtle);
+}
+
+.interest-category-tab.selected {
+  color: var(--text-brand);
+  background: var(--brand-primary-soft);
+  border-color: var(--brand-primary-action);
+  font-weight: var(--font-weight-semibold);
+}
+
 .interest-search-wrap {
   position: relative;
   display: flex;
@@ -497,6 +581,25 @@
   flex-direction: column;
   gap: var(--space-5);
   min-width: 0;
+}
+
+.profile-privacy-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.profile-privacy-card h2 {
+  font-size: var(--font-size-base);
+  line-height: var(--font-line-height-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+}
+
+.profile-privacy-caption {
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-sm);
+  color: var(--text-secondary);
 }
 
 .completion-panel {
@@ -726,5 +829,16 @@
   .photo-icon-btn {
     min-width: var(--size-44);
     min-height: var(--size-44);
+  }
+
+  .profile-verify-link,
+  .interest-category-tab {
+    min-height: var(--size-44);
+  }
+}
+
+@media (max-width: 640px) {
+  .profile-verified-row {
+    grid-template-columns: 1fr;
   }
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   CheckCircle2,
   Clock,
@@ -60,22 +60,39 @@ const INTEREST_CATEGORIES: ReadonlyArray<{
   items: readonly string[];
 }> = [
   {
-    title: "Âm nhạc & Nghệ thuật",
-    items: ["Âm nhạc", "Nhiếp ảnh", "Thiết kế", "Indie", "Nhạc Việt", "Guitar"],
+    title: "Âm nhạc",
+    items: ["Âm nhạc", "Indie", "Nhạc Việt", "Guitar", "K-pop"],
   },
   {
-    title: "Thể thao & Khám phá",
-    items: ["Chạy bộ", "Du lịch", "Cầu lông", "Bơi lội", "Bóng rổ"],
+    title: "Thể thao",
+    items: ["Cầu lông", "Chạy bộ", "Bơi lội", "Bóng rổ"],
   },
   {
-    title: "Học thuật & Công nghệ",
-    items: ["Đọc sách", "Công nghệ", "Lập trình", "Ngoại ngữ", "Nghiên cứu"],
+    title: "Học tập",
+    items: ["Lập trình", "Ngoại ngữ", "Nghiên cứu", "Công nghệ", "Thiết kế"],
   },
   {
-    title: "Phim ảnh & Ẩm thực",
-    items: ["Điện ảnh", "Cà phê", "Nấu ăn", "Anime", "Phim Hàn"],
+    title: "Phim ảnh",
+    items: ["Điện ảnh", "Anime", "Phim Hàn", "Tài liệu"],
+  },
+  {
+    title: "Đọc sách",
+    items: ["Đọc sách", "Tiểu thuyết", "Sách kỹ năng", "Cà phê"],
+  },
+  {
+    title: "Du lịch",
+    items: ["Du lịch", "Khám phá", "Cắm trại", "Nhiếp ảnh"],
+  },
+  {
+    title: "Trò chơi",
+    items: ["Board game", "Trò chơi điện tử", "Nấu ăn"],
   },
 ];
+
+const INTEREST_CATEGORY_TABS = [
+  "Tất cả",
+  ...INTEREST_CATEGORIES.map((group) => group.title),
+] as const;
 
 const KNOWN_INTERESTS = new Set(
   INTEREST_CATEGORIES.flatMap((group) => group.items),
@@ -108,8 +125,34 @@ export default function ProfilePage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [interestQuery, setInterestQuery] = useState("");
+  const [activeCategory, setActiveCategory] = useState<string>("Tất cả");
   const [pickerSlot, setPickerSlot] = useState<number | null>(null);
   const [pendingOnPick, setPendingOnPick] = useState(false);
+
+  const visibility = {
+    sexualOrientation: draft.publicVisibility?.sexualOrientation ?? false,
+    connectionGoal: draft.publicVisibility?.connectionGoal ?? true,
+    bio: draft.publicVisibility?.bio ?? true,
+    interests: draft.publicVisibility?.interests ?? true,
+  };
+
+  function setVisibility(key: keyof typeof visibility, checked: boolean) {
+    set("publicVisibility", { ...visibility, [key]: checked });
+  }
+
+  function handleToggleHiddenImmediate(checked: boolean) {
+    setDraft((prev) => ({ ...prev, hidden: checked }));
+    update((s) => {
+      const nextProfile = { ...s.profile, hidden: checked };
+      syncAccountProfile(window.localStorage, nextProfile);
+      return { ...s, profile: nextProfile };
+    });
+    notify(
+      checked
+        ? "Đã tạm ẩn hồ sơ khỏi mục Khám phá (có hiệu lực ngay)."
+        : "Đã bật hiển thị lại hồ sơ trên mục Khám phá.",
+    );
+  }
 
   const photos = useMemo(() => getPhotos(draft), [draft]);
   const pendingPhotoIndexes = useMemo(
@@ -201,6 +244,7 @@ export default function ProfilePage() {
     setErrors({});
     setSaved(false);
     setInterestQuery("");
+    setActiveCategory("Tất cả");
     notify("Đã hoàn tác các thay đổi chưa lưu.");
   }
 
@@ -214,6 +258,10 @@ export default function ProfilePage() {
       : INTEREST_CATEGORIES;
 
     return groups
+      .filter(
+        (group) =>
+          activeCategory === "Tất cả" || group.title === activeCategory,
+      )
       .map((group) => ({
         title: group.title,
         items: group.items.filter(
@@ -223,7 +271,7 @@ export default function ProfilePage() {
         ),
       }))
       .filter((group) => group.items.length > 0);
-  }, [draft.interests, normalizedQuery]);
+  }, [draft.interests, normalizedQuery, activeCategory]);
 
   const steps = [
     !!draft.fullName && !!draft.birthDate,
@@ -265,6 +313,13 @@ export default function ProfilePage() {
     notify("Đã lưu hồ sơ của bạn thành công.");
   }
 
+  const verifiedFaculty = draft.faculty || "Chưa xác minh";
+  const verifiedClass =
+    state.studentVerification?.className || draft.className || "KTPM2024";
+  const verifiedCohort =
+    state.studentVerification?.cohort ||
+    (draft.cohort ? `Khóa ${draft.cohort}` : "Chưa xác minh");
+
   return (
     <div className="profile-page">
       <header className="profile-action-bar">
@@ -278,11 +333,6 @@ export default function ProfilePage() {
         </div>
 
         <div className="profile-action-controls">
-          <ToggleSwitch
-            checked={!!draft.hidden}
-            onChange={(checked) => set("hidden", checked)}
-            label="Tạm ẩn hồ sơ"
-          />
           <div className="profile-action-buttons">
             <Button variant="secondary" onClick={handleReset}>
               Hủy
@@ -311,7 +361,7 @@ export default function ProfilePage() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => set("hidden", false)}
+            onClick={() => handleToggleHiddenImmediate(false)}
           >
             Bật hiển thị lại
           </Button>
@@ -495,35 +545,44 @@ export default function ProfilePage() {
               onChange={(e) => set("fullName", e.target.value)}
             />
 
+            <div className="profile-verified-group">
+              <div className="profile-verified-field">
+                <Field
+                  label="Khoa / Ngành học · Đã xác minh"
+                  value={verifiedFaculty}
+                  readOnly
+                />
+                <Link to="/verify-student" className="profile-verify-link">
+                  Yêu cầu cập nhật qua xác minh
+                </Link>
+              </div>
+
+              <div className="profile-verified-row">
+                <div className="profile-verified-field">
+                  <Field
+                    label="Lớp · Đã xác minh"
+                    value={verifiedClass}
+                    readOnly
+                  />
+                  <Link to="/verify-student" className="profile-verify-link">
+                    Yêu cầu cập nhật qua xác minh
+                  </Link>
+                </div>
+
+                <div className="profile-verified-field">
+                  <Field
+                    label="Khóa học · Đã xác minh"
+                    value={verifiedCohort}
+                    readOnly
+                  />
+                  <Link to="/verify-student" className="profile-verify-link">
+                    Yêu cầu cập nhật qua xác minh
+                  </Link>
+                </div>
+              </div>
+            </div>
+
             <div className="form-grid">
-              <SelectField
-                label="Khoa / Ngành học"
-                value={draft.faculty}
-                onChange={(e) => set("faculty", e.target.value)}
-              >
-                <option value="">Chọn khoa</option>
-                {faculties.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </SelectField>
-
-              <SelectField
-                label="Xu hướng tính dục"
-                value={draft.sexualOrientation ?? ""}
-                onChange={(e) =>
-                  set("sexualOrientation", e.target.value || undefined)
-                }
-              >
-                <option value="">Chưa chia sẻ</option>
-                {SEXUAL_ORIENTATIONS.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </SelectField>
-
               <Field
                 label="Ngày sinh"
                 required
@@ -543,23 +602,42 @@ export default function ProfilePage() {
                 <option>Nữ</option>
                 <option>Khác</option>
               </SelectField>
+            </div>
 
-              <Field
-                label="Khóa học"
-                value={draft.cohort}
-                error={errors.cohort}
-                placeholder="2024"
-                maxLength={4}
-                inputMode="numeric"
-                onChange={(e) => set("cohort", e.target.value)}
-              />
+            <Field
+              label="Email sinh viên"
+              value={draft.email}
+              readOnly
+              hint="Email sinh viên đã đăng ký"
+            />
 
-              <Field
-                label="Email sinh viên"
-                value={draft.email}
-                readOnly
-                hint="Email sinh viên đã đăng ký"
+            <div className="profile-optional-group">
+              <SelectField
+                label="Xu hướng tính dục (không bắt buộc)"
+                value={draft.sexualOrientation ?? ""}
+                onChange={(e) =>
+                  set("sexualOrientation", e.target.value || undefined)
+                }
+              >
+                <option value="">Không muốn chia sẻ</option>
+                {SEXUAL_ORIENTATIONS.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </SelectField>
+              <ToggleSwitch
+                checked={visibility.sexualOrientation}
+                onChange={(checked) =>
+                  setVisibility("sexualOrientation", checked)
+                }
+                label="Hiển thị trên hồ sơ công khai"
               />
+              <p className="profile-visibility-status">
+                {visibility.sexualOrientation
+                  ? "Đang hiển thị trên hồ sơ công khai"
+                  : "Đang ẩn trên hồ sơ công khai"}
+              </p>
             </div>
 
             <fieldset className="profile-fieldset">
@@ -570,23 +648,35 @@ export default function ProfilePage() {
                 selected={draft.connectionGoal ? [draft.connectionGoal] : []}
                 onToggle={(item) => set("connectionGoal", item)}
               />
+              <ToggleSwitch
+                checked={visibility.connectionGoal}
+                onChange={(checked) => setVisibility("connectionGoal", checked)}
+                label="Hiển thị trên hồ sơ công khai"
+              />
             </fieldset>
 
-            <div className="field bio-field">
-              <label htmlFor="bio">Giới thiệu bản thân</label>
-              <textarea
-                id="bio"
-                rows={4}
-                maxLength={MAX_BIO_LENGTH}
-                value={draft.bio}
-                onChange={(e) => set("bio", e.target.value)}
-                placeholder="Một điều bạn thích, một câu chuyện muốn kể…"
-              />
-              <div className="bio-footer">
-                <small className="bio-counter">
-                  {draft.bio.length}/{MAX_BIO_LENGTH} ký tự
-                </small>
+            <div className="profile-optional-group">
+              <div className="field bio-field">
+                <label htmlFor="bio">Giới thiệu bản thân</label>
+                <textarea
+                  id="bio"
+                  rows={4}
+                  maxLength={MAX_BIO_LENGTH}
+                  value={draft.bio}
+                  onChange={(e) => set("bio", e.target.value)}
+                  placeholder="Một điều bạn thích, một câu chuyện muốn kể…"
+                />
+                <div className="bio-footer">
+                  <small className="bio-counter">
+                    {draft.bio.length}/{MAX_BIO_LENGTH} ký tự
+                  </small>
+                </div>
               </div>
+              <ToggleSwitch
+                checked={visibility.bio}
+                onChange={(checked) => setVisibility("bio", checked)}
+                label="Hiển thị trên hồ sơ công khai"
+              />
             </div>
           </section>
 
@@ -597,6 +687,35 @@ export default function ProfilePage() {
                 <h2>Sở thích</h2>
                 <p>Chọn điều bạn yêu thích để dễ gặp người đồng điệu.</p>
               </div>
+            </div>
+
+            <ToggleSwitch
+              checked={visibility.interests}
+              onChange={(checked) => setVisibility("interests", checked)}
+              label="Hiển thị trên hồ sơ công khai"
+            />
+
+            <div
+              className="interest-category-tabs"
+              role="tablist"
+              aria-label="Nhóm sở thích"
+            >
+              {INTEREST_CATEGORY_TABS.map((category) => {
+                const isActive = activeCategory === category;
+                return (
+                  <button
+                    key={category}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-controls="interest-groups-panel"
+                    className={`interest-category-tab ${isActive ? "selected" : ""}`.trim()}
+                    onClick={() => setActiveCategory(category)}
+                  >
+                    {category}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="field">
@@ -630,7 +749,12 @@ export default function ProfilePage() {
             </div>
 
             {filteredGroups.length > 0 ? (
-              <div className="interest-groups">
+              <div
+                id="interest-groups-panel"
+                role="tabpanel"
+                aria-label="Danh sách sở thích"
+                className="interest-groups"
+              >
                 {filteredGroups.map((group) => (
                   <div key={group.title}>
                     <h3 className="interest-group-title">{group.title}</h3>
@@ -644,12 +768,20 @@ export default function ProfilePage() {
                 ))}
               </div>
             ) : (
-              <div className="interest-empty">
+              <div
+                id="interest-groups-panel"
+                role="tabpanel"
+                aria-label="Danh sách sở thích"
+                className="interest-empty"
+              >
                 <span>Không tìm thấy sở thích phù hợp với “{interestQuery}”.</span>
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => setInterestQuery("")}
+                  onClick={() => {
+                    setInterestQuery("");
+                    setActiveCategory("Tất cả");
+                  }}
                 >
                   Xóa bộ lọc
                 </Button>
@@ -760,6 +892,22 @@ export default function ProfilePage() {
         </form>
 
         <aside className="profile-preview">
+          <section
+            className="panel profile-privacy-card"
+            aria-labelledby="privacy-card-title"
+          >
+            <h2 id="privacy-card-title">Quyền riêng tư</h2>
+            <ToggleSwitch
+              checked={!!draft.hidden}
+              onChange={handleToggleHiddenImmediate}
+              label="Tạm ẩn hồ sơ"
+            />
+            <p className="profile-privacy-caption">
+              Có hiệu lực ngay lập tức. Khi bật, hồ sơ của bạn sẽ tạm ẩn khỏi
+              mục Khám phá.
+            </p>
+          </section>
+
           <section className="panel completion-panel">
             <span className="eyebrow">SẴN SÀNG ĐỂ KẾT NỐI</span>
             <div className="completion-number">
@@ -822,16 +970,22 @@ export default function ProfilePage() {
               <p>
                 {draft.faculty || "Chưa chọn khoa"}
                 {draft.cohort ? ` · K${draft.cohort}` : ""}
-                {draft.sexualOrientation
+                {visibility.sexualOrientation && draft.sexualOrientation
                   ? ` · ${draft.sexualOrientation}`
                   : ""}
               </p>
             </div>
-            {draft.bio.trim() && <p className="preview-bio">{draft.bio}</p>}
-            {draft.interests.length > 0 && <Tags items={draft.interests} />}
+            {visibility.bio && draft.bio.trim() && (
+              <p className="preview-bio">{draft.bio}</p>
+            )}
+            {visibility.interests && draft.interests.length > 0 && (
+              <Tags items={draft.interests} />
+            )}
             <span className="preview-goal">
               <Heart size={15} aria-hidden="true" />
-              {draft.connectionGoal || "Chưa chọn định hướng"}
+              {visibility.connectionGoal
+                ? draft.connectionGoal || "Chưa chọn định hướng"
+                : "Đang ẩn định hướng kết nối"}
             </span>
           </section>
         </aside>
