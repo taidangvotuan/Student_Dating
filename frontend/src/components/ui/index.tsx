@@ -12,6 +12,7 @@ import {
 } from "react";
 import {
   Check,
+  CheckCheck,
   Eye,
   EyeOff,
   Heart,
@@ -27,7 +28,7 @@ export type BrandProps = {
   className?: string;
 };
 
-export function Brand({ label = "chung nhịp", className = "" }: BrandProps) {
+export function Brand({ label = "CampusDate", className = "" }: BrandProps) {
   return (
     <span className={`brand ${className}`.trim()}>
       <span className="brand-mark" aria-hidden="true">
@@ -622,5 +623,222 @@ export function KPICard({
         </div>
       )}
     </article>
+  );
+}
+
+export type StepperStep = {
+  label: string;
+};
+
+export const DEFAULT_ONBOARDING_STEPS: readonly StepperStep[] = [
+  { label: "Tạo tài khoản" },
+  { label: "Xác thực email" },
+  { label: "Xác thực SV & Hồ sơ" },
+];
+
+export type StepperProps = {
+  currentStep: number;
+  steps?: readonly StepperStep[];
+  onStepClick?: (step: number) => void;
+  ariaLabel?: string;
+  className?: string;
+};
+
+export function Stepper({
+  currentStep,
+  steps = DEFAULT_ONBOARDING_STEPS,
+  onStepClick,
+  ariaLabel = "Tiến trình đăng ký",
+  className = "",
+}: StepperProps) {
+  return (
+    <nav aria-label={ariaLabel} className={`stepper ${className}`.trim()}>
+      <ol className="stepper-list">
+        {steps.map((step, index) => {
+          const stepNumber = index + 1;
+          const isCompleted = stepNumber < currentStep;
+          const isCurrent = stepNumber === currentStep;
+          const stateClass = isCurrent
+            ? "stepper-item-current"
+            : isCompleted
+              ? "stepper-item-done"
+              : "stepper-item-upcoming";
+          const statusLabel = isCurrent
+            ? "Đang thực hiện"
+            : isCompleted
+              ? "Hoàn tất"
+              : "Tiếp theo";
+
+          const content = (
+            <>
+              <span className="stepper-badge" aria-hidden="true">
+                {stepNumber}/{steps.length}
+              </span>
+              <span className="stepper-copy">
+                <span className="stepper-title">{step.label}</span>
+                <span className="stepper-status">{statusLabel}</span>
+              </span>
+            </>
+          );
+
+          return (
+            <li
+              key={step.label}
+              className={`stepper-item ${stateClass}`.trim()}
+              aria-current={!onStepClick && isCurrent ? "step" : undefined}
+            >
+              {onStepClick ? (
+                <button
+                  type="button"
+                  className="stepper-trigger"
+                  aria-current={isCurrent ? "step" : undefined}
+                  onClick={() => onStepClick(stepNumber)}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div className="stepper-item-inner">{content}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+export type SegmentedOption<T extends string = string> = {
+  value: T;
+  label: string;
+  disabled?: boolean;
+};
+
+export type SegmentedControlProps<T extends string = string> = {
+  options: readonly SegmentedOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  label?: string;
+  ariaLabel?: string;
+  className?: string;
+};
+
+export function SegmentedControl<T extends string = string>({
+  options,
+  value,
+  onChange,
+  label,
+  ariaLabel,
+  className = "",
+}: SegmentedControlProps<T>) {
+  const labelId = useId();
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const firstEnabledIndex = options.findIndex((item) => !item.disabled);
+  const hasSelected = options.some((item) => item.value === value && !item.disabled);
+
+  const handleKeyDown = (
+    index: number,
+    event: KeyboardEvent<HTMLButtonElement>,
+  ) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const direction = event.key === "ArrowRight" ? 1 : -1;
+    const count = options.length;
+    for (let offset = 1; offset <= count; offset++) {
+      const nextIndex = (index + direction * offset + count) % count;
+      const candidate = options[nextIndex];
+      if (candidate && !candidate.disabled) {
+        event.preventDefault();
+        onChange(candidate.value);
+        optionRefs.current[nextIndex]?.focus();
+        break;
+      }
+    }
+  };
+
+  return (
+    <div className={`segmented-control ${className}`.trim()}>
+      {label && (
+        <span className="segmented-label" id={labelId}>
+          {label}
+        </span>
+      )}
+      <div
+        className="segmented-track"
+        role="radiogroup"
+        aria-labelledby={label ? labelId : undefined}
+        aria-label={!label ? ariaLabel : undefined}
+      >
+        {options.map((option, index) => {
+          const isSelected = option.value === value;
+          const isTabbable =
+            isSelected || (!hasSelected && index === firstEnabledIndex);
+          return (
+            <button
+              key={option.value}
+              ref={(el) => {
+                optionRefs.current[index] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              disabled={option.disabled}
+              tabIndex={isTabbable ? 0 : -1}
+              className={`segmented-option ${isSelected ? "selected" : ""}`.trim()}
+              onClick={() => onChange(option.value)}
+              onKeyDown={(event) => handleKeyDown(index, event)}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export type MessageDeliveryStatus = "sent" | "read" | "error";
+
+export type MessageBubbleProps = {
+  sender: "me" | "other";
+  body: string;
+  timestamp: string;
+  dateTime?: string;
+  delivery?: MessageDeliveryStatus;
+  showMetadata?: boolean;
+  className?: string;
+};
+
+export function MessageBubble({
+  sender,
+  body,
+  timestamp,
+  dateTime,
+  delivery,
+  showMetadata = true,
+  className = "",
+}: MessageBubbleProps) {
+  return (
+    <div
+      className={`message-bubble-wrap message-bubble-${sender} ${className}`.trim()}
+    >
+      <div className="message-bubble">{body}</div>
+      {showMetadata && (
+        <div className="message-bubble-meta">
+          <time dateTime={dateTime}>{timestamp}</time>
+          {sender === "me" && delivery === "sent" && (
+            <span className="message-delivery-status">
+              <CheckCheck size={14} aria-hidden="true" /> Đã gửi
+            </span>
+          )}
+          {sender === "me" && delivery === "read" && (
+            <span className="message-delivery-status message-delivery-read">
+              <CheckCheck size={14} aria-hidden="true" /> Đã đọc
+            </span>
+          )}
+          {sender === "me" && delivery === "error" && (
+            <span className="message-delivery-error">Chưa gửi được</span>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
