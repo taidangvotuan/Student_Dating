@@ -7,6 +7,9 @@ export const preferencesSchema = z
     preferredGender: z.string(),
     preferredFaculty: z.string(),
     verifiedOnly: z.boolean(),
+    preferredCohort: z.string().optional(),
+    preferredInterests: z.array(z.string()).optional(),
+    maxDistanceKm: z.number().int().min(1).max(100).optional(),
   })
   .refine((value) => value.minAge <= value.maxAge, {
     message: "Tuổi tối thiểu không được lớn hơn tuổi tối đa.",
@@ -64,6 +67,7 @@ const conversationSchema = z.object({
   matchId: z.string(),
   participantId: z.string(),
   active: z.boolean().default(true),
+  disabledReason: z.enum(["unmatched", "blocked"]).optional(),
   unreadCount: z.number().min(0),
   messages: z.array(messageSchema),
 });
@@ -75,6 +79,28 @@ const notificationSchema = z.object({
   readAt: z.string().nullable(),
   createdAt: z.string(),
 });
+export const VIOLATION_REASONS = [
+  "Hồ sơ giả mạo",
+  "Hình ảnh không phù hợp",
+  "Tin nhắn xúc phạm",
+  "Quấy rối",
+  "Vi phạm quy định cộng đồng",
+] as const;
+export type ViolationReason = (typeof VIOLATION_REASONS)[number];
+
+export const violationReportSchema = z.object({
+  id: z.string(),
+  targetId: z.string(),
+  conversationId: z.string().optional(),
+  context: z.enum(["profile", "photo", "message"]),
+  reason: z.enum(VIOLATION_REASONS),
+  details: z.string().max(1000).optional(),
+  evidenceName: z.string().max(255).optional(),
+  alsoBlocked: z.boolean().optional(),
+  createdAt: z.string(),
+});
+export type ViolationReport = z.infer<typeof violationReportSchema>;
+
 export const studentVerificationSchema = z.object({
   status: z.enum(["unsubmitted", "pending", "rejected", "approved"]),
   studentId: z.string().max(32).default(""),
@@ -96,6 +122,7 @@ export const stateSchema = z.object({
   conversations: z.array(conversationSchema),
   notifications: z.array(notificationSchema),
   studentVerification: studentVerificationSchema.optional(),
+  reports: z.array(violationReportSchema).optional(),
 });
 export type DemoState = z.infer<typeof stateSchema>;
 export type Conversation = z.infer<typeof conversationSchema>;
