@@ -13,6 +13,8 @@ import {
 import {
   Check,
   CheckCheck,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
   Heart,
@@ -513,6 +515,8 @@ export type ToggleSwitchProps = {
   onChange: (checked: boolean) => void;
   label: string;
   description?: string;
+  hideLabel?: boolean;
+  tone?: "default" | "admin";
   disabled?: boolean;
   id?: string;
   className?: string;
@@ -523,6 +527,8 @@ export function ToggleSwitch({
   onChange,
   label,
   description,
+  hideLabel = false,
+  tone = "default",
   disabled = false,
   id,
   className = "",
@@ -536,18 +542,22 @@ export function ToggleSwitch({
       role="switch"
       aria-checked={checked}
       disabled={disabled}
-      className={`toggle-switch ${checked ? "toggle-switch-checked" : ""} ${className}`.trim()}
+      className={`toggle-switch ${tone === "admin" ? "toggle-switch-admin" : ""} ${checked ? "toggle-switch-checked" : ""} ${hideLabel ? "toggle-switch-compact" : ""} ${className}`.trim()}
       onClick={() => onChange(!checked)}
     >
       <span className="toggle-track" aria-hidden="true">
         <span className="toggle-thumb" />
       </span>
-      <span className="toggle-copy">
-        <span className="toggle-label">{label}</span>
-        {description && (
-          <span className="toggle-description">{description}</span>
-        )}
-      </span>
+      {hideLabel ? (
+        <span className="sr-only">{label}</span>
+      ) : (
+        <span className="toggle-copy">
+          <span className="toggle-label">{label}</span>
+          {description && (
+            <span className="toggle-description">{description}</span>
+          )}
+        </span>
+      )}
     </button>
   );
 }
@@ -588,6 +598,7 @@ export type KPICardProps = {
   icon?: ReactNode;
   trendText?: string;
   trendDirection?: "up" | "down" | "neutral";
+  trendTone?: "positive" | "negative" | "neutral";
   className?: string;
 };
 
@@ -597,6 +608,7 @@ export function KPICard({
   icon,
   trendText,
   trendDirection = "up",
+  trendTone,
   className = "",
 }: KPICardProps) {
   const TrendIcon =
@@ -605,6 +617,13 @@ export function KPICard({
       : trendDirection === "neutral"
         ? Minus
         : TrendingUp;
+  const resolvedTone =
+    trendTone ??
+    (trendDirection === "down"
+      ? "negative"
+      : trendDirection === "neutral"
+        ? "neutral"
+        : "positive");
   return (
     <article className={`kpi-card ${className}`.trim()}>
       <div className="kpi-header">
@@ -617,7 +636,7 @@ export function KPICard({
       </div>
       <strong className="kpi-value">{value}</strong>
       {trendText && (
-        <div className={`kpi-trend kpi-trend-${trendDirection}`.trim()}>
+        <div className={`kpi-trend kpi-trend-${resolvedTone}`.trim()}>
           <TrendIcon size={16} aria-hidden="true" />
           <span>{trendText}</span>
         </div>
@@ -840,5 +859,83 @@ export function MessageBubble({
         </div>
       )}
     </div>
+  );
+}
+
+export type PaginationProps = {
+  currentPage: number;
+  totalPages: number;
+  totalItems: number;
+  pageSize: number;
+  itemLabel?: string;
+  onPageChange: (page: number) => void;
+  className?: string;
+};
+
+export function Pagination({
+  currentPage,
+  totalPages,
+  totalItems,
+  pageSize,
+  itemLabel = "mục",
+  onPageChange,
+  className = "",
+}: PaginationProps) {
+  const safeTotalPages = Math.max(1, totalPages);
+  const safePage = Math.min(Math.max(1, currentPage), safeTotalPages);
+  const startItem = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const endItem =
+    totalItems === 0 ? 0 : Math.min(totalItems, safePage * pageSize);
+
+  const pages = Array.from({ length: safeTotalPages }, (_, idx) => idx + 1);
+
+  return (
+    <nav
+      className={`pagination ${className}`.trim()}
+      aria-label="Phân trang"
+    >
+      <p className="pagination-summary">
+        {totalItems === 0
+          ? `Hiển thị 0 trong 0 ${itemLabel}`
+          : `Hiển thị ${startItem}–${endItem} trong ${totalItems.toLocaleString("vi-VN")} ${itemLabel}`}
+      </p>
+      <div className="pagination-controls">
+        <button
+          type="button"
+          className="pagination-btn"
+          disabled={safePage <= 1}
+          aria-label="Trang trước"
+          onClick={() => onPageChange(safePage - 1)}
+        >
+          <ChevronLeft size={16} aria-hidden="true" />
+          <span>Trước</span>
+        </button>
+        {pages.map((page) => {
+          const isCurrent = page === safePage;
+          return (
+            <button
+              key={page}
+              type="button"
+              className={`pagination-page ${isCurrent ? "active" : ""}`.trim()}
+              aria-current={isCurrent ? "page" : undefined}
+              aria-label={`Trang ${page}`}
+              onClick={() => onPageChange(page)}
+            >
+              {page}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className="pagination-btn"
+          disabled={safePage >= safeTotalPages}
+          aria-label="Trang sau"
+          onClick={() => onPageChange(safePage + 1)}
+        >
+          <span>Sau</span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
+      </div>
+    </nav>
   );
 }

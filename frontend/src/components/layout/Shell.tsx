@@ -9,6 +9,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
+import DemoControls from "../DemoControls";
 import { Brand, Button, StatusBadge, VerifiedBadge } from "../ui";
 
 const links = [
@@ -130,6 +131,8 @@ export default function Shell() {
             <Brand />
           </NavLink>
           <div className="topbar-right">
+            <DemoControls variant="header" />
+            <span className="topbar-divider" aria-hidden="true" />
             <NavLink
               to="/notifications"
               className="notification-button"

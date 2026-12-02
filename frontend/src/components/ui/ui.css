@@ -713,6 +713,15 @@ textarea {
   border-color: var(--brand-primary-action);
 }
 
+.toggle-switch-admin.toggle-switch-checked .toggle-track {
+  background: var(--brand-admin);
+  border-color: var(--brand-admin);
+}
+
+.toggle-switch-compact {
+  gap: 0;
+}
+
 .toggle-thumb {
   width: var(--size-20);
   height: var(--size-20);
@@ -836,11 +845,13 @@ textarea {
   line-height: var(--font-line-height-sm);
 }
 
-.kpi-trend-up {
+.kpi-trend-up,
+.kpi-trend-positive {
   color: var(--status-active-text);
 }
 
-.kpi-trend-down {
+.kpi-trend-down,
+.kpi-trend-negative {
   color: var(--status-danger-text);
 }
 
@@ -1055,10 +1066,84 @@ textarea {
 }
 
 /* --------------------------------------------------------------------------
+   Pagination
+   -------------------------------------------------------------------------- */
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--border-width-default) solid var(--border-default);
+  background: var(--bg-surface);
+}
+
+.pagination-summary {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: var(--font-line-height-xs);
+  color: var(--text-secondary);
+  font-weight: var(--font-weight-medium);
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.pagination-btn,
+.pagination-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: var(--size-36);
+  min-width: var(--size-36);
+  padding: var(--space-0) var(--space-3);
+  border-radius: var(--radius-md);
+  border: var(--border-width-default) solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: var(--font-size-xs);
+  line-height: var(--font-line-height-xs);
+  font-weight: var(--font-weight-semibold);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.pagination-btn:hover:not(:disabled),
+.pagination-page:hover:not(:disabled):not(.active) {
+  background: var(--bg-subtle);
+}
+
+.pagination-page.active {
+  background: var(--brand-admin-hover);
+  border-color: var(--brand-admin-hover);
+  color: var(--text-inverse);
+}
+
+.pagination-btn:disabled {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  opacity: 0.6;
+}
+
+/* --------------------------------------------------------------------------
    Mobile Touch Target Compliance (>= 44x44px)
    -------------------------------------------------------------------------- */
 @media (max-width: 800px) {
   .button-sm {
+    min-height: var(--size-44);
+    min-width: var(--size-44);
+  }
+
+  .pagination-btn,
+  .pagination-page {
     min-height: var(--size-44);
     min-width: var(--size-44);
   }

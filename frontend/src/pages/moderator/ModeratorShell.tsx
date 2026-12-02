@@ -1,15 +1,14 @@
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet } from "react-router-dom";
 import {
   Flag,
   History,
   IdCard,
   ShieldAlert,
   ShieldCheck,
-  UserCog,
-  UserRound,
 } from "lucide-react";
 import { MODERATOR_PROFILE } from "../../mocks/moderatorData";
-import { Brand, Button, StatusBadge } from "../../components/ui";
+import DemoControls from "../../components/DemoControls";
+import { Brand, StatusBadge } from "../../components/ui";
 import { ModeratorProvider, useModerator } from "./ModeratorContext";
 import "./ModeratorShell.css";
 
@@ -21,7 +20,6 @@ function ModeratorShellLayout() {
     history,
     notice,
   } = useModerator();
-  const navigate = useNavigate();
 
   const navItems = [
     {
@@ -118,53 +116,14 @@ function ModeratorShellLayout() {
             </div>
           </div>
 
-          <div
-            className="mod-role-switch"
-            role="group"
-            aria-label="Chuyển nhanh vai trò demo"
-          >
-            <span className="mod-role-switch-title">Chuyển vai trò demo</span>
-            <div className="mod-role-switch-actions">
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={<UserRound size={15} />}
-                onClick={() => navigate("/discover")}
-              >
-                Sinh viên
-              </Button>
-              <Button
-                variant="adminPrimary"
-                size="sm"
-                leftIcon={<UserCog size={15} />}
-                onClick={() => navigate("/admin")}
-              >
-                Quản trị viên
-              </Button>
-            </div>
-          </div>
+          <DemoControls variant="sidebar" />
         </div>
       </aside>
 
       <div className="mod-body">
         <header className="mod-mobile-header">
           <Brand label="CampusDate Mod" className="mod-brand" />
-          <div className="mod-mobile-roles">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => navigate("/discover")}
-            >
-              Sinh viên
-            </Button>
-            <Button
-              variant="adminPrimary"
-              size="sm"
-              onClick={() => navigate("/admin")}
-            >
-              Quản trị viên
-            </Button>
-          </div>
+          <DemoControls variant="compact" />
         </header>
 
         <main id="main-content" className="mod-main">

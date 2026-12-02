@@ -14,6 +14,10 @@ import ModeratorVerifyPage from "../pages/moderator/ModeratorVerifyPage";
 import ModeratorReportsPage from "../pages/moderator/ModeratorReportsPage";
 import ModeratorContentPage from "../pages/moderator/ModeratorContentPage";
 import ModeratorHistoryPage from "../pages/moderator/ModeratorHistoryPage";
+import AdminShell from "../pages/admin/AdminShell";
+import AdminDashboardPage from "../pages/admin/AdminDashboardPage";
+import AdminUsersPage from "../pages/admin/AdminUsersPage";
+import AdminConfigPage from "../pages/admin/AdminConfigPage";
 
 function AppRoutes() {
   const { state } = useDemo();
@@ -29,6 +33,12 @@ function AppRoutes() {
         <Route path="reports" element={<ModeratorReportsPage />} />
         <Route path="content" element={<ModeratorContentPage />} />
         <Route path="history" element={<ModeratorHistoryPage />} />
+      </Route>
+      <Route path="/admin" element={<AdminShell />}>
+        <Route index element={<Navigate to="dashboard" replace />} />
+        <Route path="dashboard" element={<AdminDashboardPage />} />
+        <Route path="users" element={<AdminUsersPage />} />
+        <Route path="config" element={<AdminConfigPage />} />
       </Route>
       <Route
         element={state.session ? <Shell /> : <Navigate to="/login" replace />}
