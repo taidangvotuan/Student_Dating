@@ -75,6 +75,7 @@ test("full account auth, acceptance, accessibility and persistence", async ({
   });
 
   await page.goto("/login");
+  await expect(page.getByText("CampusDate")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Trải nghiệm demo" }),
   ).toHaveCount(0);
@@ -94,6 +95,26 @@ test("full account auth, acceptance, accessibility and persistence", async ({
     page.getByRole("button", { name: "Đặt lại demo" }),
   ).toHaveCount(0);
   await expect(page.getByText("Chế độ demo")).toHaveCount(0);
+
+  if (info.project.name === "mobile") {
+    const navLinks = page
+      .getByRole("navigation", { name: "Điều hướng chính" })
+      .getByRole("link");
+    const navCount = await navLinks.count();
+    expect(navCount).toBe(4);
+    for (let i = 0; i < navCount; i++) {
+      const box = await navLinks.nth(i).boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+    const bellBox = await page
+      .getByRole("link", { name: /^Thông báo nhanh/ })
+      .boundingBox();
+    expect(bellBox).not.toBeNull();
+    expect(bellBox!.width).toBeGreaterThanOrEqual(44);
+    expect(bellBox!.height).toBeGreaterThanOrEqual(44);
+  }
 
   await audit(page);
   await shot(page, info, "discovery");
@@ -119,6 +140,10 @@ test("full account auth, acceptance, accessibility and persistence", async ({
   await expect(page.getByRole("log")).toContainText(
     "Chào An! Cuối tuần mình cùng đi cà phê nhé?",
   );
+  await expect(page.locator(".message-row:not(.mine)")).not.toContainText(
+    "Đã gửi",
+  );
+  await expect(page.locator(".message-row.mine")).toContainText("Đã gửi");
   await audit(page);
   await shot(page, info, "chat");
   await page.reload();
@@ -134,7 +159,7 @@ test("full account auth, acceptance, accessibility and persistence", async ({
     ).toBeVisible();
     await page.getByRole("link", { name: /Lê Hoài An/ }).click();
   }
-  await nav(page, "Thông báo");
+  await nav(page, "Lượt thích");
   await expect(
     page.getByRole("button", { name: /Bạn có một kết nối mới!/ }),
   ).toContainText("Chưa đọc");
@@ -142,14 +167,14 @@ test("full account auth, acceptance, accessibility and persistence", async ({
   await shot(page, info, "notifications");
   await page.getByRole("button", { name: /Bạn có một kết nối mới!/ }).click();
   await expect(page).toHaveURL(/\/chat\/conversation-an$/);
-  await nav(page, "Thông báo");
+  await nav(page, "Lượt thích");
   await expect(
     page.getByRole("button", { name: /Bạn có một kết nối mới!/ }),
   ).toContainText("Đã đọc");
   await expect(
     page
       .getByRole("navigation")
-      .getByRole("link", { name: "Thông báo", exact: true }),
+      .getByRole("link", { name: "Lượt thích", exact: true }),
   ).toBeVisible();
   await nav(page, "Hồ sơ");
   await page
@@ -201,6 +226,17 @@ test("block cancellation, keyboard focus, filtering and exhausted discovery", as
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(block).toBeFocused();
   await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+  const genderGroup = page.getByRole("radiogroup", {
+    name: "Giới tính muốn gặp",
+  });
+  await expect(genderGroup).toBeVisible();
+  for (const label of ["Nam", "Nữ", "Tất cả"]) {
+    const radio = genderGroup.getByRole("radio", { name: label, exact: true });
+    await expect(radio).toBeVisible();
+    const radioBox = await radio.boundingBox();
+    expect(radioBox).not.toBeNull();
+    expect(radioBox!.height).toBeGreaterThanOrEqual(44);
+  }
   await page.getByLabel("Tuổi tối thiểu").fill("24");
   await page.getByLabel("Tuổi tối đa").fill("18");
   await page.getByRole("button", { name: "Áp dụng bộ lọc" }).click();
@@ -224,11 +260,11 @@ test("empty chats and notifications, and clearing read notifications", async ({
   page,
 }) => {
   await registerAndEnter(page);
-  await nav(page, "Trò chuyện");
+  await nav(page, "Tin nhắn");
   await expect(
     page.getByRole("heading", { name: "Câu chuyện đầu tiên đang chờ bạn" }),
   ).toBeVisible();
-  await nav(page, "Thông báo");
+  await nav(page, "Lượt thích");
   await expect(
     page.getByRole("heading", { name: "Một chút yên tĩnh cũng thật dễ chịu" }),
   ).toBeVisible();
@@ -238,7 +274,7 @@ test("empty chats and notifications, and clearing read notifications", async ({
     .getByRole("button", { name: "Thích Lê Hoài An", exact: true })
     .click();
   await page.getByRole("button", { name: "Tiếp tục khám phá" }).click();
-  await nav(page, "Thông báo");
+  await nav(page, "Lượt thích");
   await page.getByRole("button", { name: "Đọc tất cả" }).click();
   await page.getByRole("button", { name: /^Chưa đọc/ }).click();
   await expect(
@@ -257,6 +293,14 @@ test("registration validation, adult setup and password exclusion", async ({
   page,
 }) => {
   await page.goto("/register");
+  const stepper = page.getByRole("navigation", { name: "Tiến trình đăng ký" });
+  await expect(stepper).toBeVisible();
+  await expect(stepper).toContainText("1/3");
+  await expect(stepper).toContainText("2/3");
+  await expect(stepper).toContainText("3/3");
+  await expect(stepper).toContainText("Tạo tài khoản");
+  await expect(stepper).toContainText("Xác thực email");
+  await expect(stepper).toContainText("Xác thực SV & Hồ sơ");
   await page.getByRole("button", { name: "Đăng ký tài khoản" }).click();
   await expect(
     page.getByText("Sử dụng email sinh viên có đuôi .edu.vn."),
@@ -305,12 +349,12 @@ test("two matches route each notification to its own conversation", async ({
     .getByRole("button", { name: "Thích Vũ Ngọc Mai", exact: true })
     .click();
   await page.getByRole("button", { name: "Tiếp tục khám phá" }).click();
-  await nav(page, "Thông báo");
+  await nav(page, "Lượt thích");
   await page
     .getByRole("button", { name: /Bạn có một kết nối mới! Lê Hoài An/ })
     .click();
   await expect(page).toHaveURL(/\/chat\/conversation-an$/);
-  await nav(page, "Thông báo");
+  await nav(page, "Lượt thích");
   await expect(
     page.getByRole("button", { name: /Bạn có một kết nối mới! Vũ Ngọc Mai/ }),
   ).toContainText("Chưa đọc");
