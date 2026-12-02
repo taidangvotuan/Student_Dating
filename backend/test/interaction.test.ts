@@ -5,17 +5,20 @@ import type { PrismaClient } from '@prisma/client';
 import { InteractionTargetParamsSchema } from '../src/modules/interaction/interaction.schemas.js';
 import { createInteractionController } from '../src/modules/interaction/interaction.controller.js';
 import { createInteractionService } from '../src/modules/interaction/interaction.service.js';
-import { EventBus } from '../src/shared/events/event-bus.js';
 import {
   createInteractionRepository as createPrismaInteractionRepository,
   type InteractionRepository,
 } from '../src/modules/interaction/interaction.repository.js';
-import type { InteractionEvents } from '../src/shared/events/interaction.events.js';
+import type { MatchingService } from '../src/modules/matching/matching.service.js';
 import { AppError } from '../src/shared/errors/AppError.js';
 import { captureInfoLogs } from './helpers/capture-logger.js';
 
 const actorId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
 const targetId = 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22';
+const matchingStub: Pick<MatchingService, 'processLike' | 'announceMatchesCancelled'> = {
+  processLike: async () => false,
+  announceMatchesCancelled: () => {},
+};
 
 function createInteractionRepositoryStub(
   overrides: Partial<InteractionRepository> = {}
@@ -40,6 +43,13 @@ function createBlockTransaction(options: {
 } = {}) {
   const calls: Array<{ operation: string; args: unknown }> = [];
   const transaction = {
+    $queryRaw: async (query: TemplateStringsArray, ...values: unknown[]) => {
+      calls.push({
+        operation: 'lock-pair',
+        args: { query: [...query], values },
+      });
+      return [];
+    },
     profile: {
       findUnique: async (args: unknown) => {
         calls.push({ operation: 'profile.findUnique', args });
@@ -137,6 +147,7 @@ describe('InteractionRepository', () => {
     });
     assert.equal(transactionCount(), 1);
     assert.deepEqual(calls.map((call) => call.operation), [
+      'lock-pair',
       'profile.findUnique',
       'block.createMany',
       'interaction.deleteMany',
@@ -144,11 +155,11 @@ describe('InteractionRepository', () => {
       'conversation.updateMany',
     ]);
     // C7: chỉ cần hồ sơ đích tồn tại; không lọc theo visibility hay account_status.
-    assert.deepEqual(calls[0].args, {
+    assert.deepEqual(calls[1].args, {
       where: { studentId: targetId },
       select: { studentId: true },
     });
-    assert.deepEqual(calls[2].args, {
+    assert.deepEqual(calls[3].args, {
       where: {
         OR: [
           { actorId, targetId },
@@ -156,12 +167,12 @@ describe('InteractionRepository', () => {
         ],
       },
     });
-    assert.deepEqual(calls[3].args, {
+    assert.deepEqual(calls[4].args, {
       where: { studentAId: actorId, studentBId: targetId, status: { not: 'DA_HUY' } },
       data: { status: 'DA_HUY' },
       select: { id: true },
     });
-    assert.deepEqual(calls[4].args, {
+    assert.deepEqual(calls[5].args, {
       where: { matchId: { in: ['match-id'] } },
       data: { status: 'KHONG_HOAT_DONG' },
     });
@@ -189,7 +200,22 @@ describe('InteractionRepository', () => {
     assert.deepEqual(await repository.blockStudent(actorId, targetId), {
       kind: 'target-not-found',
     });
-    assert.deepEqual(calls.map((call) => call.operation), ['profile.findUnique']);
+    assert.deepEqual(calls.map((call) => call.operation), ['lock-pair', 'profile.findUnique']);
+  });
+
+  it('uses the canonical pair key when locking a block in reverse participant order', async () => {
+    const { client, calls } = createBlockTransaction();
+    const repository = createPrismaInteractionRepository(client);
+
+    await repository.blockStudent(targetId, actorId);
+
+    assert.deepEqual(calls[0]?.args, {
+      query: [
+        'SELECT pg_advisory_xact_lock(hashtextextended(',
+        ', 0))',
+      ],
+      values: [`${actorId}:${targetId}`],
+    });
   });
 });
 
@@ -240,7 +266,7 @@ describe('InteractionController', () => {
 
 describe('InteractionService', () => {
   it('logs likes with the Interaction service source and both participant IDs', async () => {
-    const service = createInteractionService(createInteractionRepositoryStub());
+    const service = createInteractionService(createInteractionRepositoryStub(), matchingStub);
 
     const logs = await captureInfoLogs(async () => {
       await service.like(actorId, targetId);
@@ -264,7 +290,8 @@ describe('InteractionService', () => {
           repositoryWasCalled = true;
           return { actorExists: true, targetIsActive: true };
         },
-      })
+      }),
+      matchingStub
     );
 
     await assert.rejects(
@@ -274,39 +301,46 @@ describe('InteractionService', () => {
     assert.equal(repositoryWasCalled, false);
   });
 
-  it('publishes the matching event only after saving the like and returns no match result', async () => {
-    const callOrder: string[] = [];
-    const eventBus = new EventBus<InteractionEvents>();
-    const publishedEvents: Array<{ actorId: string; targetId: string }> = [];
-    eventBus.subscribe('interaction.like-created', (event) => {
-      callOrder.push('publish-event');
-      publishedEvents.push(event);
-    });
+  it('awaits matching before returning the unchanged like response', async () => {
+    const calls: string[] = [];
     const service = createInteractionService(
       createInteractionRepositoryStub({
-        saveInteraction: async () => {
-          callOrder.push('save-like');
+        getActionEligibility: async () => {
+          calls.push('validate-profiles');
+          return { actorExists: true, targetIsActive: true };
         },
       }),
-      eventBus
+      {
+        ...matchingStub,
+        processLike: async (actualActorId, actualTargetId) => {
+          calls.push(`process-like:${actualActorId}:${actualTargetId}`);
+          return true;
+        },
+      }
     );
 
-    assert.deepEqual(
-      await service.like(actorId, targetId),
-      { action: 'THICH' }
-    );
-    assert.deepEqual(callOrder, ['save-like', 'publish-event']);
-    assert.deepEqual(publishedEvents, [{ actorId, targetId }]);
+    assert.deepEqual(await service.like(actorId, targetId), { action: 'THICH' });
+    assert.deepEqual(calls, [
+      'validate-profiles',
+      `process-like:${actorId}:${targetId}`,
+    ]);
   });
 
   it('maps unavailable and blocked outcomes to API errors', async () => {
     const unavailableService = createInteractionService(
       createInteractionRepositoryStub({
         getActionEligibility: async () => ({ actorExists: true, targetIsActive: false }),
-      })
+      }),
+      matchingStub
     );
     const blockedService = createInteractionService(
-      createInteractionRepositoryStub({ hasBlockBetween: async () => true })
+      createInteractionRepositoryStub(),
+      {
+        ...matchingStub,
+        processLike: async () => {
+          throw new AppError(409, 'blocked', 'BLOCKED_PAIR');
+        },
+      }
     );
 
     await assert.rejects(
@@ -331,8 +365,8 @@ describe('InteractionService', () => {
           return { kind: 'blocked', alreadyBlocked: false, cancelledMatchIds: ['match-id'] };
         },
       }),
-      undefined,
       {
+        ...matchingStub,
         announceMatchesCancelled: (first, second, matchIds) => {
           callOrder.push(`announce:${first}:${second}:${matchIds.join(',')}`);
         },
@@ -357,8 +391,8 @@ describe('InteractionService', () => {
       createInteractionRepositoryStub({
         blockStudent: async () => ({ kind: 'blocked', alreadyBlocked: true, cancelledMatchIds: [] }),
       }),
-      undefined,
       {
+        ...matchingStub,
         announceMatchesCancelled: () => {
           announced = true;
         },
@@ -378,12 +412,14 @@ describe('InteractionService', () => {
           repositoryCalled = true;
           return { kind: 'blocked', alreadyBlocked: false, cancelledMatchIds: [] };
         },
-      })
+      }),
+      matchingStub
     );
     const missingService = createInteractionService(
       createInteractionRepositoryStub({
         blockStudent: async () => ({ kind: 'target-not-found' }),
-      })
+      }),
+      matchingStub
     );
 
     await assert.rejects(

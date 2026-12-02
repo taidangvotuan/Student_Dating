@@ -16,21 +16,19 @@ Responsible for reading and updating the authenticated user's profile, interests
 
 ### `modules/discovery`
 
-Responsible for retrieving eligible profiles for the authenticated user, applying configured search preferences and excluding profiles that should not appear (for example, interacted, blocked, or already matched profiles).
+Responsible for retrieving eligible profiles for the authenticated user, applying configured search preferences and excluding profiles that should not appear (for example, interacted, blocked, or already matched profiles). The feed requires a verified student; authenticated users can still read and update criteria before verification.
 
 ### `modules/interaction`
 
-Responsible for the authenticated user's like, skip, and block actions. A like publishes `interaction.like-created`; a block clears interactions between the pair and requests match cancellation from Matching.
-
-Interaction does not determine mutual likes or create matches. Match processing happens asynchronously and is separate from the like action's response.
+Responsible for the authenticated user's like, skip, and block actions. Likes delegate to Matching for a synchronous transaction that saves the like and, when eligible, creates/reactivates the match and conversation. Blocks clear interactions and cancel matches inside a transaction, then publish cancellation events after commit.
 
 ### `modules/matching`
 
-Owns match eligibility and match persistence. The event listener delegates to the matching service, which checks that both accounts are active, that neither user blocked the other, and that a reciprocal like exists. The matching repository creates/reactivates or cancels the canonical student pair and returns affected match IDs. Matching then calls Chat's lifecycle operations. Structured application logs record match outcomes and involved user/match IDs.
+Owns match eligibility and match persistence. The matching repository serializes likes and blocks for the canonical student pair with a PostgreSQL transaction advisory lock, then checks blocks, reciprocal likes, and active/verified account status. Match and conversation upserts occur in the same transaction as the like. Matching publishes creation events only after commit and only for newly created or reactivated matches; cancellation returns affected match IDs for Chat lifecycle handling. Structured application logs record match outcomes and involved user/match IDs.
 
 ### `modules/chat`
 
-Owns conversation and message persistence, including creating/reactivating a conversation for a match and deactivating conversations for canceled matches. Structured application logs record user-facing conversation and message actions using actor/resource IDs, never message contents. Each lifecycle change is a single idempotent database operation; Matching no longer writes conversation records or wraps match and conversation writes in one transaction. Multi-step chat operations retain transactions where they protect consistency. Chat publishes live message events after successful persistence.
+Owns conversation and message persistence, including deactivating conversations for canceled matches. Match conversations are created or reactivated atomically with match persistence by Matching. Structured application logs record user-facing conversation and message actions using actor/resource IDs, never message contents. Multi-step chat operations retain transactions where they protect consistency. Chat publishes live message events after successful persistence.
 
 ### `modules/notification`
 
@@ -53,18 +51,17 @@ Owns report-ticket creation and moderation workflow. Authenticated users create 
 ### `shared/events`
 
 Provides the generic in-process `EventBus<Events>` (`publish`/`subscribe`) and shared event contracts:
-- `interaction.events.ts`: `interaction.like-created` published by Interaction; Matching subscribes to it to determine mutual matches.
 - `matching.events.ts`: `matching.match-created` and `matching.match-cancelled` published by Matching; Notification subscribes to it via `notification.listener.ts` to create persistent mutual notifications.
 - `user.events.ts`: verification submitted/reviewed events consumed by Notification.
 - `report.events.ts`: report submitted/reviewed events consumed by Notification.
 
-The shared layer transports events only and contains no business logic. Event delivery is process-local and non-durable: events can be lost on process failure and are not distributed across application instances. Both matching and notification listeners are initialized once during application startup.
+The shared layer transports events only and contains no business logic. Event delivery is process-local and non-durable: events can be lost on process failure and are not distributed across application instances. Notification listeners are initialized once during application startup.
 
 ### Realtime delivery
 
 Socket.IO shares the application's HTTP server and uses the Redis adapter for cross-instance fan-out. Redis must be configured and reachable before the application starts. Socket.IO authenticates the Supabase access token from the handshake `auth.accessToken` field and assigns each connection to a server-controlled user room; clients cannot choose rooms.
 
-The REST API remains the only message-write path. After a successful message transaction, Chat emits `chat.message.created` to the other conversation participant. Marking a conversation read emits `chat.conversation.read` with the reader ID and timestamp; successfully deleting a message emits `chat.message.deleted` with the message ID and deletion details. Both are sent only to the other participant. Matching emits `matching.match.created` to both participants after activating a conversation, and `matching.match.cancelled` to both participants after cancellation. These events are transient and best-effort; clients recover missed updates by reloading existing REST resources after reconnecting.
+The REST API remains the only message-write path. After a successful message transaction, Chat emits `chat.message.created` to the other conversation participant. Marking a conversation read emits `chat.conversation.read` with the reader ID and timestamp; successfully deleting a message emits `chat.message.deleted` with the message ID and deletion details. Both are sent only to the other participant. Matching emits `matching.match.created` to both participants after the match and conversation transaction commits, and `matching.match.cancelled` to both participants after cancellation. These events are transient and best-effort; clients recover missed updates by reloading existing REST resources after reconnecting.
 
 ### Module activity logging
 
