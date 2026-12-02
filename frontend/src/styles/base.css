@@ -128,16 +128,30 @@ h3 {
   gap: 0 var(--space-5);
 }
 
-.checkbox-row {
+.checkbox-row,
+.radio-row {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1);
   min-height: var(--size-44);
-  padding-block: var(--space-1);
+  padding-block: var(--space-0);
   font-size: var(--font-size-sm);
   line-height: var(--font-line-height-sm);
   color: var(--text-secondary);
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-2);
+  cursor: pointer;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .skip-link {
