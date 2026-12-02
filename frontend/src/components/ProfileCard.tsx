@@ -5,8 +5,10 @@ import {
   MapPin,
   MoreHorizontal,
 } from "lucide-react";
+import { formatRoundedDistance } from "../services/discovery";
 import { ageAt, type Candidate } from "../services/models";
 import { Button, Tags } from "./ui";
+import "./ProfileCard.css";
 
 export default function ProfileCard({
   person,
@@ -22,7 +24,8 @@ export default function ProfileCard({
       <div className="candidate-photo">
         <img src={person.avatar} alt={`Ảnh hồ sơ ${person.fullName}`} />
         <span className="photo-caption">
-          <MapPin size={13} /> Cách bạn {person.distanceKm} km
+          <MapPin size={14} aria-hidden="true" />{" "}
+          {formatRoundedDistance(person.distanceKm)}
         </span>
         <div className="photo-info">
           <span className="photo-small">MỘT NGƯỜI BẠN CHƯA GẶP</span>
