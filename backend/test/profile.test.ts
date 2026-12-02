@@ -5,7 +5,6 @@ import {
   UpdateProfileSchema,
   UpdatePreferencesSchema,
   UpdateInterestsSchema,
-  isAtLeastAge,
 } from '../src/modules/profile/profile.schemas.js';
 import {
   createProfileService,
@@ -20,15 +19,11 @@ import { captureInfoLogs } from './helpers/capture-logger.js';
 
 const identityState: ProfileIdentityState = {
   verificationStatus: 'CHUA_XAC_THUC',
-  fullName: 'Nguyen Van A',
-  birthDate: new Date('2004-05-10T00:00:00.000Z'),
   gender: 'Nam',
   faculty: 'Khoa học Máy tính',
   cohort: 'K19',
   lop: 'KHMT2024',
 };
-
-const minimumAgeConfig = { getMinimumAge: async () => 18 };
 
 function createProfileRepository(
   overrides: Partial<ProfileRepository> = {}
@@ -66,23 +61,33 @@ describe('Profile Module', () => {
 
     it('should accept valid partial update fields', () => {
       const result = UpdateProfileSchema.safeParse({
-        fullName: 'Nguyen Van A',
-        visibility: 'CON_HOAT_DONG',
-        birthDate: '2001-08-20',
+        gender: 'Nam',
+        bio: 'Xin chào',
       });
       assert.equal(result.success, true);
+    });
+
+    it('ignores read-only identity fields and rejects a request with no editable fields', () => {
+      const withEditableField = UpdateProfileSchema.safeParse({
+        fullName: 'Tên mới',
+        birthDate: 'not-a-date',
+        bio: 'Xin chào',
+      });
+      assert.equal(withEditableField.success, true);
+      if (withEditableField.success) {
+        assert.deepEqual(withEditableField.data, { bio: 'Xin chào' });
+      }
+
+      const readOnlyFieldsOnly = UpdateProfileSchema.safeParse({
+        fullName: 'Tên mới',
+        birthDate: '2001-08-20',
+      });
+      assert.equal(readOnlyFieldsOnly.success, false);
     });
 
     it('should reject invalid visibility values', () => {
       const result = UpdateProfileSchema.safeParse({
         visibility: 'UNAUTHORIZED_STATUS',
-      });
-      assert.equal(result.success, false);
-    });
-
-    it('should reject invalid birthDate format', () => {
-      const result = UpdateProfileSchema.safeParse({
-        birthDate: '20-08-2001',
       });
       assert.equal(result.success, false);
     });
@@ -93,26 +98,6 @@ describe('Profile Module', () => {
       assert.equal(UpdateProfileSchema.safeParse({ soDienThoai: null }).success, true);
       assert.equal(UpdateProfileSchema.safeParse({ soDienThoai: '0212345678' }).success, false);
       assert.equal(UpdateProfileSchema.safeParse({ lop: '   ' }).success, false);
-    });
-  });
-
-  describe('isAtLeastAge (C8, SEQ-12)', () => {
-    const today = new Date('2026-12-01T10:00:00.000Z');
-
-    it('accepts a birthday exactly on the cutoff and rejects one day later', () => {
-      assert.equal(isAtLeastAge('2008-12-01', 18, today), true);
-      assert.equal(isAtLeastAge('2008-12-02', 18, today), false);
-    });
-
-    it('clamps 29 February the same way as PostgreSQL date arithmetic', () => {
-      const leapDay = new Date('2028-02-29T00:00:00.000Z');
-      // PostgreSQL: '2028-02-29' - 18 years = '2010-02-28'.
-      assert.equal(isAtLeastAge('2010-02-28', 18, leapDay), true);
-      assert.equal(isAtLeastAge('2010-03-01', 18, leapDay), false);
-    });
-
-    it('rejects unparseable dates', () => {
-      assert.equal(isAtLeastAge('not-a-date', 18, today), false);
     });
   });
 
@@ -176,12 +161,11 @@ describe('Profile Module', () => {
         createProfileRepository({
           findIdentityState: async () => identityState,
           updateProfile: async () => ({ studentId: 'student-id' } as never),
-        }),
-        minimumAgeConfig
+        })
       );
 
       const logs = await captureInfoLogs(async () => {
-        await service.updateProfile('student-id', { fullName: 'Private name' });
+        await service.updateProfile('student-id', { bio: 'Private profile text' });
       });
 
       assert.deepEqual(logs, [{
@@ -189,10 +173,24 @@ describe('Profile Module', () => {
         metadata: {
           action: 'profile.updated',
           studentId: 'student-id',
-          updatedFields: ['fullName'],
+          updatedFields: ['bio'],
         },
       }]);
-      assert.equal(JSON.stringify(logs).includes('Private name'), false);
+      assert.equal(JSON.stringify(logs).includes('Private profile text'), false);
+    });
+
+    it('continues returning read-only identity values from the profile read operation', async () => {
+      const profile = {
+        fullName: 'Nguyen Van A',
+        birthDate: new Date('2004-05-10T00:00:00.000Z'),
+      };
+      const service = createProfileService(
+        createProfileRepository({
+          findProfile: async () => profile as never,
+        })
+      );
+
+      assert.deepEqual(await service.getProfile('student-id'), profile);
     });
 
     it('should throw 404 AppError when getProfile is called for non-existent student', async () => {
@@ -215,7 +213,7 @@ describe('Profile Module', () => {
       await assert.rejects(
         () =>
           service.updateProfile('00000000-0000-0000-0000-000000000000', {
-            fullName: 'Test User',
+            bio: 'Test profile',
           }),
         (err: unknown) => {
           assert.ok(err instanceof AppError);
@@ -235,13 +233,10 @@ describe('Profile Module', () => {
             updated = true;
             return { studentId: 'student-id' } as never;
           },
-        }),
-        minimumAgeConfig
+        })
       );
 
       for (const body of [
-        { fullName: 'Tên mới' },
-        { birthDate: '2004-05-11' },
         { gender: 'Nữ' },
         { faculty: 'Hệ thống Thông tin' },
         { cohort: 'K20' },
@@ -265,18 +260,15 @@ describe('Profile Module', () => {
             updateData = data;
             return { studentId: 'student-id' } as never;
           },
-        }),
-        minimumAgeConfig
+        })
       );
 
       await service.updateProfile('student-id', {
-        fullName: identityState.fullName,
-        birthDate: '2004-05-10',
+        gender: 'Nam',
         bio: 'Thích đọc sách',
       });
       assert.deepEqual(updateData, {
-        fullName: identityState.fullName,
-        birthDate: new Date('2004-05-10'),
+        gender: identityState.gender,
         bio: 'Thích đọc sách',
       });
     });
@@ -290,37 +282,11 @@ describe('Profile Module', () => {
             updated = true;
             return { studentId: 'student-id' } as never;
           },
-        }),
-        minimumAgeConfig
+        })
       );
 
-      await service.updateProfile('student-id', { fullName: 'Nguyễn Văn B', lop: 'KHMT2025' });
+      await service.updateProfile('student-id', { faculty: 'Hệ thống Thông tin', lop: 'KHMT2025' });
       assert.equal(updated, true);
-    });
-
-    it('rejects a new birth date below the configured minimum age (C8)', async () => {
-      let updated = false;
-      const service = createProfileService(
-        createProfileRepository({
-          findIdentityState: async () => identityState,
-          updateProfile: async () => {
-            updated = true;
-            return { studentId: 'student-id' } as never;
-          },
-        }),
-        { getMinimumAge: async () => 21 }
-      );
-      const twentyYearsAgo = new Date();
-      twentyYearsAgo.setUTCFullYear(twentyYearsAgo.getUTCFullYear() - 20);
-
-      await assert.rejects(
-        () => service.updateProfile('student-id', {
-          birthDate: twentyYearsAgo.toISOString().slice(0, 10),
-        }),
-        (error: unknown) =>
-          error instanceof AppError && error.statusCode === 422 && error.code === 'UNDERAGE'
-      );
-      assert.equal(updated, false);
     });
 
     it('maps a moderation-controlled visibility to 409 PROFILE_VISIBILITY_LOCKED (State-HoSoHenHo)', async () => {
@@ -328,8 +294,7 @@ describe('Profile Module', () => {
         createProfileRepository({
           findIdentityState: async () => identityState,
           updateProfile: async () => null,
-        }),
-        minimumAgeConfig
+        })
       );
 
       await assert.rejects(

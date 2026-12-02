@@ -5,20 +5,16 @@ import {
   interactionRepository,
   type InteractionRepository,
 } from './interaction.repository.js';
-import type { EventBus } from '../../shared/events/event-bus.js';
-import {
-  interactionEventBus,
-  type InteractionEvents,
-} from '../../shared/events/interaction.events.js';
 import {
   announceMatchesCancelled,
+  processLike,
   type MatchingService,
 } from '../matching/matching.service.js';
 
 export function createInteractionService(
   repository: InteractionRepository,
-  eventBus: EventBus<InteractionEvents> = interactionEventBus,
-  matching: Pick<MatchingService, 'announceMatchesCancelled'> = {
+  matching: Pick<MatchingService, 'processLike' | 'announceMatchesCancelled'> = {
+    processLike,
     announceMatchesCancelled,
   }
 ) {
@@ -42,24 +38,10 @@ export function createInteractionService(
     }
   }
 
-  async function ensureNotBlocked(actorId: string, targetId: string) {
-    if (await repository.hasBlockBetween(actorId, targetId)) {
-      throw new AppError(
-        409,
-        'Interaction is not allowed because one profile has blocked the other.',
-        'BLOCKED_PAIR'
-      );
-    }
-  }
-
-  // SEQ-20: router đã kiểm requireVerifiedStudent (C2). Lưu lượt thích rồi mới phát sự kiện;
-  // ghép đôi chạy bất đồng bộ (M9 sẽ chuyển sang transaction ở Đợt 2).
+  // Matching and conversation activation complete in the same transaction as the like.
   async function like(actorId: string, targetId: string) {
     await validateProfiles(actorId, targetId);
-    await ensureNotBlocked(actorId, targetId);
-
-    await repository.saveInteraction(actorId, targetId, InteractionKind.THICH);
-    eventBus.publish('interaction.like-created', { actorId, targetId });
+    await matching.processLike(actorId, targetId);
     logger.info('[Interaction Service] Like created success', {
       action: 'interaction.like.created',
       actorId,
@@ -71,7 +53,13 @@ export function createInteractionService(
   // A skip records the decision without checking for or creating a match.
   async function skip(actorId: string, targetId: string) {
     await validateProfiles(actorId, targetId);
-    await ensureNotBlocked(actorId, targetId);
+    if (await repository.hasBlockBetween(actorId, targetId)) {
+      throw new AppError(
+        409,
+        'Interaction is not allowed because one profile has blocked the other.',
+        'BLOCKED_PAIR'
+      );
+    }
 
     await repository.saveInteraction(actorId, targetId, InteractionKind.BO_QUA);
     logger.info('[Interaction Service] Skip created success', {

@@ -50,8 +50,6 @@ export type UpdatedProfile = Prisma.ProfileGetPayload<{
 }>;
 
 export interface ProfileUpdate {
-  readonly fullName?: string;
-  readonly birthDate?: Date;
   readonly gender?: string;
   readonly bio?: string;
   readonly faculty?: string;
@@ -65,8 +63,6 @@ export interface ProfileUpdate {
 /** C5: giá trị định danh hiện tại và trạng thái xác thực để quyết định có khóa sửa hay không. */
 export interface ProfileIdentityState {
   readonly verificationStatus: VerificationStatus | null;
-  readonly fullName: string;
-  readonly birthDate: Date;
   readonly gender: string | null;
   readonly faculty: string | null;
   readonly cohort: string | null;
@@ -120,8 +116,6 @@ export function createProfileRepository(
       const profile = await client.profile.findUnique({
         where: { studentId },
         select: {
-          fullName: true,
-          birthDate: true,
           gender: true,
           faculty: true,
           cohort: true,
@@ -133,8 +127,6 @@ export function createProfileRepository(
 
       return {
         verificationStatus: profile.student.verification?.status ?? null,
-        fullName: profile.fullName,
-        birthDate: profile.birthDate,
         gender: profile.gender,
         faculty: profile.faculty,
         cohort: profile.cohort,
