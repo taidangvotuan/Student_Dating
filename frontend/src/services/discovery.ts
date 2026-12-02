@@ -1,8 +1,31 @@
-import { candidates } from "../mocks/data";
+import { candidates, INTEREST_FILTER_GROUPS } from "../mocks/data";
 import { ageAt, type Conversation, type DemoState } from "./models";
+
+export function formatRoundedDistance(distanceKm: number): string {
+  if (distanceKm <= 5) return "Dưới 5 km";
+  if (distanceKm <= 10) return "Dưới 10 km";
+  return "Dưới 20 km";
+}
+
+function matchesInterestGroup(
+  candidateInterests: readonly string[],
+  selectedGroup: string,
+): boolean {
+  const group = INTEREST_FILTER_GROUPS.find(
+    (item) => item.label === selectedGroup,
+  );
+  if (group) {
+    return candidateInterests.some(
+      (tag) => tag === group.label || group.tags.includes(tag),
+    );
+  }
+  return candidateInterests.includes(selectedGroup);
+}
 
 export function discover(state: DemoState) {
   const p = state.profile.preferences;
+  const maxDistance = p.maxDistanceKm;
+  const preferredInterests = p.preferredInterests ?? [];
   return candidates.filter(
     (item) =>
       !state.interactions[item.id] &&
@@ -10,6 +33,12 @@ export function discover(state: DemoState) {
       ageAt(item.birthDate) <= p.maxAge &&
       (!p.preferredGender || item.gender === p.preferredGender) &&
       (!p.preferredFaculty || item.faculty === p.preferredFaculty) &&
+      (!p.preferredCohort || item.cohort === p.preferredCohort) &&
+      (maxDistance === undefined || item.distanceKm <= maxDistance) &&
+      (preferredInterests.length === 0 ||
+        preferredInterests.some((group) =>
+          matchesInterestGroup(item.interests, group),
+        )) &&
       (!p.verifiedOnly || item.verified),
   );
 }
@@ -29,7 +58,9 @@ export function interact(
   };
   if (kind === "CHAN") {
     next.conversations = state.conversations.map((item) =>
-      item.participantId === targetId ? { ...item, active: false } : item,
+      item.participantId === targetId
+        ? { ...item, active: false, disabledReason: "blocked" }
+        : item,
     );
   }
   if (
@@ -68,4 +99,14 @@ export function interact(
     return { state: next, match };
   }
   return { state: next };
+}
+
+export function undoInteraction(state: DemoState, targetId: string): DemoState {
+  if (state.interactions[targetId] !== "BO_QUA") return state;
+  const remaining = { ...state.interactions };
+  delete remaining[targetId];
+  return {
+    ...state,
+    interactions: remaining,
+  };
 }

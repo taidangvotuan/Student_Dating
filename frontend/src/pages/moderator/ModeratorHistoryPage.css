@@ -1,0 +1,114 @@
+/* ==========================================================================
+   Màn 4 — Lịch sử xử lý của tôi (/moderator/history)
+   ========================================================================== */
+
+.mod-history-page {
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.mod-history-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.mod-history-header h1 {
+  font-size: var(--font-size-2xl);
+  line-height: var(--font-line-height-2xl);
+}
+
+.mod-history-header p {
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-sm);
+}
+
+.mod-history-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.mod-history-table-card {
+  background: var(--bg-surface);
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.mod-history-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.mod-history-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 680px;
+}
+
+.mod-history-table caption {
+  text-align: left;
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-secondary);
+  border-bottom: var(--border-width-default) solid var(--border-default);
+}
+
+.mod-history-table th,
+.mod-history-table td {
+  text-align: left;
+  padding: var(--space-3) var(--space-5);
+  border-bottom: var(--border-width-default) solid var(--border-default);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-sm);
+  vertical-align: top;
+}
+
+.mod-history-table th {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--font-line-height-xs);
+  font-weight: var(--font-weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.mod-history-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.mod-history-ticket {
+  font-weight: var(--font-weight-bold);
+  color: var(--brand-admin-hover);
+  white-space: nowrap;
+}
+
+@media (max-width: 1000px) {
+  .mod-history-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 800px) {
+  .mod-history-page {
+    padding: var(--space-4);
+  }
+
+  .mod-history-kpis {
+    grid-template-columns: 1fr;
+  }
+}

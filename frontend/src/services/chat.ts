@@ -1,4 +1,5 @@
-import type { DemoState } from "./models";
+import { interact } from "./discovery";
+import type { DemoState, ViolationReport } from "./models";
 
 export function sendMessage(
   state: DemoState,
@@ -40,6 +41,54 @@ export function markConversationRead(
       item.id === conversationId ? { ...item, unreadCount: 0 } : item,
     ),
   };
+}
+export function unmatchConversation(
+  state: DemoState,
+  conversationId: string,
+): DemoState {
+  return {
+    ...state,
+    conversations: state.conversations.map((item) =>
+      item.id === conversationId
+        ? {
+            ...item,
+            active: false,
+            disabledReason: "unmatched",
+            unreadCount: 0,
+          }
+        : item,
+    ),
+  };
+}
+export function deleteConversation(
+  state: DemoState,
+  conversationId: string,
+): DemoState {
+  return {
+    ...state,
+    conversations: state.conversations.filter(
+      (item) => item.id !== conversationId,
+    ),
+  };
+}
+export function submitViolationReport(
+  state: DemoState,
+  input: Omit<ViolationReport, "id" | "createdAt">,
+): DemoState {
+  const report: ViolationReport = {
+    ...input,
+    details: input.details?.trim() || undefined,
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+  };
+  let next: DemoState = {
+    ...state,
+    reports: [report, ...(state.reports ?? [])],
+  };
+  if (input.alsoBlocked) {
+    next = interact(next, input.targetId, "CHAN").state;
+  }
+  return next;
 }
 export function openNotification(
   state: DemoState,
