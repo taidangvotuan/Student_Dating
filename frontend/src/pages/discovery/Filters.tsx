@@ -8,6 +8,7 @@ export default function Filters({ onClose }: { onClose: () => void }) {
   const { state, update, notify } = useDemo();
   const [draft, setDraft] = useState({ ...state.profile.preferences });
   const [error, setError] = useState("");
+
   function submit(event: FormEvent) {
     event.preventDefault();
     const result = preferencesSchema.safeParse(draft);
@@ -24,11 +25,9 @@ export default function Filters({ onClose }: { onClose: () => void }) {
     notify("Đã áp dụng bộ lọc khám phá.");
     onClose();
   }
+
   return (
-    <Modal title="Gặp người hợp với bạn" onClose={onClose}>
-      <p className="filter-description">
-        Một vài lựa chọn để những kết nối gần bạn hơn.
-      </p>
+    <Modal title="Bộ lọc khám phá" onClose={onClose}>
       <form noValidate onSubmit={submit}>
         <div className="form-grid">
           <Field
@@ -84,7 +83,7 @@ export default function Filters({ onClose }: { onClose: () => void }) {
               setDraft({ ...draft, verifiedOnly: e.target.checked })
             }
           />
-          Chỉ hồ sơ đã xác thực (mô phỏng)
+          Chỉ hiện hồ sơ đã xác minh email sinh viên
         </label>
         {error && (
           <p role="alert" className="error">

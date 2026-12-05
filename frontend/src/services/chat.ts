@@ -9,7 +9,10 @@ export function sendMessage(
     (item) => item.id === conversationId,
   );
   const body = text.trim();
-  if (!conversation?.active)
+  if (
+    !conversation?.active ||
+    state.interactions[conversation.participantId] === "CHAN"
+  )
     throw new Error(
       "Hội thoại không còn hoạt động. Bạn không thể gửi tin nhắn.",
     );

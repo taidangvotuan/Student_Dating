@@ -61,6 +61,7 @@ export const stateSchema = z.object({
   session: z.boolean(),
   profile: profileSchema,
   interactions: z.record(z.string(), z.enum(["THICH", "BO_QUA", "CHAN"])),
+  peerLikes: z.record(z.string(), z.boolean()).default({}),
   conversations: z.array(conversationSchema),
   notifications: z.array(notificationSchema),
 });

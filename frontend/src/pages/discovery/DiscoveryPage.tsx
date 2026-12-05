@@ -1,16 +1,6 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import {
-  ArrowRight,
-  BadgeCheck,
-  Coffee,
-  Heart,
-  MessageCircle,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { BadgeCheck, SlidersHorizontal } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
 import { candidateById, defaultPreferences } from "../../mocks/data";
 import { discover, interact } from "../../services/discovery";
@@ -19,9 +9,10 @@ import {
   type Candidate,
   type Conversation,
 } from "../../services/models";
-import { Button, EmptyState, Modal, Tags } from "../../components/ui";
-import ProfileCard from "../../components/ProfileCard";
+import { Button, Modal } from "../../components/ui";
+import DiscoveryDeck from "../../components/DiscoveryDeck";
 import Filters from "./Filters";
+import { DemoNotificationMenu } from "../../components/notifications/DemoNotificationMenu";
 
 export default function DiscoveryPage() {
   const { state, update, notify } = useDemo();
@@ -36,6 +27,7 @@ export default function DiscoveryPage() {
     ([key, value]) =>
       value !== defaultPreferences[key as keyof typeof defaultPreferences],
   ).length;
+
   function act(person: Candidate, kind: "THICH" | "BO_QUA" | "CHAN") {
     const result = interact(state, person.id, kind);
     update(() => result.state);
@@ -47,185 +39,121 @@ export default function DiscoveryPage() {
     } else
       notify(
         kind === "THICH"
-          ? "Đã gửi một lượt thích. Cùng khám phá tiếp nhé!"
+          ? "Đã gửi lượt thích."
           : kind === "CHAN"
             ? "Đã chặn hồ sơ. Bạn sẽ không gặp lại người này."
-            : "Đã bỏ qua hồ sơ. Một kết nối khác đang chờ bạn.",
+            : "Đã bỏ qua hồ sơ.",
       );
   }
+
   const matchedPerson = match ? candidateById(match.participantId) : undefined;
+
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <span className="eyebrow">MỘT NGÀY MỚI, MỘT KẾT NỐI MỚI</span>
-          <h1>
-            Gặp một người cùng nhịp<span className="heading-dot">.</span>
-          </h1>
-          <p>Không cần vội vàng. Cứ là bạn, rồi sẽ gặp người phù hợp.</p>
-        </div>
-        <Button variant="secondary" onClick={() => setFilters(true)}>
-          <SlidersHorizontal size={17} /> Bộ lọc{" "}
-          {activeFilters > 0 && (
-            <span className="filter-count">{activeFilters}</span>
-          )}
-        </Button>
-      </div>
-      <div className="discovery-layout">
-        <section className="discovery-area" aria-label="Hồ sơ gợi ý">
-          <div className="discovery-toolbar">
-            <span>
-              <Sparkles size={16} /> Dành cho bạn
-            </span>
-            <span>{people.length} hồ sơ phù hợp</span>
+      <section className="discovery-screen">
+        <header className="discovery-screen-header">
+          <h1>Khám phá</h1>
+          <div className="discovery-header-actions">
+            <DemoNotificationMenu />
+            <Button variant="secondary" onClick={() => setFilters(true)}>
+              <SlidersHorizontal size={16} aria-hidden="true" /> Bộ lọc
+              {activeFilters > 0 && (
+                <span className="filter-count">{activeFilters}</span>
+              )}
+            </Button>
           </div>
+        </header>
+        <section className="discovery-stage" aria-label="Hồ sơ gợi ý">
           {current ? (
-            <>
-              <ProfileCard
-                person={current}
-                onDetails={() => setDetails(current)}
-                onBlock={() => setBlocking(current)}
-              />
-              <div className="discovery-actions">
-                <div>
-                  <button
-                    className="circle-action skip-action"
-                    aria-label={`Bỏ qua ${current.fullName}`}
-                    onClick={() => act(current, "BO_QUA")}
-                  >
-                    <X size={26} />
-                  </button>
-                  <span>Bỏ qua</span>
-                </div>
-                <div>
-                  <button
-                    className="circle-action like-action"
-                    aria-label={`Thích ${current.fullName}`}
-                    onClick={() => act(current, "THICH")}
-                  >
-                    <Heart size={27} fill="currentColor" />
-                  </button>
-                  <span>Thích</span>
-                </div>
-              </div>
-              <p className="discovery-caption">
-                <Heart size={12} /> Hai lượt thích, một khởi đầu mới.
-              </p>
-            </>
+            <DiscoveryDeck
+              profileId={current.id}
+              name={current.fullName}
+              age={ageAt(current.birthDate)}
+              photo={
+                <img
+                  src={current.avatar}
+                  alt={`Ảnh chân dung ${current.fullName}`}
+                  draggable={false}
+                />
+              }
+              subtitle={`${current.faculty} · Khóa ${current.cohort}`}
+              bio={current.bio}
+              goal={current.connectionGoal}
+              interests={current.interests}
+              hasNext={people.length > 1}
+              verified={current.verified}
+              verificationLabel="Đã xác minh email sinh viên"
+              onLike={() => act(current, "THICH")}
+              onSkip={() => act(current, "BO_QUA")}
+              onDetails={() => setDetails(current)}
+            />
           ) : (
-            <div className="panel">
-              <EmptyState
-                title="Bạn đã gặp hết gợi ý hôm nay"
-                description="Một kết nối đẹp cũng cần chút thời gian. Thử mở rộng bộ lọc hoặc đặt lại demo để trải nghiệm từ đầu."
-              >
+            <div className="discovery-empty">
+              <h2>Bạn đã xem hết hồ sơ phù hợp</h2>
+              <p>Mở rộng độ tuổi hoặc khoa để xem thêm sinh viên khác.</p>
+              <div className="discovery-empty-actions">
                 <Button variant="secondary" onClick={() => setFilters(true)}>
-                  <SlidersHorizontal size={16} /> Điều chỉnh bộ lọc
+                  Điều chỉnh bộ lọc
                 </Button>
-              </EmptyState>
+              </div>
             </div>
           )}
         </section>
-        <aside className="discovery-aside">
-          <section className="daily-note">
-            <span className="eyebrow">CHÚT CẢM HỨNG HÔM NAY</span>
-            <div className="coffee-illustration">
-              <Coffee size={56} strokeWidth={1} />
-              <Sparkles className="coffee-spark" size={25} strokeWidth={1} />
-            </div>
-            <h2>
-              Có thể, chỉ cách
-              <br />
-              một lời chào.
-            </h2>
-            <p>
-              Một người cùng nghe bài nhạc bạn thích, cùng ghé quán quen sau giờ
-              học.
-            </p>
-            <span className="daily-note-line" />
-            <span className="daily-note-end">
-              Cứ mở lòng, theo cách của bạn.
-            </span>
-          </section>
-          <section className="panel new-connections">
-            <div className="aside-title">
-              <h2>Kết nối của bạn</h2>
-              <span>
-                {state.conversations
-                  .filter((item) => item.active)
-                  .length.toString()
-                  .padStart(2, "0")}
-              </span>
-            </div>
-            {state.conversations.filter((item) => item.active).length ? (
-              <div className="connection-avatars">
-                {state.conversations
-                  .filter((item) => item.active)
-                  .map((item) => {
-                    const person = candidateById(item.participantId);
-                    return (
-                      person && (
-                        <Link key={item.id} to={`/chat/${item.id}`}>
-                          <img src={person.avatar} alt="" />
-                          <span>{person.fullName.split(" ").at(-1)}</span>
-                        </Link>
-                      )
-                    );
-                  })}
-              </div>
-            ) : (
-              <p>Một lượt thích có thể mở ra một cuộc trò chuyện mới.</p>
-            )}
-            <Link to="/chat" className="text-link">
-              Đến trò chuyện <ArrowRight size={14} />
-            </Link>
-          </section>
-          <div className="safety-note">
-            <ShieldCheck size={22} />
-            <div>
-              <strong>Kết nối với sự an tâm</strong>
-              <p>Tôn trọng ranh giới. Chỉ chia sẻ khi bạn thấy sẵn sàng.</p>
-            </div>
-          </div>
-          <span className="fiction-note">
-            Tất cả nhân vật và khoảng cách trong bản demo đều là hư cấu.
-          </span>
-        </aside>
-      </div>
+      </section>
       {filters && <Filters onClose={() => setFilters(false)} />}
       {details && (
         <Modal
-          title="Làm quen một chút"
+          title={`Hồ sơ ${details.fullName}`}
           onClose={() => setDetails(null)}
           className="profile-detail-modal"
         >
           <img
             className="detail-photo"
             src={details.avatar}
-            alt={`Ảnh minh họa ${details.fullName}`}
+            alt={`Ảnh chân dung ${details.fullName}`}
           />
-          <div className="detail-name">
-            <h2>
-              {details.fullName}, {ageAt(details.birthDate)}
-            </h2>
-            {details.verified && <BadgeCheck size={20} />}
+          <div className="detail-sheet-head">
+            <div className="detail-name">
+              <h2>
+                {details.fullName}, {ageAt(details.birthDate)}
+              </h2>
+              {details.verified && (
+                <BadgeCheck
+                  size={18}
+                  role="img"
+                  aria-label="Đã xác minh email sinh viên"
+                />
+              )}
+            </div>
+            <p className="detail-subline">
+              {details.faculty} · Khóa {details.cohort}
+            </p>
           </div>
-          <p>
-            {details.faculty} · Khóa {details.cohort}
-          </p>
-          <span className="eyebrow detail-label">MỘT CHÚT VỀ MÌNH</span>
-          <p>{details.bio}</p>
-          <span className="eyebrow detail-label">SỞ THÍCH</span>
-          <Tags items={details.interests} />
-          <div className="connection-goal">
-            <Heart size={16} />
-            {details.connectionGoal}
-          </div>
+          <p className="detail-bio">{details.bio}</p>
+          <dl className="detail-meta-list">
+            <div className="detail-meta-row">
+              <dt>Mong muốn</dt>
+              <dd>{details.connectionGoal}</dd>
+            </div>
+            {details.interests.length > 0 && (
+              <div className="detail-meta-row">
+                <dt>Sở thích</dt>
+                <dd>{details.interests.join(" · ")}</dd>
+              </div>
+            )}
+          </dl>
           <div className="modal-actions">
-            <Button variant="secondary" onClick={() => setBlocking(details)}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setBlocking(details);
+                setDetails(null);
+              }}
+            >
               Chặn hồ sơ
             </Button>
             <Button onClick={() => act(details, "THICH")}>
-              <Heart size={17} /> Thích {details.fullName.split(" ").at(-1)}
+              Thích {details.fullName.split(" ").at(-1)}
             </Button>
           </div>
         </Modal>
@@ -236,8 +164,8 @@ export default function DiscoveryPage() {
           onClose={() => setBlocking(null)}
         >
           <p>
-            Bạn sẽ không thấy lại hồ sơ này trong Khám phá. Kết nối và khả năng
-            gửi tin nhắn giữa hai bạn sẽ bị tắt.
+            Bạn sẽ không gặp lại hồ sơ này trong Khám phá và hai bên không thể
+            nhắn tin cho nhau.
           </p>
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setBlocking(null)}>
@@ -251,19 +179,15 @@ export default function DiscoveryPage() {
       )}
       {match && matchedPerson && (
         <Modal
-          title="Một kết nối mới!"
+          title="Kết nối mới"
           onClose={() => setMatch(null)}
           className="match-modal"
         >
-          <span className="eyebrow">MỘT LƯỢT THÍCH ĐÃ ĐƯỢC ĐÁP LẠI</span>
           <div className="match-portraits">
             <img src={state.profile.avatar} alt="Ảnh đại diện của bạn" />
-            <span>
-              <Heart fill="currentColor" size={25} />
-            </span>
             <img
               src={matchedPerson.avatar}
-              alt={`Ảnh minh họa ${matchedPerson.fullName}`}
+              alt={`Ảnh chân dung ${matchedPerson.fullName}`}
             />
           </div>
           <h3>
@@ -271,22 +195,24 @@ export default function DiscoveryPage() {
             ghép đôi
           </h3>
           <p>
-            Cả hai đều muốn làm quen. Một lời chào có thể là khởi đầu của điều
-            rất đẹp.
+            Gửi một lời chào ngắn cho {matchedPerson.fullName.split(" ").at(-1)}{" "}
+            để bắt đầu trò chuyện.
           </p>
-          <Button
-            className="full-width"
-            onClick={() => navigate(`/chat/${match.id}`)}
-          >
-            <MessageCircle size={18} /> Bắt đầu trò chuyện
-          </Button>
-          <Button
-            variant="ghost"
-            className="full-width"
-            onClick={() => setMatch(null)}
-          >
-            Tiếp tục khám phá
-          </Button>
+          <div className="match-modal-actions">
+            <Button
+              className="full-width"
+              onClick={() => navigate(`/chat/${match.id}`)}
+            >
+              Bắt đầu trò chuyện
+            </Button>
+            <Button
+              variant="ghost"
+              className="full-width"
+              onClick={() => setMatch(null)}
+            >
+              Tiếp tục khám phá
+            </Button>
+          </div>
         </Modal>
       )}
     </>
