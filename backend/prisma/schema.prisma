@@ -1,6 +1,7 @@
 datasource db {
   provider = "postgresql"
   url      = env("DIRECT_DATABASE_URL")
+  schemas  = ["public", "student_private"]
 }
 
 generator client {
@@ -11,12 +12,16 @@ enum UserRole {
   USER
   MODERATOR
   ADMIN
+
+  @@schema("public")
 }
 
 enum AccountStatus {
   HOAT_DONG
   TAM_KHOA
   KHOA_VINH_VIEN
+
+  @@schema("public")
 }
 
 enum VerificationStatus {
@@ -24,6 +29,8 @@ enum VerificationStatus {
   CHO_DUYET
   DA_XAC_THUC
   TU_CHOI
+
+  @@schema("public")
 }
 
 enum ReportReasonCategory {
@@ -33,6 +40,9 @@ enum ReportReasonCategory {
   GIA_MAO
   SPAM
   KHAC
+
+  @@map("report_reason_category")
+  @@schema("public")
 }
 
 enum ReportStatus {
@@ -40,6 +50,9 @@ enum ReportStatus {
   DANG_XU_LY
   DA_XU_LY
   BAC_BO
+
+  @@map("report_status")
+  @@schema("public")
 }
 
 enum ProfileVisibility {
@@ -47,27 +60,37 @@ enum ProfileVisibility {
   BI_AN
   BI_KHOA
   NGUNG_SU_DUNG
+
+  @@schema("public")
 }
 
 enum InteractionKind {
   THICH
   BO_QUA
+
+  @@schema("public")
 }
 
 enum MatchStatus {
   DA_GHEP_DOI
   DANG_HOAT_DONG
   DA_HUY
+
+  @@schema("public")
 }
 
 enum ConversationStatus {
   HOAT_DONG
   KHONG_HOAT_DONG
+
+  @@schema("public")
 }
 
 enum MessageStatus {
   DA_GUI
   DA_XOA
+
+  @@schema("public")
 }
 
 /// Students table in public schema.
@@ -87,6 +110,7 @@ model Student {
   notificationRecipients NotificationRecipient[]
 
   @@map("students")
+  @@schema("public")
 }
 
 /// One trusted role assignment per student.
@@ -98,6 +122,7 @@ model UserRoleAssignment {
   student   Student  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_roles")
+  @@schema("public")
 }
 
 /// Student verification status and documents in public schema.
@@ -119,6 +144,7 @@ model Verification {
   @@index([reviewerId], map: "verifications_reviewer_id_idx")
   @@index([status, submittedAt], map: "verifications_status_submitted_at_idx")
   @@map("verifications")
+  @@schema("public")
 }
 
 /// User-generated moderation ticket.
@@ -143,6 +169,7 @@ model Report {
   @@index([reportedStudentId, createdAt], map: "reports_reported_student_created_at_idx")
   @@index([contextFingerprint], map: "reports_context_fingerprint_idx")
   @@map("reports")
+  @@schema("public")
 }
 
 /// Evidence URLs attached to a moderation ticket.
@@ -156,6 +183,7 @@ model ReportEvidence {
 
   @@unique([reportId, position], map: "report_evidences_report_position_uq")
   @@map("report_evidences")
+  @@schema("public")
 }
 
 /// Append-only moderation history for a report.
@@ -175,6 +203,7 @@ model ReportHistory {
   @@index([reportId, processedAt], map: "report_histories_report_processed_idx")
   @@index([reviewerId, processedAt], map: "report_histories_reviewer_processed_idx")
   @@map("report_histories")
+  @@schema("public")
 }
 
 /// Public profile for matching and interactions.
@@ -204,9 +233,10 @@ model Profile {
   conversationReads     ConversationRead[]
 
   @@map("profiles")
+  @@schema("public")
 }
 
-/// Profile coordinates stored in public schema for distance calculations.
+/// Profile coordinates stay private to server-side services.
 model ProfileLocation {
   studentId String   @id @map("student_id") @db.Uuid
   latitude  Float
@@ -215,6 +245,7 @@ model ProfileLocation {
   profile   Profile  @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
 
   @@map("profile_locations")
+  @@schema("student_private")
 }
 
 /// Global interest tags available for profiles.
@@ -227,6 +258,7 @@ model Interest {
   profileInterests ProfileInterest[]
 
   @@map("interests")
+  @@schema("public")
 }
 
 /// Many-to-many relationship joining profiles and selected interests.
@@ -241,6 +273,7 @@ model ProfileInterest {
   @@id([studentId, interestId])
   @@index([interestId], map: "profile_interests_interest_id_idx")
   @@map("profile_interests")
+  @@schema("public")
 }
 
 /// Matching filters and search preferences per student profile.
@@ -257,6 +290,7 @@ model SearchPreference {
   profile          Profile  @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
 
   @@map("search_preferences")
+  @@schema("public")
 }
 
 /// Swipe / interaction record (THICH or BO_QUA) between two student profiles.
@@ -271,6 +305,7 @@ model Interaction {
   @@id([actorId, targetId])
   @@index([targetId], map: "interactions_target_id_idx")
   @@map("interactions")
+  @@schema("public")
 }
 
 /// Block list between users.
@@ -284,6 +319,7 @@ model Block {
   @@id([blockerId, blockedId])
   @@index([blockedId], map: "blocks_blocked_id_idx")
   @@map("blocks")
+  @@schema("public")
 }
 
 /// Mutual match between two student profiles (studentAId < studentBId).
@@ -302,6 +338,7 @@ model Match {
   @@unique([studentAId, studentBId])
   @@index([studentBId], map: "matches_student_b_id_idx")
   @@map("matches")
+  @@schema("public")
 }
 
 /// Chat conversation opened upon a mutual match.
@@ -317,6 +354,7 @@ model Conversation {
   notifications Notification[]
 
   @@map("conversations")
+  @@schema("public")
 }
 
 /// Chat message within a conversation.
@@ -334,6 +372,7 @@ model Message {
   @@index([conversationId, sentAt(sort: Desc), id(sort: Desc)], map: "messages_conversation_sent_idx")
   @@index([senderId], map: "messages_sender_id_idx")
   @@map("messages")
+  @@schema("public")
 }
 
 /// Tracks the last read timestamp for each participant in a conversation.
@@ -347,6 +386,7 @@ model ConversationRead {
   @@id([conversationId, studentId])
   @@index([studentId], map: "conversation_reads_student_id_idx")
   @@map("conversation_reads")
+  @@schema("public")
 }
 
 enum NotificationType {
@@ -358,11 +398,17 @@ enum NotificationType {
   XAC_THUC_TU_CHOI
   BAO_CAO_TIEP_NHAN
   BAO_CAO_CAP_NHAT
+
+  @@map("notification_type")
+  @@schema("public")
 }
 
 enum NotificationStatus {
   CHUA_DOC
   DA_DOC
+
+  @@map("notification_status")
+  @@schema("public")
 }
 
 /// Persistent notification event entity shared across recipients.
@@ -385,6 +431,7 @@ model Notification {
   @@index([conversationId], map: "notifications_conversation_id_idx")
   @@index([actorId], map: "notifications_actor_id_idx")
   @@map("notifications")
+  @@schema("public")
 }
 
 /// Recipient inbox delivery state per student.
@@ -403,4 +450,5 @@ model NotificationRecipient {
   @@index([recipientId, createdAt(sort: Desc)], map: "notification_recipients_recipient_created_idx")
   @@index([recipientId, status], map: "notification_recipients_recipient_status_idx")
   @@map("notification_recipients")
+  @@schema("public")
 }
