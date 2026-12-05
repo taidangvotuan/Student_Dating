@@ -1,10 +1,7 @@
-import {
-  NotificationStatus,
-  type Prisma,
-  type PrismaClient,
-} from '@prisma/client';
-import { prisma as defaultPrisma } from '../../database/prisma.js';
-import type { CreateNotificationInput } from './notification.types.js';
+import { NotificationStatus, type Prisma } from "@prisma/client";
+import { getPublicProfile } from "../../shared/profiles/public-profile.js";
+import { prisma as defaultPrisma } from "../../database/prisma.js";
+import type { CreateNotificationInput } from "./notification.types.js";
 
 const recipientInclude = {
   notification: {
@@ -22,9 +19,10 @@ const recipientInclude = {
   },
 } satisfies Prisma.NotificationRecipientInclude;
 
-export type NotificationRecipientWithEvent = Prisma.NotificationRecipientGetPayload<{
-  include: typeof recipientInclude;
-}>;
+export type NotificationRecipientWithEvent =
+  Prisma.NotificationRecipientGetPayload<{
+    include: typeof recipientInclude;
+  }>;
 
 export interface NotificationRepository {
   createNotification(input: CreateNotificationInput): Promise<string>;
@@ -32,7 +30,7 @@ export interface NotificationRepository {
     studentId: string,
     limit: number,
     cursor?: string,
-    status?: NotificationStatus
+    status?: NotificationStatus,
   ): Promise<{
     items: readonly NotificationRecipientWithEvent[];
     nextCursor?: string;
@@ -40,18 +38,40 @@ export interface NotificationRepository {
   getUnreadCount(studentId: string): Promise<number>;
   markAsRead(
     studentId: string,
-    receiptId: string
+    receiptId: string,
   ): Promise<NotificationRecipientWithEvent | null>;
   markAllAsRead(studentId: string): Promise<number>;
   deleteNotification(studentId: string, receiptId: string): Promise<boolean>;
 }
 
 export function createNotificationRepository(
-  db: PrismaClient = defaultPrisma
+  db: Prisma.TransactionClient = defaultPrisma,
 ): NotificationRepository {
-  async function createNotification(input: CreateNotificationInput): Promise<string> {
+  async function projectActor(
+    record: NotificationRecipientWithEvent,
+  ): Promise<NotificationRecipientWithEvent> {
+    if (!record.notification.actorId || !record.notification.actor)
+      return record;
+    const profile = await getPublicProfile(record.notification.actorId, db);
+    return {
+      ...record,
+      notification: {
+        ...record.notification,
+        actor: {
+          ...record.notification.actor,
+          profile: { fullName: profile?.fullName ?? "Sinh viên UIT" },
+        },
+      },
+    };
+  }
+
+  async function createNotification(
+    input: CreateNotificationInput,
+  ): Promise<string> {
     if (input.recipientIds.length === 0) {
-      throw new Error('At least one recipient is required to create a notification.');
+      throw new Error(
+        "At least one recipient is required to create a notification.",
+      );
     }
 
     const notification = await db.notification.create({
@@ -77,7 +97,7 @@ export function createNotificationRepository(
     studentId: string,
     limit: number,
     cursor?: string,
-    status?: NotificationStatus
+    status?: NotificationStatus,
   ) {
     const where: Prisma.NotificationRecipientWhereInput = {
       recipientId: studentId,
@@ -88,7 +108,7 @@ export function createNotificationRepository(
       where,
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       include: recipientInclude,
     });
 
@@ -96,7 +116,7 @@ export function createNotificationRepository(
     const items = hasMore ? records.slice(0, limit) : records;
     const nextCursor = hasMore ? items[items.length - 1].id : undefined;
 
-    return { items, nextCursor };
+    return { items: await Promise.all(items.map(projectActor)), nextCursor };
   }
 
   async function getUnreadCount(studentId: string): Promise<number> {
@@ -110,7 +130,7 @@ export function createNotificationRepository(
 
   async function markAsRead(
     studentId: string,
-    receiptId: string
+    receiptId: string,
   ): Promise<NotificationRecipientWithEvent | null> {
     const now = new Date();
     const updateResult = await db.notificationRecipient.updateMany({
@@ -128,10 +148,11 @@ export function createNotificationRepository(
       return null;
     }
 
-    return db.notificationRecipient.findUnique({
+    const record = await db.notificationRecipient.findUnique({
       where: { id: receiptId },
       include: recipientInclude,
     });
+    return record ? projectActor(record) : null;
   }
 
   async function markAllAsRead(studentId: string): Promise<number> {
@@ -151,7 +172,7 @@ export function createNotificationRepository(
 
   async function deleteNotification(
     studentId: string,
-    receiptId: string
+    receiptId: string,
   ): Promise<boolean> {
     const result = await db.notificationRecipient.deleteMany({
       where: {

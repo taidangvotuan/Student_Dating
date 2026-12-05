@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { Server, type Server as SocketServer } from 'socket.io';
 import { z } from 'zod';
+import { resolvePilotAccount } from '../middleware/pilot-account.js';
 import { logger } from '../logger/logger.js';
 import { supabaseAdmin } from '../../supabase/supabase.js';
 import { connectRedisClients } from '../../redis/redis.client.js';
@@ -49,12 +50,13 @@ export async function verifySupabaseAccessToken(token: string): Promise<string |
     return null;
   }
   const userId = z.string().uuid().safeParse(data.claims.sub);
-  return userId.success ? userId.data : null;
+  return userId.success && await resolvePilotAccount(userId.data) ? userId.data : null;
 }
 
 export function registerRealtimeHandlers(
   io: RealtimeSocketServer,
-  verifyAccessToken: AccessTokenVerifier
+  verifyAccessToken: AccessTokenVerifier,
+  isEligible?: (studentId: string) => Promise<boolean>
 ): RealtimePublisher {
   io.use(async (socket, next) => {
     const auth = SocketAuthSchema.safeParse(socket.handshake.auth);
@@ -77,36 +79,44 @@ export function registerRealtimeHandlers(
   });
 
   io.on('connection', (socket) => {
-    void Promise.resolve(socket.join(userRoom(socket.data.userId))).catch((error: unknown) => {
-      logger.error('[Realtime] Failed to join authenticated user room', {
-        userId: socket.data.userId,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    void Promise.resolve(socket.join(userRoom(socket.data.userId))).catch(() => {
+      logger.error('[Realtime] Failed to join authenticated user room');
       socket.disconnect(true);
     });
   });
 
+  function publish(userIds: readonly string[], event: RealtimeEvent): void {
+    if (userIds.length === 0) return;
+    const destination = io.to(userIds.map(userRoom));
+    switch (event.name) {
+      case 'chat.message.created':
+        destination.emit(event.name, event.payload);
+        break;
+      case 'chat.message.deleted':
+        destination.emit(event.name, event.payload);
+        break;
+      case 'chat.conversation.read':
+        destination.emit(event.name, event.payload);
+        break;
+      case 'matching.match.created':
+        destination.emit(event.name, event.payload);
+        break;
+      case 'matching.match.cancelled':
+        destination.emit(event.name, event.payload);
+        break;
+    }
+  }
+
   return {
+    disconnectUser(userId) {
+      io.in(userRoom(userId)).disconnectSockets(true);
+    },
     publishToUsers(userIds, event) {
-      if (userIds.length === 0) return;
-      const destination = io.to(userIds.map(userRoom));
-      switch (event.name) {
-        case 'chat.message.created':
-          destination.emit(event.name, event.payload);
-          break;
-        case 'chat.message.deleted':
-          destination.emit(event.name, event.payload);
-          break;
-        case 'chat.conversation.read':
-          destination.emit(event.name, event.payload);
-          break;
-        case 'matching.match.created':
-          destination.emit(event.name, event.payload);
-          break;
-        case 'matching.match.cancelled':
-          destination.emit(event.name, event.payload);
-          break;
-      }
+      if (!userIds.length) return;
+      if (!isEligible) return publish(userIds, event);
+      void Promise.all(userIds.map(async (id) => (await isEligible(id) ? id : null)))
+        .then((eligible) => publish(eligible.filter((id): id is string => id !== null), event))
+        .catch(() => logger.error('[Realtime] Failed to verify event recipients'));
     },
   };
 }
@@ -119,11 +129,15 @@ export async function createRealtimeRuntime(
   const redisClients = await connectRedisClients(redisUrl);
 
   const io: RealtimeSocketServer = new Server(httpServer, {
-    cors: { origin: '*' },
+    cors: { origin: process.env.PILOT_WEB_ORIGIN || '*' },
+    allowRequest: (request, callback) => {
+      const origin = process.env.PILOT_WEB_ORIGIN;
+      callback(null, !origin || request.headers.origin === origin);
+    },
     maxHttpBufferSize: 16 * 1024,
   });
   io.adapter(createAdapter(redisClients.publisher, redisClients.subscriber));
-  const publisher = registerRealtimeHandlers(io, verifyAccessToken);
+  const publisher = registerRealtimeHandlers(io, verifyAccessToken, async (id) => Boolean(await resolvePilotAccount(id)));
 
   return {
     publisher,

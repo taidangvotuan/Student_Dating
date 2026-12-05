@@ -15,3 +15,7 @@ export function publishRealtimeEvent(
   }
   activePublisher.publishToUsers(userIds, event);
 }
+
+export function disconnectPilotAccount(studentId: string): void {
+  activePublisher?.disconnectUser?.(studentId);
+}

@@ -1,26 +1,26 @@
-import type { PrismaClient } from '@prisma/client';
-import { prisma } from '../../database/prisma.js';
+import { Prisma, type PrismaClient } from "@prisma/client";
+import { prisma } from "../../database/prisma.js";
 import {
   buildDiscoveryFeedQuery,
-  buildViewerContextQuery,
   type DiscoverySearchCriteria,
   type DiscoveryFeedRow,
-  type ViewerDiscoveryContext,
-} from './discovery.queries.js';
-import type { UpdateDiscoveryCriteria } from './discovery.schemas.js';
+} from "./discovery.queries.js";
+import { AppError } from "../../shared/errors/AppError.js";
+import type { UpdateDiscoveryCriteria } from "./discovery.schemas.js";
 
 export interface DiscoveryRepository {
-  findViewerContext(studentId: string): Promise<ViewerDiscoveryContext | null>;
-  findSearchCriteria(studentId: string): Promise<DiscoverySearchCriteria | null>;
+  findSearchCriteria(
+    studentId: string,
+  ): Promise<DiscoverySearchCriteria | null>;
   updateSearchCriteria(
     studentId: string,
-    criteria: UpdateDiscoveryCriteria
+    criteria: UpdateDiscoveryCriteria,
   ): Promise<DiscoverySearchCriteria>;
   findFeed(
     studentId: string,
     criteria: DiscoverySearchCriteria,
     limit: number,
-    offset: number
+    offset: number,
   ): Promise<DiscoveryFeedRow[]>;
 }
 
@@ -31,6 +31,8 @@ const defaultSearchCriteria: DiscoverySearchCriteria = {
   preferredFaculty: null,
   maxDistanceKm: null,
   verifiedOnly: true,
+  preferredCohort: null,
+  interestIds: [],
 };
 
 function toDiscoverySearchCriteria(
@@ -39,51 +41,91 @@ function toDiscoverySearchCriteria(
     readonly maxAge: number;
     readonly preferredGender: string | null;
     readonly preferredFaculty: string | null;
-    readonly maxDistanceKm: number | null;
-    readonly verifiedOnly: boolean;
-  } | null
+  } | null,
 ): DiscoverySearchCriteria {
-  return preference ? {
-    minAge: preference.minAge,
-    maxAge: preference.maxAge,
-    preferredGender: preference.preferredGender,
-    preferredFaculty: preference.preferredFaculty,
-    maxDistanceKm: preference.maxDistanceKm,
-    verifiedOnly: preference.verifiedOnly,
-  } : defaultSearchCriteria;
+  return preference
+    ? {
+        minAge: preference.minAge,
+        maxAge: preference.maxAge,
+        preferredGender: preference.preferredGender,
+        preferredFaculty: preference.preferredFaculty,
+        maxDistanceKm: null,
+        verifiedOnly: true,
+      }
+    : defaultSearchCriteria;
 }
 
 export function createDiscoveryRepository(
-  client: PrismaClient = prisma
+  client: PrismaClient = prisma,
 ): DiscoveryRepository {
   return {
-    async findViewerContext(studentId) {
-      const [viewer] = await client.$queryRaw<ViewerDiscoveryContext[]>(
-        buildViewerContextQuery(studentId)
-      );
-      return viewer ?? null;
-    },
-
     async findSearchCriteria(studentId) {
       const profile = await client.profile.findUnique({
         where: { studentId },
         select: { searchPreference: true },
       });
-      return profile ? toDiscoverySearchCriteria(profile.searchPreference) : null;
+      if (!profile) return null;
+      const [extra] = await client.$queryRaw<
+        { preferredCohort: string | null; interestIds: string[] }[]
+      >`
+        SELECT preferred_cohort AS "preferredCohort", interest_ids AS "interestIds"
+        FROM student_private.discovery_preferences WHERE student_id = ${studentId}::uuid
+      `;
+      return {
+        ...toDiscoverySearchCriteria(profile.searchPreference),
+        preferredCohort: extra?.preferredCohort ?? null,
+        interestIds: extra?.interestIds ?? [],
+      };
     },
 
     async updateSearchCriteria(studentId, criteria) {
-      const preference = await client.searchPreference.upsert({
-        where: { studentId },
-        create: { studentId, ...criteria },
-        update: criteria,
+      return client.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT student_id FROM public.profiles WHERE student_id = ${studentId}::uuid FOR UPDATE`;
+        const { preferredCohort, interestIds, ...base } = criteria;
+        if (interestIds?.length) {
+          const count = await tx.interest.count({
+            where: { id: { in: interestIds }, isActive: true },
+          });
+          if (count !== interestIds.length)
+            throw new AppError(422, "An interest is unavailable.");
+        }
+        const current = await tx.searchPreference.findUnique({
+          where: { studentId },
+        });
+        if (
+          (base.minAge ?? current?.minAge ?? 18) >
+          (base.maxAge ?? current?.maxAge ?? 100)
+        ) {
+          throw new AppError(422, "minAge cannot be greater than maxAge.");
+        }
+        const preference = await tx.searchPreference.upsert({
+          where: { studentId },
+          create: { studentId, ...base },
+          update: base,
+        });
+        await tx.$executeRaw`INSERT INTO student_private.discovery_preferences (student_id) VALUES (${studentId}::uuid) ON CONFLICT DO NOTHING`;
+        if (preferredCohort !== undefined)
+          await tx.$executeRaw`UPDATE student_private.discovery_preferences SET preferred_cohort = ${preferredCohort} WHERE student_id = ${studentId}::uuid`;
+        if (interestIds !== undefined)
+          await tx.$executeRaw(
+            Prisma.sql`UPDATE student_private.discovery_preferences SET interest_ids = ${interestIds}::uuid[] WHERE student_id = ${studentId}::uuid`,
+          );
+        const [extra] = await tx.$queryRaw<
+          { preferredCohort: string | null; interestIds: string[] }[]
+        >`
+          SELECT preferred_cohort AS "preferredCohort", interest_ids AS "interestIds" FROM student_private.discovery_preferences WHERE student_id = ${studentId}::uuid
+        `;
+        return {
+          ...toDiscoverySearchCriteria(preference),
+          preferredCohort: extra?.preferredCohort ?? null,
+          interestIds: extra?.interestIds ?? [],
+        };
       });
-      return toDiscoverySearchCriteria(preference);
     },
 
     findFeed(studentId, criteria, limit, offset) {
       return client.$queryRaw<DiscoveryFeedRow[]>(
-        buildDiscoveryFeedQuery(studentId, criteria, limit, offset)
+        buildDiscoveryFeedQuery(studentId, criteria, limit, offset),
       );
     },
   };

@@ -116,6 +116,14 @@ describe('Realtime WebSocket', () => {
       });
       assert.equal((await rejected).message, 'Unauthorized');
       assert.equal(receivedByA, false);
+
+      const disconnected = new Promise<void>((resolve) => {
+        clientB.once('disconnect', () => resolve());
+      });
+      publisher.disconnectUser?.(userB);
+      await disconnected;
+      assert.equal(clientB.connected, false);
+      assert.equal(clientA.connected, true);
     } finally {
       clientA.disconnect();
       clientB.disconnect();

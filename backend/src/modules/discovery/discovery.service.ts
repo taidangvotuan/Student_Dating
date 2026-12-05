@@ -49,16 +49,6 @@ export function createDiscoveryService(repository: DiscoveryRepository) {
 
   async function getDiscoveryFeed(studentId: string, limit: number, offset: number) {
     const criteria = await loadSearchCriteria(studentId);
-    const viewer = await repository.findViewerContext(studentId);
-
-    if (!viewer) {
-      throw new AppError(404, 'Profile not found.');
-    }
-
-    if (criteria.maxDistanceKm !== null && (viewer.latitude === null || viewer.longitude === null)) {
-      throw new AppError(422, 'A location is required when maxDistanceKm is set.');
-    }
-
     const rows = await repository.findFeed(studentId, criteria, limit + 1, offset);
     const hasMore = rows.length > limit;
 

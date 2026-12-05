@@ -22,7 +22,14 @@ export function createProfileService(repository: ProfileRepository) {
       action: 'profile.retrieved',
       studentId,
     });
-    return profile;
+    return {
+      ...profile,
+      searchPreference: profile.searchPreference && {
+        ...profile.searchPreference,
+        maxDistanceKm: null,
+        verifiedOnly: true,
+      },
+    };
   }
 
   async function updateProfile(studentId: string, body: UpdateProfileBody) {
@@ -31,17 +38,13 @@ export function createProfileService(repository: ProfileRepository) {
     }
 
     const updateData: Parameters<ProfileRepository['updateProfile']>[1] = {
-      ...(body.fullName !== undefined && { fullName: body.fullName }),
-      ...(body.birthDate !== undefined && { birthDate: new Date(body.birthDate) }),
-      ...(body.gender !== undefined && { gender: body.gender }),
-      ...(body.bio !== undefined && { bio: body.bio }),
-      ...(body.faculty !== undefined && { faculty: body.faculty }),
-      ...(body.cohort !== undefined && { cohort: body.cohort }),
-      ...(body.connectionGoal !== undefined && { connectionGoal: body.connectionGoal }),
-      ...(body.visibility !== undefined && { visibility: body.visibility }),
+      ...body,
     };
 
-    const updatedProfile = await repository.updateProfile(studentId, updateData);
+    const updatedProfile = await repository.updateProfile(
+      studentId,
+      updateData
+    );
     logger.info('[Profile Service] Update profile success', {
       action: 'profile.updated',
       studentId,
@@ -52,7 +55,7 @@ export function createProfileService(repository: ProfileRepository) {
 
   async function setInterests(
     studentId: string,
-    { interestIds }: UpdateInterestsBody
+    { interestIds, hiddenInterestIds = [] }: UpdateInterestsBody
   ) {
     if (!(await repository.hasProfile(studentId))) {
       throw new AppError(404, 'Profile not found.');
@@ -62,10 +65,13 @@ export function createProfileService(repository: ProfileRepository) {
     const validCount = await repository.countActiveInterests(uniqueIds);
 
     if (validCount !== uniqueIds.length) {
-      throw new AppError(422, 'One or more interest IDs are invalid or inactive.');
+      throw new AppError(
+        422,
+        'One or more interest IDs are invalid or inactive.'
+      );
     }
 
-    await repository.replaceInterests(studentId, uniqueIds);
+    await repository.replaceInterests(studentId, uniqueIds, hiddenInterestIds);
     logger.info('[Profile Service] Set interests success', {
       action: 'profile.interests.updated',
       studentId,
@@ -74,12 +80,19 @@ export function createProfileService(repository: ProfileRepository) {
     return getProfile(studentId);
   }
 
-  async function upsertPreferences(studentId: string, body: UpdatePreferencesBody) {
+  async function upsertPreferences(
+    studentId: string,
+    body: UpdatePreferencesBody
+  ) {
     if (!(await repository.hasProfile(studentId))) {
       throw new AppError(404, 'Profile not found.');
     }
 
-    const preferences = await repository.upsertPreferences(studentId, body);
+    const preferences = await repository.upsertPreferences(studentId, {
+      ...body,
+      maxDistanceKm: null,
+      verifiedOnly: true,
+    });
     logger.info('[Profile Service] Upsert preferences success', {
       action: 'profile.preferences.updated',
       studentId,

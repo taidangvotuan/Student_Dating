@@ -4,6 +4,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "test": "node --import tsx --test test/*.test.ts",
+    "test:integration": "node --import tsx test/integration/admin.acceptance.ts && node --import tsx test/integration/core.acceptance.ts && node --import tsx test/integration/matching.acceptance.ts && node --import tsx test/integration/lifecycle-race.acceptance.ts",
     "db:check": "node --env-file=.env --import tsx src/database/check-database.ts",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",

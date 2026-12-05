@@ -3,8 +3,8 @@ import { z } from 'zod';
 
 const ReportContextSchema = z
   .object({
-    type: z.enum(['PROFILE', 'MESSAGE', 'CONVERSATION', 'INTERACTION', 'MATCH', 'OTHER']),
-    id: z.string().uuid().optional(),
+    type: z.enum(['PROFILE', 'IMAGE', 'MESSAGE', 'CONVERSATION', 'INTERACTION', 'MATCH', 'OTHER']),
+    id: z.string().uuid().transform(value => value.toLowerCase()).optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
@@ -19,7 +19,7 @@ const HttpsUrlSchema = z
 
 export const CreateReportSchema = z
   .object({
-    reportedStudentId: z.string().uuid(),
+    reportedStudentId: z.string().uuid().transform(value => value.toLowerCase()),
     reasonCategory: z.enum([
       ReportReasonCategory.QUAY_ROI,
       ReportReasonCategory.NOI_DUNG_KHONG_PHU_HOP,
@@ -30,12 +30,12 @@ export const CreateReportSchema = z
     ]),
     reasonNote: z.string().trim().min(1).max(2000).optional(),
     context: ReportContextSchema.optional(),
-    evidenceUrls: z.array(HttpsUrlSchema).min(1).max(5),
+    evidenceUrls: z.array(HttpsUrlSchema).max(5).optional(),
   })
   .strict();
 
 export const ReportIdParamsSchema = z.object({
-  reportId: z.string().uuid(),
+  reportId: z.string().uuid().transform(value => value.toLowerCase()),
 });
 
 export const ListReportsQuerySchema = z.object({
@@ -48,7 +48,8 @@ export const ListReportsQuerySchema = z.object({
     ])
     .optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
-  cursor: z.string().uuid().optional(),
+  cursor: z.string().uuid().transform(value => value.toLowerCase()).optional(),
+  scope: z.enum(['mine', 'unassigned']).default('mine'),
 });
 
 export const ReviewReportSchema = z
@@ -59,11 +60,26 @@ export const ReviewReportSchema = z
       ReportStatus.BAC_BO,
     ]),
     decision: z.string().trim().min(1).max(2000).optional(),
-    action: z.string().trim().min(1).max(2000).optional(),
+    moderationAction: z.enum(['CLOSE', 'WARN', 'HIDE_CONTENT', 'SUSPEND', 'BAN']).optional(),
+    version: z.iso.datetime(),
+    endsAt: z.iso.datetime().optional(),
     note: z.string().trim().min(1).max(2000).optional(),
   })
   .strict()
   .superRefine((value, context) => {
+    if (value.moderationAction === 'SUSPEND' && (!value.endsAt || Date.parse(value.endsAt) <= Date.now())) {
+      context.addIssue({ code: 'custom', path: ['endsAt'], message: 'Suspension requires a future expiration.' });
+    }
+    if (value.endsAt && value.moderationAction !== 'SUSPEND') {
+      context.addIssue({ code: 'custom', path: ['endsAt'], message: 'Only suspensions may expire.' });
+    }
+    if (value.moderationAction && value.status !== ReportStatus.DA_XU_LY) {
+      context.addIssue({
+        code: 'custom',
+        path: ['moderationAction'],
+        message: 'Moderation actions require a resolved report.',
+      });
+    }
     if (value.status === ReportStatus.DA_XU_LY) {
       if (!value.decision) {
         context.addIssue({
@@ -72,10 +88,10 @@ export const ReviewReportSchema = z
           message: 'A decision is required when resolving a report.',
         });
       }
-      if (!value.action) {
+      if (!value.moderationAction) {
         context.addIssue({
           code: 'custom',
-          path: ['action'],
+          path: ['moderationAction'],
           message: 'An action is required when resolving a report.',
         });
       }

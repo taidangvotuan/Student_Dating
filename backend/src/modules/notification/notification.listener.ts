@@ -1,12 +1,6 @@
 import { logger } from '../../shared/logger/logger.js';
 import type { EventBus } from '../../shared/events/event-bus.js';
 import {
-  matchingEventBus,
-  type MatchingEvents,
-  type MatchCreatedEvent,
-  type MatchCancelledEvent,
-} from '../../shared/events/matching.events.js';
-import {
   userEventBus,
   type UserEvents,
   type VerificationReviewedEvent,
@@ -23,7 +17,7 @@ import {
 
 type NotificationListenerService = Pick<
   NotificationService,
-  'notifyMatchCreated' | 'notifyMatchCancelled' | 'notifyVerificationReviewed'
+  'notifyVerificationReviewed'
 > &
   Partial<Pick<NotificationService, 'notifyVerificationSubmitted'>>;
 
@@ -38,49 +32,10 @@ const defaultReportError: ErrorReporter = (eventName, payload, error) => {
 };
 
 export function registerNotificationListener(
-  matchingBus: EventBus<MatchingEvents> = matchingEventBus,
-  userBusOrService?: EventBus<UserEvents> | NotificationListenerService,
-  serviceArg?: NotificationListenerService | ErrorReporter,
-  reportErrorArg?: ErrorReporter
+  userBus: EventBus<UserEvents> = userEventBus,
+  service: NotificationListenerService = notificationService,
+  reportError: ErrorReporter = defaultReportError
 ): () => void {
-  let userBus: EventBus<UserEvents> = userEventBus;
-  let service: NotificationListenerService = notificationService;
-  let reportError: ErrorReporter = defaultReportError;
-
-  if (
-    userBusOrService &&
-    'subscribe' in userBusOrService &&
-    typeof userBusOrService.subscribe === 'function'
-  ) {
-    userBus = userBusOrService as EventBus<UserEvents>;
-    if (serviceArg && typeof serviceArg === 'object') {
-      service = serviceArg as NotificationListenerService;
-    }
-    if (reportErrorArg) {
-      reportError = reportErrorArg;
-    }
-  } else if (userBusOrService) {
-    service = userBusOrService as NotificationListenerService;
-    if (typeof serviceArg === 'function') {
-      reportError = serviceArg as ErrorReporter;
-    }
-  }
-
-  const unsubscribeCreated = matchingBus.subscribe(
-    'matching.match-created',
-    (event: MatchCreatedEvent) => {
-      logger.info('[Notification Listener] Handle matching.match-created event', {
-        action: 'matching.match-created',
-        matchId: event.matchId
-      });
-      void service
-        .notifyMatchCreated(event.matchId, event.studentAId, event.studentBId)
-        .catch((error: unknown) => {
-          reportError('matching.match-created', event, error);
-        });
-    }
-  );
-
   const unsubscribeVerification = userBus.subscribe(
     'user.verification-reviewed',
     (event: VerificationReviewedEvent) => {
@@ -113,7 +68,6 @@ export function registerNotificationListener(
   );
 
   return () => {
-    unsubscribeCreated();
     unsubscribeVerification();
     unsubscribeVerificationSubmitted();
   };

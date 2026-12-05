@@ -40,5 +40,6 @@ export type RealtimeEvent =
     };
 
 export interface RealtimePublisher {
+  disconnectUser?(userId: string): void;
   publishToUsers(userIds: readonly string[], event: RealtimeEvent): void;
 }

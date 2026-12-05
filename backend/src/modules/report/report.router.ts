@@ -18,6 +18,7 @@ router.get(
   requireRole(UserRole.MODERATOR, UserRole.ADMIN),
   ReportController.getReport
 );
+router.post('/:reportId/claim', requireRole(UserRole.MODERATOR, UserRole.ADMIN), ReportController.claimReport);
 router.patch(
   '/:reportId/status',
   requireRole(UserRole.MODERATOR, UserRole.ADMIN),

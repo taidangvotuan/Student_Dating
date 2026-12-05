@@ -49,8 +49,12 @@ function createRepositoryStub(
       id: conversationId,
       matchId: 'd0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44',
       status: ConversationStatus.HOAT_DONG,
+      canReconnect: false,
+      hasLiked: true,
+      isBlockedByMe: false,
       participants: [],
       lastReadAt: null,
+      otherLastReadAt: null,
       latestMessage: null,
       unreadCount: 0,
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -335,14 +339,14 @@ describe('Chat service', () => {
         params: { conversationId },
         body: { body: ' Hello ', senderId: 'attacker-id' },
         user: { id: userId },
-      } as Request;
+      } as unknown as Request;
       const res = {
         status: () => res,
         json: (body: unknown) => {
           responses.push(body);
           return res;
         },
-      } as Response;
+      } as unknown as Response;
       const next = (error?: unknown) => {
         if (error) throw error;
       };
@@ -366,6 +370,101 @@ describe('Chat service', () => {
   });
 
   describe('Chat repository', () => {
+    it('preserves message history after unmatch while exposing only the viewer reconnect choice', async () => {
+      const oldMessage = { id: messageId, body: 'Earlier message', senderId: recipientId };
+      const repository = createChatRepository({
+        $queryRaw: async (query: { sql: string; values: readonly unknown[] }) => {
+          assert.match(query.sql, /own_like\.actor_id = \?::uuid/);
+          assert.ok(query.values.includes(userId));
+          assert.match(query.sql, /student_a\.account_status = 'HOAT_DONG'/);
+          assert.match(query.sql, /student_private\.is_pilot_member/);
+          assert.match(query.sql, /NOT EXISTS[\s\S]*public\.blocks/);
+          return [{ matchId: 'match-id', canReconnect: true, hasLiked: false, isBlockedByMe: false }];
+        },
+        conversation: {
+          findFirst: async () => ({
+            id: conversationId,
+            matchId: 'match-id',
+            status: ConversationStatus.KHONG_HOAT_DONG,
+            match: {
+              studentA: { studentId: userId, fullName: 'Current user' },
+              studentB: { studentId: recipientId, fullName: 'Other user' },
+            },
+            reads: [], messages: [],
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+          }),
+        },
+        message: { count: async () => 0, findMany: async () => [oldMessage] },
+      } as unknown as PrismaClient);
+      const conversation = await repository.getConversation(userId, conversationId);
+      assert.equal(conversation?.status, ConversationStatus.KHONG_HOAT_DONG);
+      assert.equal(conversation?.canReconnect, true);
+      assert.equal(conversation?.hasLiked, false);
+      assert.equal(conversation?.isBlockedByMe, false);
+      assert.deepEqual((await repository.listMessages(userId, conversationId, 20))?.messages, [oldMessage]);
+    });
+
+    for (const action of ['send', 'delete'] as const) {
+      it(`rejects ${action} when unmatch commits before the pair lock is acquired`, async () => {
+        let locked = false;
+        let writes = 0;
+        const transaction = {
+          $queryRaw: async (query: TemplateStringsArray) => {
+            assert.match(query.join(''), /pg_advisory_xact_lock/);
+            locked = true;
+            return [];
+          },
+          conversation: {
+            findFirst: async () => ({
+              id: conversationId,
+              status: locked ? ConversationStatus.KHONG_HOAT_DONG : ConversationStatus.HOAT_DONG,
+              match: { studentAId: userId, studentBId: recipientId, status: locked ? 'DA_HUY' : 'DA_GHEP_DOI' },
+            }),
+            updateMany: async () => { writes++; return { count: 1 }; },
+          },
+          message: {
+            create: async () => { writes++; },
+            updateMany: async () => { writes++; },
+          },
+        };
+        const repository = createChatRepository({
+          $transaction: (operation: (tx: typeof transaction) => Promise<unknown>) => operation(transaction),
+        } as unknown as PrismaClient);
+        const result = action === 'send'
+          ? await repository.sendMessage(userId, conversationId, 'No longer allowed')
+          : await repository.deleteMessage(userId, conversationId, messageId);
+        assert.deepEqual(result, { kind: 'inactive' });
+        assert.equal(writes, 0);
+      });
+    }
+
+    for (const blocked of [false, true]) {
+      it(`updates only the private read marker for ${blocked ? 'blocked' : 'unmatched'} history`, async () => {
+        let reads = 0;
+        const transaction = {
+          $queryRaw: async () => [],
+          block: { findFirst: async () => blocked ? { blockerId: recipientId } : null },
+          conversation: {
+            findFirst: async () => ({
+              id: conversationId,
+              status: blocked ? ConversationStatus.HOAT_DONG : ConversationStatus.KHONG_HOAT_DONG,
+              match: { studentAId: userId, studentBId: recipientId, status: blocked ? 'DA_GHEP_DOI' : 'DA_HUY' },
+            }),
+          },
+          conversationRead: { upsert: async () => { reads++; } },
+        };
+        const repository = createChatRepository({
+          $transaction: (operation: (tx: typeof transaction) => Promise<unknown>) => operation(transaction),
+        } as unknown as PrismaClient);
+        const service = createChatService(repository, {
+          publishToUsers: () => assert.fail('Read-only history must not send read receipts'),
+        });
+        assert.equal((await service.markRead(userId, conversationId)).studentId, userId);
+        assert.equal(reads, 1);
+      });
+    }
+
     it('creates or reactivates a conversation with a single upsert', async () => {
       let upsertArgs: unknown;
       const repository = createChatRepository({
@@ -426,7 +525,13 @@ describe('Chat service', () => {
             findMany: (args: unknown) => Promise<unknown[]>;
           };
           message: { groupBy: () => Promise<unknown[]> };
+          $queryRaw: () => Promise<unknown[]>;
         }) => Promise<unknown>) => operation({
+          $queryRaw: async (sql: { sql?: string }) => sql.sql ? [{
+            publicNameA: "Alias A", publicNameB: "Alias B",
+            matchId: 'd0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44',
+            canReconnect: false, hasLiked: true, isBlockedByMe: false,
+          }] : [],
           conversation: {
             aggregate: async () => ({ _max: { updatedAt: new Date('2026-01-02T00:00:00.000Z') } }),
             findMany: async (args: unknown) => {
@@ -455,7 +560,7 @@ describe('Chat service', () => {
       assert.deepEqual(query, {
         where: {
           AND: [
-            { match: { is: { OR: [{ studentAId: userId }, { studentBId: userId }] } } },
+            { match: { is: { OR: [{ studentAId: userId }, { studentBId: userId }] } }, id: { notIn: [] } },
             { updatedAt: { lte: new Date('2026-01-02T00:00:00.000Z') } },
           ],
         },
@@ -469,8 +574,8 @@ describe('Chat service', () => {
           updatedAt: true,
           match: {
             select: {
-              studentA: { select: { studentId: true, fullName: true } },
-              studentB: { select: { studentId: true, fullName: true } },
+              studentA: { select: { studentId: true } },
+              studentB: { select: { studentId: true } },
             },
           },
           reads: {
@@ -487,7 +592,11 @@ describe('Chat service', () => {
         },
       });
       assert.equal(page.conversations[0]?.participant.id, 'e0eebc99-9c0b-4ef8-bb6d-6bb9bd380a55');
+      assert.equal(page.conversations[0]?.participant.fullName, 'Alias B');
       assert.equal(page.conversations[0]?.unreadCount, 2);
+      assert.equal(page.conversations[0]?.canReconnect, false);
+      assert.equal(page.conversations[0]?.hasLiked, true);
+      assert.equal(page.conversations[0]?.isBlockedByMe, false);
       assert.equal(page.nextCursor, null);
     });
 
@@ -531,6 +640,8 @@ describe('Chat service', () => {
         deletedAt: null,
       };
       const transaction = {
+        $queryRaw: async () => [{ role: 'USER' }],
+        block: { findFirst: async () => null },
         conversation: {
           findFirst: async () => ({
             id: conversationId,
@@ -615,8 +726,8 @@ describe('Chat service', () => {
           updatedAt: true,
           match: {
             select: {
-              studentA: { select: { studentId: true, fullName: true } },
-              studentB: { select: { studentId: true, fullName: true } },
+              studentA: { select: { studentId: true } },
+              studentB: { select: { studentId: true } },
             },
           },
           reads: {
@@ -669,10 +780,13 @@ describe('Chat service', () => {
         deletedAt: null,
       };
       const transaction = {
+        $queryRaw: async () => [{ role: 'USER' }],
+        block: { findFirst: async () => null },
         conversation: {
           findFirst: async () => ({
             id: conversationId,
-            match: { studentAId: userId, studentBId: recipientId },
+            status: ConversationStatus.HOAT_DONG,
+            match: { studentAId: userId, studentBId: recipientId, status: 'DA_GHEP_DOI' },
           }),
           update: async () => ({}),
         },
@@ -701,10 +815,13 @@ describe('Chat service', () => {
     it('upserts the read marker for the authenticated participant only', async () => {
       let upsertArgs: unknown;
       const transaction = {
+        $queryRaw: async () => [{ role: 'USER' }],
+        block: { findFirst: async () => null },
         conversation: {
           findFirst: async () => ({
             id: conversationId,
-            match: { studentAId: userId, studentBId: recipientId },
+            status: ConversationStatus.HOAT_DONG,
+            match: { studentAId: userId, studentBId: recipientId, status: 'DA_GHEP_DOI' },
           }),
         },
         conversationRead: {
@@ -756,7 +873,10 @@ describe('Chat service', () => {
       };
       let listQuery: unknown;
       let stale = false;
+      let hiddenIds: string[] = [];
       const transaction = {
+        $queryRaw: async (sql: TemplateStringsArray | { sql: string }) =>
+          Array.isArray(sql) ? hiddenIds.map((id) => ({ id })) : [],
         conversation: {
           aggregate: async () => ({ _max: { updatedAt: first.updatedAt } }),
           count: async () => stale ? 1 : 0,
@@ -779,10 +899,13 @@ describe('Chat service', () => {
       const cursor = page.nextCursor;
 
       assert.ok(cursor);
-      assert.deepEqual(JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')), {
+      const payload = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+      assert.match(payload.visibilityFingerprint, /^[a-f0-9]{64}$/);
+      assert.deepEqual(payload, {
         id: first.id,
         activityAt: first.updatedAt.toISOString(),
         snapshotAt: first.updatedAt.toISOString(),
+        visibilityFingerprint: payload.visibilityFingerprint,
       });
 
       await repository.listConversations(userId, 1, cursor);
@@ -798,6 +921,18 @@ describe('Chat service', () => {
         repository.listConversations(userId, 1, cursor),
         (error: unknown) => error instanceof AppError && error.statusCode === 409
       );
+      stale = false;
+      // Hiding/restoring affects membership even when every conversation updatedAt stays unchanged.
+      hiddenIds = [second.id];
+      await assert.rejects(repository.listConversations(userId, 1, cursor),
+        (error: unknown) => error instanceof AppError && error.statusCode === 409);
+      const afterHide = await repository.listConversations(userId, 1);
+      assert.ok(afterHide.nextCursor);
+      hiddenIds = [];
+      await assert.rejects(repository.listConversations(userId, 1, afterHide.nextCursor),
+        (error: unknown) => error instanceof AppError && error.statusCode === 409);
+      await assert.rejects(repository.listConversations(userId, 1, cursor, true),
+        (error: unknown) => error instanceof AppError && error.statusCode === 409);
     });
   });
 
@@ -825,6 +960,12 @@ describe('Chat service', () => {
       service.deleteMessage(userId, conversationId, messageId),
       (error: unknown) => error instanceof AppError && error.statusCode === 403
     );
+  });
+
+  it('returns a conflict when deleting from read-only history', async () => {
+    const service = createChatService(createRepositoryStub({ deleteMessage: async () => ({ kind: 'inactive' }) }));
+    await assert.rejects(service.deleteMessage(userId, conversationId, messageId),
+      (error: unknown) => error instanceof AppError && error.statusCode === 409);
   });
 
   it('returns an existing tombstone when a deleted message is deleted again', async () => {

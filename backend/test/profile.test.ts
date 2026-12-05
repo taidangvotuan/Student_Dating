@@ -5,12 +5,12 @@ import {
   UpdatePreferencesSchema,
   UpdateInterestsSchema,
 } from '../src/modules/profile/profile.schemas.js';
-import {
-  createProfileService,
-} from '../src/modules/profile/profile.service.js';
+import { createProfileService } from '../src/modules/profile/profile.service.js';
 import type { ProfileRepository } from '../src/modules/profile/profile.repository.js';
 import { AppError } from '../src/shared/errors/AppError.js';
 import { captureInfoLogs } from './helpers/capture-logger.js';
+import { createProfileRepository as createDatabaseProfileRepository } from '../src/modules/profile/profile.repository.js';
+import type { PrismaClient } from '@prisma/client';
 
 function createProfileRepository(
   overrides: Partial<ProfileRepository> = {}
@@ -39,7 +39,9 @@ describe('Profile Module', () => {
       if (!result.success) {
         assert.ok(
           result.error.issues.some((issue) =>
-            issue.message.includes('At least one profile field must be provided')
+            issue.message.includes(
+              'At least one profile field must be provided'
+            )
           )
         );
       }
@@ -47,9 +49,8 @@ describe('Profile Module', () => {
 
     it('should accept valid partial update fields', () => {
       const result = UpdateProfileSchema.safeParse({
-        fullName: 'Nguyen Van A',
+        displayName: 'Nguyen Van A',
         visibility: 'CON_HOAT_DONG',
-        birthDate: '2001-08-20',
       });
       assert.equal(result.success, true);
     });
@@ -61,21 +62,50 @@ describe('Profile Module', () => {
       assert.equal(result.success, false);
     });
 
-    it('should reject invalid birthDate format', () => {
+    it('does not allow changes to the date of birth', () => {
       const result = UpdateProfileSchema.safeParse({
-        birthDate: '20-08-2001',
+        birthDate: '2001-08-20',
+        fullName: 'Valid name',
       });
       assert.equal(result.success, false);
+    });
+
+    it('rejects all trusted identity and moderation fields', () => {
+      for (const field of [
+        'fullName',
+        'birthDate',
+        'faculty',
+        'cohort',
+        'studentNumber',
+        'approvedRevisionId',
+        'moderationHidden',
+      ]) {
+        assert.equal(
+          UpdateProfileSchema.safeParse({ [field]: 'override' }).success,
+          false
+        );
+      }
     });
   });
 
   describe('UpdatePreferencesSchema Validation', () => {
+    it('rejects a distance limit and disabling verified profiles', () => {
+      assert.equal(
+        UpdatePreferencesSchema.safeParse({ maxDistanceKm: 20 }).success,
+        false
+      );
+      assert.equal(
+        UpdatePreferencesSchema.safeParse({ verifiedOnly: false }).success,
+        false
+      );
+    });
+
     it('should accept valid age range and filters', () => {
       const result = UpdatePreferencesSchema.safeParse({
         minAge: 18,
         maxAge: 25,
         preferredGender: 'Nu',
-        maxDistanceKm: 20,
+        maxDistanceKm: null,
         verifiedOnly: true,
       });
       assert.equal(result.success, true);
@@ -105,6 +135,23 @@ describe('Profile Module', () => {
   });
 
   describe('UpdateInterestsSchema Validation', () => {
+    it('allows privacy only for selected interests', () => {
+      const id = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
+      assert.equal(
+        UpdateInterestsSchema.safeParse({
+          interestIds: [id],
+          hiddenInterestIds: [id],
+        }).success,
+        true
+      );
+      assert.equal(
+        UpdateInterestsSchema.safeParse({
+          interestIds: [],
+          hiddenInterestIds: [id],
+        }).success,
+        false
+      );
+    });
     it('should accept valid array of UUIDs', () => {
       const result = UpdateInterestsSchema.safeParse({
         interestIds: [
@@ -124,26 +171,93 @@ describe('Profile Module', () => {
   });
 
   describe('ProfileService', () => {
+    it('submits a new bio revision without overwriting the approved public profile', async () => {
+      const profileUpdates: unknown[] = [];
+      const statements: string[] = [];
+      const editorial = {
+        displayName: 'Nickname',
+        phone: null,
+        privacy: {},
+        identity: null,
+        approvedRevision: {
+          id: 'approved',
+          bio: 'Approved public bio',
+          avatarAssetId: null,
+          version: 1,
+          status: 'APPROVED',
+          reason: null,
+        },
+        pendingRevision: null,
+      };
+      const db = {
+        async $queryRaw(strings: TemplateStringsArray) {
+          return strings.join('').includes('SELECT id FROM public.students')
+            ? []
+            : [editorial];
+        },
+        async $executeRaw(strings: TemplateStringsArray) {
+          statements.push(strings.join(''));
+          return 1;
+        },
+        profile: {
+          async update(input: { data: unknown }) {
+            profileUpdates.push(input.data);
+            return { studentId: 'student-id', bio: 'Approved public bio' };
+          },
+        },
+        async $transaction<T>(fn: (tx: unknown) => Promise<T>) {
+          return fn(db);
+        },
+      };
+      const repo = createDatabaseProfileRepository(
+        db as unknown as PrismaClient
+      );
+      const result = await repo.updateProfile('student-id', {
+        bio: 'Pending revised bio',
+      });
+      assert.equal(result.bio, 'Approved public bio');
+      assert.deepEqual(profileUpdates, [{}]);
+      assert.ok(
+        statements.some((sql) =>
+          sql.includes('INSERT INTO student_private.profile_revisions')
+        )
+      );
+      assert.ok(
+        statements.some(
+          (sql) =>
+            sql.includes("status='REJECTED'") &&
+            sql.includes("status='PENDING'")
+        )
+      );
+      assert.equal(
+        statements.some((sql) => sql.includes('approved_revision_id=')),
+        false
+      );
+    });
     it('logs profile updates with changed field names, not profile contents', async () => {
       const service = createProfileService(
         createProfileRepository({
           hasProfile: async () => true,
-          updateProfile: async () => ({ studentId: 'student-id' } as never),
+          updateProfile: async () => ({ studentId: 'student-id' }) as never,
         })
       );
 
       const logs = await captureInfoLogs(async () => {
-        await service.updateProfile('student-id', { fullName: 'Private name' });
+        await service.updateProfile('student-id', {
+          displayName: 'Private name',
+        });
       });
 
-      assert.deepEqual(logs, [{
-        message: '[Profile Service] Update profile success',
-        metadata: {
-          action: 'profile.updated',
-          studentId: 'student-id',
-          updatedFields: ['fullName'],
+      assert.deepEqual(logs, [
+        {
+          message: '[Profile Service] Update profile success',
+          metadata: {
+            action: 'profile.updated',
+            studentId: 'student-id',
+            updatedFields: ['displayName'],
+          },
         },
-      }]);
+      ]);
       assert.equal(JSON.stringify(logs).includes('Private name'), false);
     });
 
@@ -167,7 +281,7 @@ describe('Profile Module', () => {
       await assert.rejects(
         () =>
           service.updateProfile('00000000-0000-0000-0000-000000000000', {
-            fullName: 'Test User',
+            displayName: 'Test User',
           }),
         (err: unknown) => {
           assert.ok(err instanceof AppError);

@@ -7,3 +7,8 @@ export const MediaUploadUrlSchema = z
   .strict();
 
 export type MediaUploadUrlBody = z.infer<typeof MediaUploadUrlSchema>;
+
+export const FinalizeMediaSchema = z
+  .object({ assetId: z.string().uuid() })
+  .strict();
+export const MediaAssetParamsSchema = z.object({ assetId: z.string().uuid() });
