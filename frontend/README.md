@@ -2,7 +2,7 @@
 
 A React + TypeScript + Vite MVP for a student dating platform for adults aged **18 and over**. The interface is in Vietnamese and includes demo sign-in and registration, profile setup, discovery and filters, mutual matching, conversations, and notifications.
 
-The frontend currently runs entirely in **demo mode**. No backend, Supabase account, database, Redis instance, or environment file is required.
+The frontend defaults to **demo mode**, which runs without external services. **Pilot mode** uses Supabase Auth, the Student Dating REST API, and Socket.IO.
 
 ## Prerequisites
 
@@ -33,6 +33,25 @@ npm.cmd run dev
 Stop the server with **Ctrl+C**. If port 5173 is busy, stop the process using it or run `npm run dev -- --port 5174` and open the URL printed by Vite.
 
 The integrated MVP is on the `mvp/student-dating` branch. Install dependencies again with `npm ci` after pulling changes to `package-lock.json`. Commit dependency changes together with the lockfile.
+
+## UIT pilot mode
+
+Create a local environment file from `.env.example`. Set `VITE_APP_MODE=pilot`,
+`VITE_API_URL` to the pilot backend origin, and `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_PUBLISHABLE_KEY` to the same staging Supabase project used by the API.
+Set `VITE_PILOT_SUPPORT_URL` to the support page people can use for birth-date
+corrections and account deletion requests. Vite reads these variables at build time.
+Keep the service-role key and database credentials on the server.
+
+Enable email confirmation in Supabase and allow the frontend's `/login` URL as an
+authentication redirect. Sign up with an invited UIT address and open the
+confirmation link in the browser that initiated registration. A verified student
+starts with a hidden profile and can make it discoverable from **Hồ sơ**.
+Authorized moderators can review reports in **Kiểm duyệt**.
+
+For deployment, configure the web host to serve `index.html` for client routes such as
+`/login` and `/chat/:conversationId`. An invalid pilot configuration shows an error on
+screen.
 
 ## Build and preview
 
@@ -68,13 +87,14 @@ Registration accepts a student email ending in `.edu.vn`, a password of at least
 | `npm run typecheck` | Run TypeScript checks |
 | `npm run lint` | Run ESLint |
 | `npm test` | Run the domain and storage tests with Vitest |
-| `npm run test:e2e` | Run browser acceptance tests at mobile and desktop sizes |
+| `npm run test:e2e` | Run demo browser acceptance tests at mobile and desktop sizes |
+| `npm run test:e2e:pilot` | Run pilot browser tests against mocked Auth and REST services |
 | `npm run format` | Format source code and test configuration |
 | `npm run format:check` | Check formatting without modifying files |
 
 Run build, lint, unit tests, and the relevant browser tests before handing off UI changes.
 
-Playwright starts Vite automatically on port 5173 and tests **390 × 844** and **1440 × 1000**. On Windows it defaults to the installed Microsoft Edge browser. On other systems, install Chromium first:
+Demo Playwright starts its own Vite instance on port 45173 and tests **390 × 844** and **1440 × 1000**. On Windows it defaults to the installed Microsoft Edge browser. On other systems, install Chromium first:
 
 ```sh
 npx playwright install chromium
@@ -97,7 +117,8 @@ src/
   app/          Router and demo state provider
   components/   Shared controls, navigation, dialogs, and profile cards
   mocks/        Fictional profiles, interests, and seeded reciprocal likes
-  pages/        Auth, discovery, profile, chat, and notification screens
+  pages/        Demo auth, discovery, profile, chat, and notification screens
+  pilot/        Pilot screens, session state, REST client, and Socket.IO integration
   services/     Data models, validation, persistence, and domain operations
   styles/       Shared styles and responsive layouts
 public/images/  Local sample portraits
@@ -107,13 +128,13 @@ Keep fixtures in `src/mocks/` and data operations in `src/services/` rather than
 
 ## Demo storage and backend boundaries
 
-**Every feature currently uses simulated data. No requests are sent to the backend.** Sign-in validates input format only; it does not authenticate credentials. Registration does not create a real account. Do not enter a real password.
+**Demo mode uses simulated data and runs in the browser.** Sign-in validates input format only; it does not authenticate credentials. Registration does not create a real account. Do not enter a real password.
 
 Demo progress uses the versioned localStorage key `student-dating:demo:v1`: profile data, interactions, conversations, messages, notifications, and the demo session. Passwords and authentication tokens are never persisted. Zod strips unknown fields. Invalid stored data falls back to a fresh demo. When browser storage is unavailable, the UI reports that progress lasts only for the current session. Multiple tabs do not synchronize live.
 
 Sample portraits, locations, verification badges, reciprocal likes, and the first incoming chat message are illustrative. Real uploads, OTP verification, location services, online presence, automatic replies, attachments, and push notifications are not implemented.
 
-For future integration, follow the repository contracts:
+Pilot mode follows these backend contracts:
 
 - [Architecture](../docs/architecture.md)
 - [API reference](../docs/API.md)
@@ -122,7 +143,6 @@ For future integration, follow the repository contracts:
 
 Real authentication belongs to Supabase Auth on the client. Profile and interaction operations use the REST API. Real matching is asynchronous: wait for `matching.match.created`, then refresh conversations through REST rather than deriving a match from the like response. Send messages through REST; Socket.IO delivers updates, with REST refresh after reconnect. The server remains responsible for membership, blocking, and active-match checks.
 
-`.env.example` reserves variables for future integration; the current MVP does not read them. Never put a Supabase service-role key or database credentials in the frontend.
 
 ## Design and assets
 
