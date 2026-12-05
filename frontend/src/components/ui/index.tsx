@@ -7,13 +7,18 @@ import {
   type ReactNode,
   type SelectHTMLAttributes,
 } from "react";
-import { Heart, X, Sparkles } from "lucide-react";
+import { Heart, X, Compass } from "lucide-react";
 
 export function Brand() {
   return (
     <span className="brand">
       <span className="brand-mark">
-        <Heart size={23} fill="currentColor" />
+        <Heart
+          size={16}
+          strokeWidth={2.2}
+          fill="currentColor"
+          aria-hidden="true"
+        />
       </span>
       <span>
         student<span className="brand-light">dating</span>
@@ -125,7 +130,7 @@ export function Modal({
       <header className="modal-header">
         <h2 id={id}>{title}</h2>
         <Button variant="ghost" aria-label="Đóng hộp thoại" onClick={onClose}>
-          <X size={20} />
+          <X size={18} aria-hidden="true" />
         </Button>
       </header>
       {children}
@@ -144,8 +149,8 @@ export function EmptyState({
 }) {
   return (
     <div className="empty-state">
-      <span className="empty-icon">
-        <Sparkles size={30} />
+      <span className="empty-icon" aria-hidden="true">
+        <Compass size={22} strokeWidth={1.5} />
       </span>
       <h2>{title}</h2>
       <p>{description}</p>

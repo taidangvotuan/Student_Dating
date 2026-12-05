@@ -9,13 +9,13 @@ export default function DemoControls() {
   const { update } = useDemo();
   const navigate = useNavigate();
   const [reset, setReset] = useState(false);
+
   return (
-    <section className="panel mobile-demo-controls">
-      <h2>Trải nghiệm demo</h2>
-      <p>Dữ liệu chỉ được lưu trên trình duyệt này.</p>
+    <section className="mobile-demo-controls" aria-label="Phiên dùng thử">
+      <p>Dữ liệu dùng thử chỉ lưu trên trình duyệt này.</p>
       <div className="demo-control-buttons">
         <Button variant="secondary" onClick={() => setReset(true)}>
-          <RotateCcw size={16} />
+          <RotateCcw size={15} aria-hidden="true" />
           Đặt lại demo
         </Button>
         <Button
@@ -25,13 +25,15 @@ export default function DemoControls() {
             navigate("/login");
           }}
         >
-          <LogOut size={16} />
+          <LogOut size={15} aria-hidden="true" />
           Thoát trải nghiệm
         </Button>
       </div>
       {reset && (
         <Modal title="Bắt đầu lại trải nghiệm?" onClose={() => setReset(false)}>
-          <p>Hồ sơ đã sửa, tin nhắn và lượt tương tác demo sẽ được đặt lại.</p>
+          <p>
+            Hồ sơ, tin nhắn và lượt tương tác thử nghiệm sẽ quay về mặc định.
+          </p>
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setReset(false)}>
               Giữ tiến độ

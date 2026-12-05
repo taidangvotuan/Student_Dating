@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowUpRight, Bell, CheckCheck, Heart, X } from "lucide-react";
+import { CheckCheck, X } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
 import { candidateById } from "../../mocks/data";
 import { dateLabel, openNotification, timeLabel } from "../../services/chat";
@@ -14,24 +14,19 @@ export default function NotificationsPage() {
   const items = state.notifications.filter(
     (item) => !onlyUnread || !item.readAt,
   );
+
   function open(id: string) {
     const result = openNotification(state, id);
     update(() => result.state);
     if (result.conversationId) navigate(`/chat/${result.conversationId}`);
   }
+
   return (
     <>
       <div className="page-heading">
         <div>
-          <span className="eyebrow">NHỮNG ĐIỀU DỄ THƯƠNG VỪA ĐẾN</span>
-          <h1>
-            Thông báo<span className="heading-dot">.</span>
-          </h1>
-          <p>
-            {unread
-              ? `Bạn có ${unread} thông báo chưa đọc. Có người muốn làm quen đấy!`
-              : "Mọi kết nối mới, được gửi đến bạn ở đây."}
-          </p>
+          <h1>Thông báo</h1>
+          <p>{unread ? `${unread} chưa đọc` : "Đã xem tất cả thông báo."}</p>
         </div>
         <Button
           variant="secondary"
@@ -44,10 +39,10 @@ export default function NotificationsPage() {
                 readAt: item.readAt || new Date().toISOString(),
               })),
             }));
-            notify("Đã đánh dấu tất cả thông báo là đã đọc.");
+            notify("Đã đánh dấu tất cả là đã đọc.");
           }}
         >
-          <CheckCheck size={17} /> Đọc tất cả
+          <CheckCheck size={16} aria-hidden="true" /> Đọc tất cả
         </Button>
       </div>
       <section className="notifications-panel panel">
@@ -58,7 +53,7 @@ export default function NotificationsPage() {
             aria-pressed={!onlyUnread}
             onClick={() => setOnlyUnread(false)}
           >
-            Tất cả <span>{state.notifications.length}</span>
+            Tất cả <span>({state.notifications.length})</span>
           </button>
           <button
             type="button"
@@ -66,16 +61,17 @@ export default function NotificationsPage() {
             aria-pressed={onlyUnread}
             onClick={() => setOnlyUnread(true)}
           >
-            Chưa đọc <span>{unread}</span>
+            Chưa đọc <span>({unread})</span>
           </button>
         </div>
         {items.length ? (
           <ul className="notification-list">
-            {items.map((item) => {
+            {items.map((item, index) => {
               const person = candidateById(item.actorId);
               return (
                 <li
                   className={`notification-item ${item.readAt ? "" : "unread"}`}
+                  style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
                   key={item.id}
                 >
                   <button
@@ -84,15 +80,11 @@ export default function NotificationsPage() {
                   >
                     <span className="notification-avatar">
                       <img src={person?.avatar} alt="" />
-                      <span>
-                        <Heart size={11} fill="currentColor" />
-                      </span>
                     </span>
                     <span className="notification-copy">
                       <strong>Bạn có một kết nối mới!</strong>
                       <span>
                         {person?.fullName || "Một người bạn"} cũng thích bạn.
-                        Bắt đầu câu chuyện của hai bạn nhé.
                       </span>
                       <small>
                         <time dateTime={item.createdAt}>
@@ -101,9 +93,6 @@ export default function NotificationsPage() {
                         </time>{" "}
                         · {item.readAt ? "Đã đọc" : "Chưa đọc"}
                       </small>
-                      <span className="notification-cta">
-                        Mở cuộc trò chuyện <ArrowUpRight size={13} />
-                      </span>
                     </span>
                   </button>
                   <Button
@@ -116,10 +105,10 @@ export default function NotificationsPage() {
                           (n) => n.id !== item.id,
                         ),
                       }));
-                      notify("Đã ẩn thông báo khỏi hộp thư demo.");
+                      notify("Đã ẩn thông báo.");
                     }}
                   >
-                    <X size={16} />
+                    <X size={16} aria-hidden="true" />
                   </Button>
                 </li>
               );
@@ -128,23 +117,16 @@ export default function NotificationsPage() {
         ) : (
           <EmptyState
             title={
-              onlyUnread
-                ? "Bạn đã đọc hết thông báo"
-                : "Một chút yên tĩnh cũng thật dễ chịu"
+              onlyUnread ? "Bạn đã đọc hết thông báo" : "Chưa có thông báo"
             }
             description={
               onlyUnread
-                ? "Khi có kết nối mới, chúng mình sẽ báo bạn tại đây."
-                : "Chưa có thông báo. Tiếp tục khám phá để gặp người cùng nhịp nhé."
+                ? "Không còn thông báo nào chưa xem."
+                : "Kết nối và tin nhắn mới sẽ hiện tại đây."
             }
-          >
-            <Bell size={18} />
-          </EmptyState>
+          />
         )}
       </section>
-      <p className="notification-footer">
-        <Heart size={13} /> Mỗi thông báo có thể là khởi đầu của một câu chuyện.
-      </p>
     </>
   );
 }
