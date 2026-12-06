@@ -1,4 +1,4 @@
-name: Backend CI and Container
+name: Student Dating CI and Container
 
 on:
   pull_request:
@@ -6,11 +6,15 @@ on:
       - main
     paths:
       - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/backend-ci.yml'
   push:
     branches:
       - main
     paths:
       - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/backend-ci.yml'
     tags:
       - 'v*.*.*'
 
@@ -34,7 +38,7 @@ jobs:
         working-directory: backend
     steps:
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@v4
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -46,15 +50,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # M1: schema Prisma phải hợp lệ và khớp migration. validate chỉ cần biến môi trường
-      # tồn tại để đọc datasource, không kết nối CSDL.
       - name: Validate Prisma schema
         env:
-          DIRECT_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          DIRECT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: npm run prisma:validate
-
-      - name: Generate Prisma Client
-        run: npm run prisma:generate
 
       - name: Run tests
         run: npm test
@@ -65,10 +65,132 @@ jobs:
       - name: Audit production dependency tree
         run: npm audit --omit=dev --omit=optional --audit-level=high
 
+  frontend:
+    name: Frontend quality
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - run: npm run test:e2e:pilot
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: frontend-playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+
+  database:
+    name: Fresh Supabase migrations and SQL tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.4.0
+      - run: supabase db start
+      - name: Verify upgrade preserves existing accounts and conversation history
+        run: |
+          supabase db reset --version 20261129000300 --no-seed --yes
+          psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f test/fixtures/upgrade-legacy.sql
+          supabase migration up
+          psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f test/fixtures/assert-upgrade.sql
+          supabase db reset --no-seed --yes
+      - name: Execute SQL regression suites
+        run: |
+          for suite in supabase/tests/*.sql; do
+            psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f "$suite"
+          done
+
+  live-e2e:
+    name: Pilot E2E with disposable services
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.4.0
+      - run: npm ci --prefix backend
+      - run: npm ci --prefix frontend
+      - run: npm run build --prefix backend
+      - run: npx --no-install playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Run live browser acceptance
+        env:
+          PILOT_E2E_DISPOSABLE: '1'
+          PILOT_E2E_LIVE: '1'
+          PILOT_E2E_WEB_URL: http://127.0.0.1:5173
+          PILOT_E2E_API_URL: http://127.0.0.1:3000
+          SUPABASE_URL: http://127.0.0.1:54321
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          DIRECT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          REDIS_URL: redis://127.0.0.1:6379
+          PILOT_WEB_ORIGIN: http://127.0.0.1:5173
+          VITE_APP_MODE: pilot
+          VITE_API_URL: http://127.0.0.1:3000
+          VITE_SUPABASE_URL: http://127.0.0.1:54321
+        run: |
+          fixture_dir=$(mktemp -d)
+          trap 'rm -rf "$fixture_dir"' EXIT
+          (cd backend && supabase start) > "$fixture_dir/supabase.log" 2>&1
+          (cd backend && supabase status -o env) > "$fixture_dir/supabase.env"
+          export SUPABASE_SERVICE_ROLE_KEY
+          SUPABASE_SERVICE_ROLE_KEY=$(awk -F'"' '/^SERVICE_ROLE_KEY=/{print $2}' "$fixture_dir/supabase.env")
+          export VITE_SUPABASE_PUBLISHABLE_KEY
+          VITE_SUPABASE_PUBLISHABLE_KEY=$(awk -F'"' '/^ANON_KEY=/{print $2}' "$fixture_dir/supabase.env")
+          test -n "$SUPABASE_SERVICE_ROLE_KEY"
+          test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
+          export SUPABASE_ANON_KEY="$VITE_SUPABASE_PUBLISHABLE_KEY"
+          export MAILPIT_URL
+          MAILPIT_URL=$(awk -F'"' '/^(MAILPIT_URL|INBUCKET_URL)=/{print $2; exit}' "$fixture_dir/supabase.env")
+          test -n "$MAILPIT_URL"
+
+          for account in A B MODERATOR ADMIN; do
+            export "PILOT_E2E_${account}_EMAIL=ci-${account,,}@gm.uit.edu.vn"
+            export "PILOT_E2E_${account}_PASSWORD=$(node -e 'console.log(require("node:crypto").randomBytes(24).toString("hex"))')"
+          done
+          node backend/test/fixtures/seed-live-pilot.mjs
+
+          npm start --prefix backend > "$fixture_dir/backend.log" 2>&1 &
+          npm run dev --prefix frontend > "$fixture_dir/frontend.log" 2>&1 &
+          curl -fs --max-time 5 --retry 30 --retry-connrefused --retry-delay 1 "$PILOT_E2E_API_URL/health" >/dev/null
+          curl -fs --max-time 5 --retry 30 --retry-connrefused --retry-delay 1 "$PILOT_E2E_WEB_URL/" >/dev/null
+          (cd frontend && npx --no-install playwright test --config=playwright.live.config.ts)
+          npm run test:integration --prefix backend
+
   publish:
     name: Publish image to GHCR
     if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
-    needs: quality
+    needs: [quality, frontend, database, live-e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -77,7 +199,7 @@ jobs:
       attestations: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@v4
 
       - name: Normalize image name
         env:
@@ -115,9 +237,10 @@ jobs:
           cache-to: type=gha,mode=max,scope=backend-image
           provenance: mode=max
 
-      - name: Trigger Render deployment
+      - name: Trigger opted-in Render staging deployment
+        if: ${{ vars.PILOT_STAGING_AUTO_DEPLOY == 'true' }}
         env:
-          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_STAGING_DEPLOY_HOOK_URL }}
         run: |
           test -n "$RENDER_DEPLOY_HOOK_URL"
           curl --fail --silent --show-error --request POST "$RENDER_DEPLOY_HOOK_URL"

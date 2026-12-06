@@ -1,6 +1,7 @@
 datasource db {
   provider = "postgresql"
   url      = env("DIRECT_DATABASE_URL")
+  schemas  = ["public", "student_private"]
 }
 
 generator client {
@@ -11,15 +12,16 @@ enum UserRole {
   USER
   MODERATOR
   ADMIN
+
+  @@schema("public")
 }
 
-/// State-TaiKhoan: CHO_XAC_THUC -> HOAT_DONG <-> TAM_KHOA -> KHOA_VINH_VIEN; HOAT_DONG -> NGUNG_SU_DUNG.
 enum AccountStatus {
-  CHO_XAC_THUC
   HOAT_DONG
   TAM_KHOA
   KHOA_VINH_VIEN
-  NGUNG_SU_DUNG
+
+  @@schema("public")
 }
 
 enum VerificationStatus {
@@ -27,6 +29,8 @@ enum VerificationStatus {
   CHO_DUYET
   DA_XAC_THUC
   TU_CHOI
+
+  @@schema("public")
 }
 
 enum ReportReasonCategory {
@@ -38,6 +42,7 @@ enum ReportReasonCategory {
   KHAC
 
   @@map("report_reason_category")
+  @@schema("public")
 }
 
 enum ReportStatus {
@@ -47,6 +52,7 @@ enum ReportStatus {
   BAC_BO
 
   @@map("report_status")
+  @@schema("public")
 }
 
 enum ProfileVisibility {
@@ -54,69 +60,44 @@ enum ProfileVisibility {
   BI_AN
   BI_KHOA
   NGUNG_SU_DUNG
+
+  @@schema("public")
 }
 
 enum InteractionKind {
   THICH
   BO_QUA
+
+  @@schema("public")
 }
 
 enum MatchStatus {
   DA_GHEP_DOI
   DANG_HOAT_DONG
   DA_HUY
+
+  @@schema("public")
 }
 
 enum ConversationStatus {
   HOAT_DONG
   KHONG_HOAT_DONG
+
+  @@schema("public")
 }
 
 enum MessageStatus {
   DA_GUI
   DA_XOA
-}
 
-/// Constraint-07: loại đối tượng được ghi trong lich_su_xu_ly.
-enum LoaiDoiTuongXuLy {
-  TAI_KHOAN
-  HO_SO
-  PHAN_QUYEN
-  XAC_THUC
-  BAO_CAO
-  ANH_HO_SO
-  NOI_DUNG
-  CAU_HINH
-  SO_THICH
-  NHOM_SO_THICH
-}
-
-/// Constraint-07: hành động được ghi trong lich_su_xu_ly.
-enum HanhDongXuLy {
-  DOI_QUYEN
-  DUYET_XAC_THUC
-  TU_CHOI_XAC_THUC
-  XU_LY_BAO_CAO
-  DOI_TRANG_THAI_TAI_KHOAN
-  DOI_TRANG_THAI_HO_SO
-  KIEM_DUYET_NOI_DUNG
-  CAP_NHAT_CAU_HINH
-  CAP_NHAT_DANH_MUC
-}
-
-/// SEQ-27: trạng thái duyệt nội dung (ảnh hồ sơ).
-enum TrangThaiDuyet {
-  CHO_DUYET
-  DA_DUYET
-  TU_CHOI
-  BI_AN
+  @@schema("public")
 }
 
 /// Students table in public schema.
 /// Primary key `id` references `auth.users(id)` managed by Supabase Auth.
 model Student {
   id            String        @id @db.Uuid
-  accountStatus AccountStatus @default(CHO_XAC_THUC) @map("account_status")
+  accountStatus AccountStatus @default(HOAT_DONG) @map("account_status")
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   userRole               UserRoleAssignment?
@@ -127,12 +108,9 @@ model Student {
   reportReviews          ReportHistory[]        @relation("ReportReviewer")
   notificationsInitiated Notification[]          @relation("NotificationActor")
   notificationRecipients NotificationRecipient[]
-  lichSuThucHien         LichSuXuLy[]            @relation("LichSuNguoiThucHien")
-  lichSuLienQuan         LichSuXuLy[]            @relation("LichSuSinhVienLienQuan")
-  cauHinhDaCapNhat       CauHinhHeThong[]
-  anhHoSoDaDuyet         AnhHoSo[]               @relation("AnhHoSoNguoiDuyet")
 
   @@map("students")
+  @@schema("public")
 }
 
 /// One trusted role assignment per student.
@@ -144,6 +122,7 @@ model UserRoleAssignment {
   student   Student  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_roles")
+  @@schema("public")
 }
 
 /// Student verification status and documents in public schema.
@@ -165,6 +144,7 @@ model Verification {
   @@index([reviewerId], map: "verifications_reviewer_id_idx")
   @@index([status, submittedAt], map: "verifications_status_submitted_at_idx")
   @@map("verifications")
+  @@schema("public")
 }
 
 /// User-generated moderation ticket.
@@ -179,9 +159,8 @@ model Report {
   status              ReportStatus         @default(CHO_DUYET)
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  // M18: xóa sinh viên không được xóa dây chuyền báo cáo.
-  reporter            Student              @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Restrict)
-  reportedStudent     Student              @relation("ReportReportedStudent", fields: [reportedStudentId], references: [id], onDelete: Restrict)
+  reporter            Student              @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedStudent     Student              @relation("ReportReportedStudent", fields: [reportedStudentId], references: [id], onDelete: Cascade)
   evidences           ReportEvidence[]
   histories           ReportHistory[]
 
@@ -190,6 +169,7 @@ model Report {
   @@index([reportedStudentId, createdAt], map: "reports_reported_student_created_at_idx")
   @@index([contextFingerprint], map: "reports_context_fingerprint_idx")
   @@map("reports")
+  @@schema("public")
 }
 
 /// Evidence URLs attached to a moderation ticket.
@@ -203,6 +183,7 @@ model ReportEvidence {
 
   @@unique([reportId, position], map: "report_evidences_report_position_uq")
   @@map("report_evidences")
+  @@schema("public")
 }
 
 /// Append-only moderation history for a report.
@@ -216,12 +197,13 @@ model ReportHistory {
   action        String?
   note          String?
   processedAt   DateTime     @default(now()) @map("processed_at") @db.Timestamptz
-  report        Report       @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  report        Report       @relation(fields: [reportId], references: [id], onDelete: Cascade)
   reviewer      Student      @relation("ReportReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
 
   @@index([reportId, processedAt], map: "report_histories_report_processed_idx")
   @@index([reviewerId, processedAt], map: "report_histories_reviewer_processed_idx")
   @@map("report_histories")
+  @@schema("public")
 }
 
 /// Public profile for matching and interactions.
@@ -234,8 +216,6 @@ model Profile {
   faculty               String?
   cohort                String?
   connectionGoal        String?            @map("connection_goal")
-  lop                   String?
-  soDienThoai           String?            @map("so_dien_thoai")
   visibility            ProfileVisibility  @default(BI_AN)
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
@@ -251,12 +231,12 @@ model Profile {
   matchesAsB           Match[]            @relation("StudentBMatches")
   messages              Message[]
   conversationReads     ConversationRead[]
-  anhHoSo               AnhHoSo[]
 
   @@map("profiles")
+  @@schema("public")
 }
 
-/// Profile coordinates stored in public schema for distance calculations.
+/// Profile coordinates stay private to server-side services.
 model ProfileLocation {
   studentId String   @id @map("student_id") @db.Uuid
   latitude  Float
@@ -265,6 +245,7 @@ model ProfileLocation {
   profile   Profile  @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
 
   @@map("profile_locations")
+  @@schema("student_private")
 }
 
 /// Global interest tags available for profiles.
@@ -272,27 +253,12 @@ model Interest {
   id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name             String            @unique
   isActive         Boolean           @default(true) @map("is_active")
-  nhomSoThichId    String?           @map("nhom_so_thich_id") @db.Uuid
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  nhomSoThich      NhomSoThich?      @relation(fields: [nhomSoThichId], references: [id], onDelete: Restrict)
   profileInterests ProfileInterest[]
 
-  @@index([nhomSoThichId], map: "interests_nhom_so_thich_id_idx")
   @@map("interests")
-}
-
-/// M11: nhóm sở thích; tên duy nhất không phân biệt hoa thường (index nhom_so_thich_ten_ci_uq trong SQL).
-model NhomSoThich {
-  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  ten          String     @unique
-  moTa         String?    @map("mo_ta")
-  dangHoatDong Boolean    @default(true) @map("dang_hoat_dong")
-  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  interests    Interest[]
-
-  @@map("nhom_so_thich")
+  @@schema("public")
 }
 
 /// Many-to-many relationship joining profiles and selected interests.
@@ -307,6 +273,7 @@ model ProfileInterest {
   @@id([studentId, interestId])
   @@index([interestId], map: "profile_interests_interest_id_idx")
   @@map("profile_interests")
+  @@schema("public")
 }
 
 /// Matching filters and search preferences per student profile.
@@ -323,6 +290,7 @@ model SearchPreference {
   profile          Profile  @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
 
   @@map("search_preferences")
+  @@schema("public")
 }
 
 /// Swipe / interaction record (THICH or BO_QUA) between two student profiles.
@@ -337,6 +305,7 @@ model Interaction {
   @@id([actorId, targetId])
   @@index([targetId], map: "interactions_target_id_idx")
   @@map("interactions")
+  @@schema("public")
 }
 
 /// Block list between users.
@@ -350,6 +319,7 @@ model Block {
   @@id([blockerId, blockedId])
   @@index([blockedId], map: "blocks_blocked_id_idx")
   @@map("blocks")
+  @@schema("public")
 }
 
 /// Mutual match between two student profiles (studentAId < studentBId).
@@ -368,6 +338,7 @@ model Match {
   @@unique([studentAId, studentBId])
   @@index([studentBId], map: "matches_student_b_id_idx")
   @@map("matches")
+  @@schema("public")
 }
 
 /// Chat conversation opened upon a mutual match.
@@ -383,6 +354,7 @@ model Conversation {
   notifications Notification[]
 
   @@map("conversations")
+  @@schema("public")
 }
 
 /// Chat message within a conversation.
@@ -400,6 +372,7 @@ model Message {
   @@index([conversationId, sentAt(sort: Desc), id(sort: Desc)], map: "messages_conversation_sent_idx")
   @@index([senderId], map: "messages_sender_id_idx")
   @@map("messages")
+  @@schema("public")
 }
 
 /// Tracks the last read timestamp for each participant in a conversation.
@@ -413,6 +386,7 @@ model ConversationRead {
   @@id([conversationId, studentId])
   @@index([studentId], map: "conversation_reads_student_id_idx")
   @@map("conversation_reads")
+  @@schema("public")
 }
 
 enum NotificationType {
@@ -424,12 +398,9 @@ enum NotificationType {
   XAC_THUC_TU_CHOI
   BAO_CAO_TIEP_NHAN
   BAO_CAO_CAP_NHAT
-  // C3 / C4 / C5 / SEQ-26 / SEQ-28: receipt types for demo moderation and role changes.
-  TAI_KHOAN_BI_KHOA
-  QUYEN_DA_THAY_DOI
-  HO_SO_BI_KIEM_DUYET
 
   @@map("notification_type")
+  @@schema("public")
 }
 
 enum NotificationStatus {
@@ -437,6 +408,7 @@ enum NotificationStatus {
   DA_DOC
 
   @@map("notification_status")
+  @@schema("public")
 }
 
 /// Persistent notification event entity shared across recipients.
@@ -459,6 +431,7 @@ model Notification {
   @@index([conversationId], map: "notifications_conversation_id_idx")
   @@index([actorId], map: "notifications_actor_id_idx")
   @@map("notifications")
+  @@schema("public")
 }
 
 /// Recipient inbox delivery state per student.
@@ -477,61 +450,5 @@ model NotificationRecipient {
   @@index([recipientId, createdAt(sort: Desc)], map: "notification_recipients_recipient_created_idx")
   @@index([recipientId, status], map: "notification_recipients_recipient_status_idx")
   @@map("notification_recipients")
-}
-
-/// Constraint-07: nhật ký xử lý dùng chung (khóa tài khoản, xử lý báo cáo, đổi quyền,
-/// kiểm duyệt). Chỉ thêm: trigger lich_su_xu_ly_append_only chặn UPDATE/DELETE/TRUNCATE.
-model LichSuXuLy {
-  id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  /// NULL = hệ thống thực hiện.
-  nguoiThucHienId    String?          @map("nguoi_thuc_hien_id") @db.Uuid
-  loaiDoiTuong       LoaiDoiTuongXuLy @map("loai_doi_tuong")
-  doiTuongId         String           @map("doi_tuong_id")
-  sinhVienLienQuanId String?          @map("sinh_vien_lien_quan_id") @db.Uuid
-  hanhDong           HanhDongXuLy     @map("hanh_dong")
-  giaTriCu           Json?            @map("gia_tri_cu")
-  giaTriMoi          Json?            @map("gia_tri_moi")
-  lyDo               String?          @map("ly_do")
-  thoiDiem           DateTime         @default(now()) @map("thoi_diem") @db.Timestamptz
-  nguoiThucHien      Student?         @relation("LichSuNguoiThucHien", fields: [nguoiThucHienId], references: [id], onDelete: Restrict)
-  sinhVienLienQuan   Student?         @relation("LichSuSinhVienLienQuan", fields: [sinhVienLienQuanId], references: [id], onDelete: Restrict)
-
-  @@index([sinhVienLienQuanId, thoiDiem(sort: Desc)], map: "lich_su_xu_ly_sinh_vien_thoi_diem_idx")
-  @@index([nguoiThucHienId, thoiDiem(sort: Desc)], map: "lich_su_xu_ly_nguoi_thuc_hien_thoi_diem_idx")
-  @@index([loaiDoiTuong, doiTuongId], map: "lich_su_xu_ly_doi_tuong_idx")
-  @@index([hanhDong, thoiDiem(sort: Desc)], map: "lich_su_xu_ly_hanh_dong_thoi_diem_idx")
-  @@map("lich_su_xu_ly")
-}
-
-/// M5 / SEQ-27: ảnh hồ sơ; đường dẫn phải nằm trong thư mục "<student_id>/" của chủ sở hữu.
-model AnhHoSo {
-  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  studentId      String         @map("student_id") @db.Uuid
-  duongDan       String         @unique @map("duong_dan")
-  thuTu          Int            @map("thu_tu") @db.SmallInt
-  laAnhDaiDien   Boolean        @default(false) @map("la_anh_dai_dien")
-  trangThaiDuyet TrangThaiDuyet @default(CHO_DUYET) @map("trang_thai_duyet")
-  nguoiDuyetId   String?        @map("nguoi_duyet_id") @db.Uuid
-  lyDoDuyet      String?        @map("ly_do_duyet")
-  thoiDiemDuyet  DateTime?      @map("thoi_diem_duyet") @db.Timestamptz
-  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  profile        Profile        @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
-  nguoiDuyet     Student?       @relation("AnhHoSoNguoiDuyet", fields: [nguoiDuyetId], references: [id], onDelete: Restrict)
-
-  @@unique([studentId, thuTu], map: "anh_ho_so_thu_tu_uq")
-  @@index([trangThaiDuyet, createdAt], map: "anh_ho_so_trang_thai_created_idx")
-  @@map("anh_ho_so")
-}
-
-/// M11: cấu hình hệ thống dạng khóa-giá trị; khóa cố định, không xóa được (trigger SQL).
-model CauHinhHeThong {
-  khoa           String   @id
-  giaTri         Json     @map("gia_tri")
-  moTa           String?  @map("mo_ta")
-  nguoiCapNhatId String?  @map("nguoi_cap_nhat_id") @db.Uuid
-  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  nguoiCapNhat   Student? @relation(fields: [nguoiCapNhatId], references: [id], onDelete: Restrict)
-
-  @@map("cau_hinh_he_thong")
+  @@schema("public")
 }

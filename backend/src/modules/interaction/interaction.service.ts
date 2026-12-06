@@ -1,47 +1,26 @@
 import { InteractionKind } from '@prisma/client';
 import { AppError } from '../../shared/errors/AppError.js';
 import { logger } from '../../shared/logger/logger.js';
+import { publishRealtimeEvent } from '../../shared/realtime/realtime.publisher.js';
+import type { RealtimePublisher } from '../../shared/realtime/realtime.events.js';
 import {
   interactionRepository,
   type InteractionRepository,
 } from './interaction.repository.js';
-import {
-  announceMatchesCancelled,
-  processLike,
-  type MatchingService,
-} from '../matching/matching.service.js';
 
 export function createInteractionService(
   repository: InteractionRepository,
-  matching: Pick<MatchingService, 'processLike' | 'announceMatchesCancelled'> = {
-    processLike,
-    announceMatchesCancelled,
-  }
+  publisher: RealtimePublisher = { publishToUsers: publishRealtimeEvent }
 ) {
-  // Constraint-03: không tự tương tác.
-  function ensureNotSelf(actorId: string, targetId: string) {
-    if (actorId === targetId) {
-      throw new AppError(422, 'You cannot interact with your own profile.', 'SELF_INTERACTION');
+  function validateTarget(actorId: string, targetId: string): void {
+    if (actorId.toLowerCase() === targetId.toLowerCase()) {
+      throw new AppError(422, 'You cannot interact with your own profile.');
     }
   }
 
-  async function validateProfiles(actorId: string, targetId: string) {
-    ensureNotSelf(actorId, targetId);
-
-    const eligibility = await repository.getActionEligibility(actorId, targetId);
-    if (!eligibility.actorExists) {
-      throw new AppError(404, 'Profile not found.', 'PROFILE_NOT_FOUND');
-    }
-
-    if (!eligibility.targetIsActive) {
-      throw new AppError(404, 'Target profile not found or unavailable.', 'TARGET_UNAVAILABLE');
-    }
-  }
-
-  // Matching and conversation activation complete in the same transaction as the like.
   async function like(actorId: string, targetId: string) {
-    await validateProfiles(actorId, targetId);
-    await matching.processLike(actorId, targetId);
+    validateTarget(actorId, targetId);
+    await repository.saveInteraction(actorId, targetId, InteractionKind.THICH);
     logger.info('[Interaction Service] Like created success', {
       action: 'interaction.like.created',
       actorId,
@@ -50,17 +29,8 @@ export function createInteractionService(
     return { action: 'THICH' as const };
   }
 
-  // A skip records the decision without checking for or creating a match.
   async function skip(actorId: string, targetId: string) {
-    await validateProfiles(actorId, targetId);
-    if (await repository.hasBlockBetween(actorId, targetId)) {
-      throw new AppError(
-        409,
-        'Interaction is not allowed because one profile has blocked the other.',
-        'BLOCKED_PAIR'
-      );
-    }
-
+    validateTarget(actorId, targetId);
     await repository.saveInteraction(actorId, targetId, InteractionKind.BO_QUA);
     logger.info('[Interaction Service] Skip created success', {
       action: 'interaction.skip.created',
@@ -70,37 +40,51 @@ export function createInteractionService(
     return { action: 'BO_QUA' as const, matched: false, matchId: null };
   }
 
-  // C7 / SEQ-24 / Constraint-05: chặn được cả hồ sơ BI_AN, BI_KHOA hay tài khoản bị khóa.
-  // Chặn, xóa lượt thích, hủy match, đóng hội thoại nằm trong một transaction ở repository;
-  // thông báo realtime chỉ phát sau khi commit.
+  function publishCancellation(actorId: string, targetId: string, matchIds: readonly string[]) {
+    if (matchIds.length > 0) {
+      try {
+        publisher.publishToUsers([actorId, targetId], {
+          name: 'matching.match.cancelled',
+          payload: { matchIds },
+        });
+      } catch {
+        logger.error('[Interaction Service] Match cancellation delivery failed');
+      }
+    }
+  }
+
   async function block(actorId: string, targetId: string) {
-    ensureNotSelf(actorId, targetId);
-
-    const result = await repository.blockStudent(actorId, targetId);
-    if (result.kind === 'target-not-found') {
-      throw new AppError(404, 'Target profile not found.', 'TARGET_NOT_FOUND');
-    }
-
-    if (result.cancelledMatchIds.length > 0) {
-      matching.announceMatchesCancelled(actorId, targetId, result.cancelledMatchIds);
-    }
-
+    validateTarget(actorId, targetId);
+    const matchIds = await repository.blockPair(actorId, targetId);
+    publishCancellation(actorId, targetId, matchIds);
     logger.info('[Interaction Service] Block created success', {
       action: 'interaction.block.created',
       actorId,
       targetId,
-      alreadyBlocked: result.alreadyBlocked,
-      cancelledMatchCount: result.cancelledMatchIds.length,
     });
-    return {
-      action: 'CHAN' as const,
-      alreadyBlocked: result.alreadyBlocked,
-      matched: false,
-      matchId: null,
-    };
+    return { action: 'CHAN' as const, matched: false, matchId: null };
   }
 
-  return { like, skip, block };
+  async function unmatch(actorId: string, targetId: string) {
+    validateTarget(actorId, targetId);
+    const matchIds = await repository.unmatchPair(actorId, targetId);
+    publishCancellation(actorId, targetId, matchIds);
+    logger.info('[Interaction Service] Match cancelled', {
+      action: 'interaction.match.cancelled', actorId, targetId,
+    });
+    return { action: 'HUY_KET_NOI' as const, matched: false, matchId: null };
+  }
+
+  async function unblock(actorId: string, targetId: string) {
+    validateTarget(actorId, targetId);
+    await repository.unblockPair(actorId, targetId);
+    logger.info('[Interaction Service] Block removed', {
+      action: 'interaction.block.removed', actorId, targetId,
+    });
+    return { action: 'BO_CHAN' as const, matched: false, matchId: null };
+  }
+
+  return { like, skip, block, unmatch, unblock };
 }
 
 const interactionService = createInteractionService(interactionRepository);
@@ -108,3 +92,5 @@ const interactionService = createInteractionService(interactionRepository);
 export const likeInteraction = interactionService.like;
 export const skipInteraction = interactionService.skip;
 export const blockInteraction = interactionService.block;
+export const unmatchInteraction = interactionService.unmatch;
+export const unblockInteraction = interactionService.unblock;

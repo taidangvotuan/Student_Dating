@@ -1,16 +1,18 @@
-import {
-  Prisma,
-  ProfileVisibility,
-  type Interest,
-  type VerificationStatus,
-} from '@prisma/client';
-import type { PrismaClient, SearchPreference } from '@prisma/client';
+import { Prisma, type Interest } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
+import { createDiscoveryRepository } from '../discovery/discovery.repository.js';
+import { createDiscoveryService } from '../discovery/discovery.service.js';
+import type { DiscoverySearchCriteria } from '../discovery/discovery.queries.js';
 import { prisma } from '../../database/prisma.js';
-import type { UpdatePreferencesBody } from './profile.schemas.js';
+import { AppError } from '../../shared/errors/AppError.js';
+import type { AccountIdentity } from '../account/account.service.js';
+import type {
+  UpdateProfileBody,
+  UpdatePreferencesBody,
+} from './profile.schemas.js';
 
 const profileDetailsInclude = {
   profileInterests: {
-    where: { isVisible: true },
     include: {
       interest: {
         select: { id: true, name: true },
@@ -21,19 +23,12 @@ const profileDetailsInclude = {
   student: {
     select: {
       accountStatus: true,
-      verification: {
-        select: {
-          status: true,
-          universityName: true,
-        },
-      },
     },
   },
 } satisfies Prisma.ProfileInclude;
 
 const updatedProfileInclude = {
   profileInterests: {
-    where: { isVisible: true },
     include: {
       interest: { select: { id: true, name: true } },
     },
@@ -43,53 +38,80 @@ const updatedProfileInclude = {
 
 export type ProfileDetails = Prisma.ProfileGetPayload<{
   include: typeof profileDetailsInclude;
-}>;
+}> &
+  EditorialProfile;
 
 export type UpdatedProfile = Prisma.ProfileGetPayload<{
   include: typeof updatedProfileInclude;
-}>;
+}> &
+  EditorialProfile;
 
-export interface ProfileUpdate {
-  readonly gender?: string;
-  readonly bio?: string;
-  readonly faculty?: string;
-  readonly cohort?: string;
-  readonly lop?: string;
-  readonly soDienThoai?: string | null;
-  readonly connectionGoal?: string;
-  readonly visibility?: ProfileVisibility;
+export type ProfileUpdate = UpdateProfileBody;
+export interface EditorialRevision {
+  id: string;
+  version: number;
+  bio: string;
+  avatarAssetId: string | null;
+  status: string;
+  reason: string | null;
+}
+export interface EditorialProfile {
+  displayName: string;
+  phone: string | null;
+  privacy: Record<string, boolean>;
+  identity: AccountIdentity | null;
+  approvedRevision: EditorialRevision | null;
+  pendingRevision: EditorialRevision | null;
 }
 
-/** C5: giá trị định danh hiện tại và trạng thái xác thực để quyết định có khóa sửa hay không. */
-export interface ProfileIdentityState {
-  readonly verificationStatus: VerificationStatus | null;
-  readonly gender: string | null;
-  readonly faculty: string | null;
-  readonly cohort: string | null;
-  readonly lop: string | null;
+async function loadEditorial(
+  db: Prisma.TransactionClient,
+  studentId: string
+): Promise<EditorialProfile> {
+  const [result] = await db.$queryRaw<EditorialProfile[]>`
+    SELECT coalesce(ps.display_name,'Sinh viên UIT') AS "displayName",ps.phone,
+      coalesce(ps.privacy,'{}'::jsonb) AS privacy,
+      CASE WHEN i.student_id IS NOT NULL THEN jsonb_build_object('studentNumber',r.student_number,'fullName',r.full_name,
+        'birthDate',to_char(r.birth_date,'YYYY-MM-DD'),'faculty',r.faculty,'className',r.class_name,'cohort',r.cohort) END AS identity,
+      CASE WHEN approved.id IS NOT NULL THEN jsonb_build_object('id',approved.id,'version',approved.version,'bio',approved.bio,
+        'avatarAssetId',approved.avatar_asset_id,'status',approved.status,'reason',approved.reason) END AS "approvedRevision",
+      (SELECT jsonb_build_object('id',rev.id,'version',rev.version,'bio',rev.bio,'avatarAssetId',rev.avatar_asset_id,'status',rev.status,'reason',rev.reason)
+        FROM student_private.profile_revisions rev WHERE rev.student_id=p.student_id AND rev.status<>'APPROVED'
+          AND rev.version>coalesce(approved.version,0) ORDER BY rev.version DESC LIMIT 1) AS "pendingRevision"
+    FROM public.profiles p LEFT JOIN student_private.profile_settings ps ON ps.student_id=p.student_id
+    LEFT JOIN student_private.profile_revisions approved ON approved.id=ps.approved_revision_id
+    LEFT JOIN student_private.student_identities i ON i.student_id=p.student_id
+    LEFT JOIN student_private.student_roster r USING(student_number) WHERE p.student_id=${studentId}::uuid
+  `;
+  return (
+    result ?? {
+      displayName: 'Sinh viên UIT',
+      phone: null,
+      privacy: {},
+      identity: null,
+      approvedRevision: null,
+      pendingRevision: null,
+    }
+  );
 }
-
-/** State-HoSoHenHo: sinh viên chỉ tự chuyển giữa CON_HOAT_DONG và BI_AN. */
-export const USER_CONTROLLED_VISIBILITIES: readonly ProfileVisibility[] = [
-  ProfileVisibility.CON_HOAT_DONG,
-  ProfileVisibility.BI_AN,
-];
 
 export interface ProfileRepository {
   findProfile(studentId: string): Promise<ProfileDetails | null>;
   hasProfile(studentId: string): Promise<boolean>;
-  findIdentityState(studentId: string): Promise<ProfileIdentityState | null>;
-  /**
-   * Trả về null khi data.visibility được gửi nhưng trạng thái hiện tại không nằm trong
-   * USER_CONTROLLED_VISIBILITIES (vd. BI_KHOA do kiểm duyệt viên đặt).
-   */
-  updateProfile(studentId: string, data: ProfileUpdate): Promise<UpdatedProfile | null>;
+  updateProfile(
+    studentId: string,
+    data: ProfileUpdate
+  ): Promise<UpdatedProfile>;
   countActiveInterests(interestIds: readonly string[]): Promise<number>;
-  replaceInterests(studentId: string, interestIds: readonly string[]): Promise<void>;
+  replaceInterests(
+    studentId: string,
+    interestIds: readonly string[],
+    hiddenInterestIds?: readonly string[]
+  ): Promise<void>;
   upsertPreferences(
     studentId: string,
     preferences: UpdatePreferencesBody
-  ): Promise<SearchPreference>;
+  ): Promise<DiscoverySearchCriteria>;
   listActiveInterests(): Promise<Array<Pick<Interest, 'id' | 'name'>>>;
 }
 
@@ -97,11 +119,14 @@ export function createProfileRepository(
   client: PrismaClient = prisma
 ): ProfileRepository {
   return {
-    findProfile(studentId) {
-      return client.profile.findUnique({
+    async findProfile(studentId) {
+      const profile = await client.profile.findUnique({
         where: { studentId },
         include: profileDetailsInclude,
       });
+      return profile
+        ? { ...profile, ...(await loadEditorial(client, studentId)) }
+        : null;
     },
 
     async hasProfile(studentId) {
@@ -112,44 +137,57 @@ export function createProfileRepository(
       return profile !== null;
     },
 
-    async findIdentityState(studentId) {
-      const profile = await client.profile.findUnique({
-        where: { studentId },
-        select: {
-          gender: true,
-          faculty: true,
-          cohort: true,
-          lop: true,
-          student: { select: { verification: { select: { status: true } } } },
-        },
-      });
-      if (!profile) return null;
-
-      return {
-        verificationStatus: profile.student.verification?.status ?? null,
-        gender: profile.gender,
-        faculty: profile.faculty,
-        cohort: profile.cohort,
-        lop: profile.lop,
-      };
-    },
-
     async updateProfile(studentId, data) {
-      // C5 / State-HoSoHenHo: điều kiện trạng thái nguồn nằm trong cùng câu UPDATE để hồ sơ
-      // BI_KHOA/NGUNG_SU_DUNG không tự mở lại được, kể cả khi có request đồng thời.
-      const where: Prisma.ProfileWhereInput =
-        data.visibility === undefined
-          ? { studentId }
-          : { studentId, visibility: { in: [...USER_CONTROLLED_VISIBILITIES] } };
-
-      return client.$transaction(async (transaction) => {
-        const result = await transaction.profile.updateMany({ where, data });
-        if (result.count === 0) return null;
-
-        return transaction.profile.findUnique({
+      return client.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM public.students WHERE id=${studentId}::uuid FOR UPDATE`;
+        await tx.$executeRaw`INSERT INTO student_private.profile_settings(student_id) VALUES(${studentId}::uuid) ON CONFLICT DO NOTHING`;
+        const editorial = await loadEditorial(tx, studentId);
+        if (
+          data.displayName !== undefined ||
+          data.phone !== undefined ||
+          data.privacy !== undefined
+        ) {
+          await tx.$executeRaw`UPDATE student_private.profile_settings SET
+            display_name=${data.displayName ?? editorial.displayName},
+            phone=${data.phone === undefined ? editorial.phone : data.phone},
+            privacy=${JSON.stringify(data.privacy ?? editorial.privacy)}::jsonb WHERE student_id=${studentId}::uuid`;
+        }
+        if (data.bio !== undefined || data.avatarAssetId !== undefined) {
+          if (data.avatarAssetId) {
+            const [asset] = await tx.$queryRaw<
+              { id: string }[]
+            >`SELECT id FROM student_private.media_assets
+              WHERE id=${data.avatarAssetId}::uuid AND owner_id=${studentId}::uuid AND finalized_at IS NOT NULL`;
+            if (!asset)
+              throw new AppError(
+                422,
+                'Avatar must be a finalized image owned by this student.'
+              );
+          }
+          // Replacing a pending submission creates a new immutable revision; stale reviews conflict.
+          await tx.$executeRaw`UPDATE student_private.profile_revisions SET status='REJECTED',reason='Superseded by a newer submission.',reviewed_at=now()
+            WHERE student_id=${studentId}::uuid AND status='PENDING'`;
+          const previous =
+            editorial.pendingRevision ?? editorial.approvedRevision;
+          await tx.$executeRaw`INSERT INTO student_private.profile_revisions(student_id,bio,avatar_asset_id,version)
+            SELECT ${studentId}::uuid,${data.bio ?? previous?.bio ?? ''},
+              ${data.avatarAssetId === undefined ? (previous?.avatarAssetId ?? null) : data.avatarAssetId}::uuid,
+              coalesce(max(version),0)+1 FROM student_private.profile_revisions WHERE student_id=${studentId}::uuid`;
+        }
+        const profile = await tx.profile.update({
           where: { studentId },
+          data: {
+            ...(data.gender !== undefined && { gender: data.gender }),
+            ...(data.connectionGoal !== undefined && {
+              connectionGoal: data.connectionGoal,
+            }),
+            ...(data.visibility !== undefined && {
+              visibility: data.visibility,
+            }),
+          },
           include: updatedProfileInclude,
         });
+        return { ...profile, ...(await loadEditorial(tx, studentId)) };
       });
     },
 
@@ -164,8 +202,9 @@ export function createProfileRepository(
       });
     },
 
-    async replaceInterests(studentId, interestIds) {
+    async replaceInterests(studentId, interestIds, hiddenInterestIds = []) {
       await client.$transaction(async (transaction) => {
+        await transaction.$queryRaw`SELECT id FROM public.students WHERE id=${studentId}::uuid FOR UPDATE`;
         await transaction.profileInterest.deleteMany({
           where: { studentId },
         });
@@ -175,7 +214,7 @@ export function createProfileRepository(
             data: interestIds.map((interestId) => ({
               studentId,
               interestId,
-              isVisible: true,
+              isVisible: !hiddenInterestIds.includes(interestId),
             })),
           });
         }
@@ -183,16 +222,9 @@ export function createProfileRepository(
     },
 
     upsertPreferences(studentId, preferences) {
-      return client.searchPreference.upsert({
-        where: { studentId },
-        create: {
-          studentId,
-          ...preferences,
-        },
-        update: {
-          ...preferences,
-        },
-      });
+      return createDiscoveryService(
+        createDiscoveryRepository(client)
+      ).updateSearchCriteria(studentId, preferences);
     },
 
     listActiveInterests() {
