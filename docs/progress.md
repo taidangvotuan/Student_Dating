@@ -65,7 +65,6 @@ _Last updated: 2026-11-15_
 
 ### Implementation (`src/modules/discovery/`)
 - **Status: ✅ Complete**
-- Requires a verified student for the feed; authenticated users can view and update search criteria before verification.
 - Returns eligible profiles according to the authenticated user's search criteria.
 - Excludes profiles that are unavailable, already interacted with, blocked, or already matched.
 - Uses bounded pagination and a single feed query for the discovery results.
@@ -77,8 +76,8 @@ _Last updated: 2026-11-15_
 ### Implementation (`src/modules/interaction/`)
 - **Status: ✅ Complete**
 - Provides separate authenticated actions for like, skip, and block, with `targetId` in the URL.
-- Awaits synchronous matching: the like, eligible match, and active conversation commit in a single transaction; the response remains `{ "action": "THICH" }`.
-- Blocks share the canonical pair lock with matching, clear interactions, cancel matches, and deactivate conversations transactionally.
+- Persists likes before publishing `interaction.like-created`; the successful like response reports the action only and does not wait for matching.
+- Blocks clear interactions between the users and delegate match cancellation to Matching; Matching delegates conversation deactivation to Chat.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -113,17 +112,17 @@ _Last updated: 2026-11-15_
 
 ### Implementation (`src/modules/matching/`)
 - **Status: ✅ Complete**
-- Processes likes synchronously under a canonical-pair PostgreSQL advisory lock; match and conversation upserts share the like transaction.
-- Creates or reactivates a match only when both accounts are active and verified, there is no block in either direction, and a reciprocal like exists.
-- Publishes creation events only after commit and only for newly created or reactivated matches; Notification handles match and verification alerts.
-- Owns match cancellation and delegates cancellation events; Chat handles conversation deactivation.
+- Handles `interaction.like-created` asynchronously through a listener initialized at application startup.
+- Creates or reactivates a match only when both accounts are active, there is no block in either direction, and a reciprocal like exists.
+- Owns match cancellation; Chat owns associated conversation lifecycle changes.
+- Conversation creation/reactivation and deactivation are idempotent single writes in Chat, separate from match persistence; Notification handles match and verification alerts.
 
 ---
 
 ## Chat Module (`src/modules/chat/`)
 - **Status: ✅ Complete**
 - Provides participant-scoped conversation listing/details, paginated history, text sends, soft deletion, and read markers.
-- Inactive conversations retain readable history and reject new messages; match creation/reactivation is committed atomically by Matching.
+- Matching requests Chat to create/reactivate the unique conversation; inactive conversations retain readable history and reject new messages.
 - Publishes message-created, message-deleted, and conversation-read events to authenticated participants over Socket.IO.
 - Realtime connections verify Supabase access tokens and use the Redis Socket.IO adapter for cross-instance delivery.
 

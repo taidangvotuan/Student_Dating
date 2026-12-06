@@ -1,39 +1,29 @@
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-async function registerAndEnter(
-  page: Page,
-  email = "24520001@gm.uit.edu.vn",
-  password = "StudentPass123!",
-) {
-  await page.goto("/register");
-  await page.getByLabel("Họ và tên", { exact: true }).fill("Nguyễn Nhật Minh");
-  await page.getByLabel("Email sinh viên").fill(email);
-  await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
-  await page.getByLabel("Ngày sinh", { exact: true }).fill("2004-08-19");
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Đăng ký tài khoản" }).click();
+async function demo(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Trải nghiệm demo" }).click();
   await expect(
-    page.getByRole("heading", { name: /Làm quen một chút nhé/ }),
-  ).toBeVisible();
-  await nav(page, "Khám phá");
-  await expect(
-    page.getByRole("heading", { name: /Gặp một người cùng nhịp/ }),
+    page.getByRole("heading", { name: "Khám phá", exact: true }),
   ).toBeVisible();
 }
-
 async function nav(page: Page, name: string) {
+  if (name === "Thông báo") {
+    await page
+      .getByRole("button", { name: /^Thông báo nhanh,/ })
+      .filter({ visible: true })
+      .click();
+    await page
+      .getByRole("link", { name: "Xem tất cả thông báo", exact: true })
+      .click();
+    return;
+  }
   await page
     .getByRole("navigation", { name: "Điều hướng chính" })
     .getByRole("link", { name: new RegExp(`^${name}`) })
     .click();
 }
-
-async function openNotifications(page: Page) {
-  await page.getByRole("link", { name: /^Thông báo nhanh/ }).click();
-  await expect(page).toHaveURL(/\/notifications$/);
-}
-
 async function audit(page: Page) {
   await expect(page.locator("main")).toBeVisible();
   const results = await new AxeBuilder({ page })
@@ -61,16 +51,268 @@ async function audit(page: Page) {
       ),
   ).toBe(true);
 }
-
 async function shot(page: Page, info: TestInfo, name: string) {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
     path: info.outputPath(`${name}.png`),
     fullPage: true,
+    animations: "disabled",
   });
 }
 
-test("full account auth, acceptance, accessibility and persistence", async ({
+test("coastal welcome keeps its scene, logo and type across auth routes", async ({
+  page,
+}, info) => {
+  if (info.project.name === "desktop")
+    await page.setViewportSize({ width: 1440, height: 960 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", {
+      name: "Gặp người mới. Bắt đầu từ một lời chào.",
+    }),
+  ).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator(".coastal-header .brand")).toHaveCount(1);
+  await expect(page.locator(".brand")).toHaveCSS("font-family", /Inter/);
+  await expect(page.locator(".brand")).toHaveCSS("color", "rgb(16, 83, 71)");
+  await expect(page.locator(".brand-mark")).toHaveCSS(
+    "background-color",
+    "rgb(23, 107, 91)",
+  );
+  await expect(page.locator(".coastal-auth")).toHaveCSS(
+    "font-family",
+    /Be Vietnam Pro/,
+  );
+  await expect(page.locator("#welcome-title em")).toHaveCSS(
+    "font-family",
+    /Cormorant Garamond/,
+  );
+  await expect(page.locator(".coastal-video")).toHaveCount(0);
+  const scene = await page.locator(".coastal-scene").elementHandle();
+  expect(scene).not.toBeNull();
+  const sceneBounds = await page.locator(".coastal-scene").boundingBox();
+  const columnBounds = await page.locator(".coastal-column").boundingBox();
+  if (info.project.name === "desktop") {
+    expect(sceneBounds!.x + sceneBounds!.width).toBeLessThanOrEqual(
+      columnBounds!.x + 1,
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight),
+    ).toBeLessThanOrEqual(960);
+  } else {
+    expect(sceneBounds!.y).toBeGreaterThanOrEqual(
+      columnBounds!.y + columnBounds!.height - 1,
+    );
+  }
+  await audit(page);
+  await shot(page, info, "coastal-welcome");
+  await page.getByRole("link", { name: "Tạo tài khoản", exact: true }).click();
+  await expect(page).toHaveURL(/\/register$/);
+  await expect(page.getByLabel("Họ và tên", { exact: true })).toBeVisible();
+  expect(await scene!.evaluate((node) => node.isConnected)).toBe(true);
+  if (info.project.name === "mobile") {
+    const formBounds = await page.locator(".coastal-column").boundingBox();
+    const photoBounds = await page.locator(".coastal-scene").boundingBox();
+    expect(photoBounds!.y).toBeGreaterThanOrEqual(
+      formBounds!.y + formBounds!.height - 1,
+    );
+  }
+  await page.getByRole("link", { name: "Đăng nhập", exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByLabel("Email sinh viên")).toBeVisible();
+  expect(await scene!.evaluate((node) => node.isConnected)).toBe(true);
+  await audit(page);
+  await shot(page, info, "coastal-login");
+});
+
+test("coastal failed video retains its poster and usable sign-in", async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  let videoRequested = false;
+  await page.route("**/media/coastal-loop.mp4", (route) => {
+    videoRequested = true;
+    return route.abort();
+  });
+  await page.goto("/login");
+  await expect.poll(() => videoRequested).toBe(true);
+  await expect(page.locator(".coastal-poster")).toBeVisible();
+  await expect
+    .poll(() =>
+      page
+        .locator(".coastal-poster")
+        .evaluate(
+          (image: HTMLImageElement) => image.complete && image.naturalWidth > 0,
+        ),
+    )
+    .toBe(true);
+  await expect(page.locator(".coastal-video")).toHaveCSS("opacity", "0");
+  await page.getByLabel("Email sinh viên").fill("not-a-student@example.com");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("short");
+  await page
+    .getByRole("button", { name: "Đăng nhập demo", exact: true })
+    .click();
+  await expect(
+    page.getByText("Sử dụng email sinh viên có đuôi .edu.vn."),
+  ).toBeVisible();
+  await shot(page, info, "coastal-video-fallback");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator(".coastal-video")).toHaveCount(0);
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+
+async function dragCard(
+  page: Page,
+  offset: number,
+  touch = false,
+  vertical = 0,
+) {
+  const bounds = await page.locator(".swipe-card").boundingBox();
+  expect(bounds).not.toBeNull();
+  const x = bounds!.x + bounds!.width / 2;
+  const y = bounds!.y + bounds!.height / 3;
+  if (touch) {
+    const client = await page.context().newCDPSession(page);
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    for (let step = 1; step <= 8; step++) {
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [
+          { x: x + (offset * step) / 8, y: y + (vertical * step) / 8 },
+        ],
+      });
+    }
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await client.detach();
+    return;
+  }
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + offset, y + vertical, { steps: 8 });
+  await page.mouse.up();
+}
+
+test("discovery swipe keeps a short drag, likes right and skips left", async ({
+  page,
+}, info) => {
+  await demo(page);
+  const card = page.locator(".swipe-card");
+  const touch = info.project.name === "mobile";
+  const first = await card.boundingBox();
+  await dragCard(page, 0, touch, 90);
+  await dragCard(page, 25, touch);
+  await expect(
+    page.getByRole("heading", { name: /Trần Khánh Linh/ }),
+  ).toBeVisible();
+  await expect
+    .poll(async () => (await card.boundingBox())!.x)
+    .toBeCloseTo(first!.x, 0);
+  expect(
+    await page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("student-dating:demo:v1")!)
+          .interactions,
+    ),
+  ).toEqual({});
+  await audit(page);
+  for (const label of [
+    "Bỏ qua Trần Khánh Linh",
+    "Xem hồ sơ Trần Khánh Linh",
+    "Thích Trần Khánh Linh",
+  ]) {
+    const action = page.getByRole("button", { name: label, exact: true });
+    await expect(action).toBeInViewport();
+    if (touch) {
+      const buttonBounds = await action.boundingBox();
+      const navBounds = await page
+        .getByRole("navigation", { name: "Điều hướng chính" })
+        .boundingBox();
+      expect(buttonBounds!.y + buttonBounds!.height).toBeLessThanOrEqual(
+        navBounds!.y,
+      );
+    }
+  }
+  await shot(page, info, "swipe-discovery");
+  if (touch) {
+    await page.setViewportSize({ width: 320, height: 568 });
+    const navBounds = await page
+      .getByRole("navigation", { name: "Điều hướng chính" })
+      .boundingBox();
+    const cardBounds = await card.boundingBox();
+    expect(cardBounds!.x).toBeGreaterThanOrEqual(0);
+    expect(cardBounds!.x + cardBounds!.width).toBeLessThanOrEqual(320);
+    for (const action of await page.locator(".swipe-actions button").all()) {
+      const actionBounds = await action.boundingBox();
+      expect(actionBounds!.y).toBeGreaterThanOrEqual(
+        cardBounds!.y + cardBounds!.height,
+      );
+      expect(actionBounds!.y + actionBounds!.height).toBeLessThanOrEqual(
+        navBounds!.y,
+      );
+    }
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await shot(page, info, "swipe-compact-mobile");
+    await page.setViewportSize({ width: 740, height: 390 });
+    const landscapeLike = page.getByRole("button", {
+      name: "Thích Trần Khánh Linh",
+      exact: true,
+    });
+    await landscapeLike.scrollIntoViewIfNeeded();
+    const landscapeAction = await landscapeLike.boundingBox();
+    const landscapeNav = await page
+      .getByRole("navigation", { name: "Điều hướng chính" })
+      .boundingBox();
+    expect(landscapeAction!.y).toBeGreaterThanOrEqual(0);
+    expect(landscapeAction!.y + landscapeAction!.height).toBeLessThanOrEqual(
+      landscapeNav!.y,
+    );
+    await page.screenshot({
+      path: info.outputPath("swipe-landscape-mobile.png"),
+      animations: "disabled",
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
+  await dragCard(page, 140, touch);
+  await expect(page.getByRole("heading", { name: /Lê Hoài An/ })).toBeVisible();
+  await dragCard(page, -140, touch);
+  await expect(
+    page.getByRole("heading", { name: /Phạm Hải Nam/ }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("student-dating:demo:v1")!)
+          .interactions,
+    ),
+  ).toEqual({ linh: "THICH", an: "BO_QUA" });
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: /Phạm Hải Nam/ }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Bỏ qua Phạm Hải Nam", exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: /Vũ Ngọc Mai/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Bỏ qua Vũ Ngọc Mai", exact: true }),
+  ).toBeFocused();
+});
+
+test("full demo acceptance, accessibility and persistence", async ({
   page,
 }, info) => {
   const errors: string[] = [];
@@ -78,82 +320,17 @@ test("full account auth, acceptance, accessibility and persistence", async ({
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-
   await page.goto("/login");
-  await expect(page.getByText("CampusDate")).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Trải nghiệm demo" }),
-  ).toHaveCount(0);
-  await page.getByLabel("Email sinh viên").fill("unregistered@gm.uit.edu.vn");
-  await page.getByLabel("Mật khẩu", { exact: true }).fill("StudentPass123!");
-  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("không chính xác");
-  await expect(page).toHaveURL(/\/login$/);
   await audit(page);
   await shot(page, info, "login");
-
-  const email = "24520001@gm.uit.edu.vn";
-  const password = "StudentPass123!";
-  await registerAndEnter(page, email, password);
-
-  await expect(
-    page.getByRole("button", { name: "Đặt lại demo" }),
-  ).toHaveCount(0);
-  await expect(page.getByText("Chế độ demo")).toHaveCount(0);
-
-  if (info.project.name === "mobile") {
-    const navLinks = page
-      .getByRole("navigation", { name: "Điều hướng chính" })
-      .getByRole("link");
-    const navCount = await navLinks.count();
-    expect(navCount).toBe(4);
-    for (let i = 0; i < navCount; i++) {
-      const box = await navLinks.nth(i).boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.width).toBeGreaterThanOrEqual(44);
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-    }
-    const bellBox = await page
-      .getByRole("link", { name: /^Thông báo nhanh/ })
-      .boundingBox();
-    expect(bellBox).not.toBeNull();
-    expect(bellBox!.width).toBeGreaterThanOrEqual(44);
-    expect(bellBox!.height).toBeGreaterThanOrEqual(44);
-  }
-
+  await page.getByRole("button", { name: "Trải nghiệm demo" }).click();
   await audit(page);
   await shot(page, info, "discovery");
-  await expect(page.getByText("Dưới 5 km")).toBeVisible();
-  if (info.project.name === "desktop") {
-    await expect(
-      page.getByText("← Bỏ qua · → Thích · Backspace Hoàn tác"),
-    ).toBeVisible();
-  }
-  await expect(
-    page.getByRole("button", { name: "Hoàn tác lượt bỏ qua" }),
-  ).toBeDisabled();
   await page
-    .getByRole("button", { name: "Xem chi tiết Trần Khánh Linh", exact: true })
+    .getByRole("button", { name: "Xem hồ sơ Trần Khánh Linh", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toContainText("Trần Khánh Linh");
-  await expect(page.getByRole("dialog")).toContainText("Dưới 5 km");
   await page.getByRole("button", { name: "Đóng hộp thoại" }).click();
-
-  await page.getByRole("button", { name: "Xem hồ sơ", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("Trần Khánh Linh");
-  await page.getByRole("button", { name: "Đóng hộp thoại" }).click();
-
-  await page
-    .getByRole("button", { name: "Bỏ qua Trần Khánh Linh", exact: true })
-    .click();
-  await expect(page.getByRole("heading", { name: /Lê Hoài An/ })).toBeVisible();
-  await page
-    .getByRole("button", { name: "Hoàn tác lượt bỏ qua", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { name: /Trần Khánh Linh/ }),
-  ).toBeVisible();
-
   await page
     .getByRole("button", { name: "Thích Trần Khánh Linh", exact: true })
     .click();
@@ -162,7 +339,6 @@ test("full account auth, acceptance, accessibility and persistence", async ({
   await page
     .getByRole("button", { name: "Thích Lê Hoài An", exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toContainText("Tương hợp rồi!");
   await expect(page.getByRole("dialog")).toContainText("đã ghép đôi");
   await shot(page, info, "match");
   await page.getByRole("button", { name: "Bắt đầu trò chuyện" }).click();
@@ -174,10 +350,6 @@ test("full account auth, acceptance, accessibility and persistence", async ({
   await expect(page.getByRole("log")).toContainText(
     "Chào An! Cuối tuần mình cùng đi cà phê nhé?",
   );
-  await expect(page.locator(".message-row:not(.mine)")).not.toContainText(
-    "Đã gửi",
-  );
-  await expect(page.locator(".message-row.mine")).toContainText("Đã gửi");
   await audit(page);
   await shot(page, info, "chat");
   await page.reload();
@@ -193,23 +365,7 @@ test("full account auth, acceptance, accessibility and persistence", async ({
     ).toBeVisible();
     await page.getByRole("link", { name: /Lê Hoài An/ }).click();
   }
-  await nav(page, "Lượt thích");
-  await expect(page).toHaveURL(/\/likes$/);
-  await expect(
-    page.getByRole("heading", { name: /Lượt thích đã gửi/ }),
-  ).toBeVisible();
-  await expect(
-    page.getByText(
-      "Lượt thích đơn phương được bảo mật — đối phương không biết trừ khi hai bạn cùng thích nhau",
-    ),
-  ).toBeVisible();
-  await expect(page.getByText(/Trần Khánh Linh/)).toBeVisible();
-  await expect(page.getByText(/Lê Hoài An/)).toBeVisible();
-  await expect(page.getByText(/Vũ Ngọc Mai/)).toHaveCount(0);
-  await audit(page);
-  await shot(page, info, "likes");
-
-  await openNotifications(page);
+  await nav(page, "Thông báo");
   await expect(
     page.getByRole("button", { name: /Bạn có một kết nối mới!/ }),
   ).toContainText("Chưa đọc");
@@ -217,29 +373,21 @@ test("full account auth, acceptance, accessibility and persistence", async ({
   await shot(page, info, "notifications");
   await page.getByRole("button", { name: /Bạn có một kết nối mới!/ }).click();
   await expect(page).toHaveURL(/\/chat\/conversation-an$/);
-  await openNotifications(page);
+  await nav(page, "Thông báo");
   await expect(
     page.getByRole("button", { name: /Bạn có một kết nối mới!/ }),
   ).toContainText("Đã đọc");
   await expect(
     page
       .getByRole("navigation", { name: "Điều hướng chính" })
-      .getByRole("link", { name: "Lượt thích", exact: true }),
+      .getByRole("link", { name: "Đã thích", exact: true }),
   ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Điều hướng chính" })
+      .getByRole("link", { name: /^Thông báo/ }),
+  ).toHaveCount(0);
   await nav(page, "Hồ sơ");
-  await expect(page).toHaveURL(/\/profile$/);
-  if (info.project.name === "mobile") {
-    const switches = page.getByRole("switch");
-    await expect(switches.first()).toBeVisible();
-    const switchCount = await switches.count();
-    expect(switchCount).toBeGreaterThan(0);
-    for (let i = 0; i < switchCount; i++) {
-      const box = await switches.nth(i).boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.width).toBeGreaterThanOrEqual(44);
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-    }
-  }
   await page
     .getByLabel("Giới thiệu bản thân", { exact: true })
     .fill("Mình thích cà phê, nhạc indie và những buổi chiều bình yên.");
@@ -257,74 +405,136 @@ test("full account auth, acceptance, accessibility and persistence", async ({
   ).toHaveAttribute("aria-pressed", "true");
   await audit(page);
   await shot(page, info, "profile");
-
-  await page.getByRole("button", { name: "Đăng xuất" }).click();
-  await expect(page).toHaveURL(/\/login$/);
-  await page.getByLabel("Email sinh viên").fill(email);
-  await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: /Gặp một người cùng nhịp/ }),
-  ).toBeVisible();
-
   expect(errors).toEqual([]);
+});
+
+test("liked profiles show outgoing likes, open details and persist after reload", async ({
+  page,
+}, info) => {
+  await demo(page);
+  await nav(page, "Đã thích");
+  await expect(page).toHaveURL(/\/likes$/);
+  await expect(
+    page.getByRole("heading", { name: "Bạn chưa thích hồ sơ nào" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Khám phá ngay", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Thích Trần Khánh Linh", exact: true })
+    .click();
+  await nav(page, "Đã thích");
+  const liked = page.getByRole("list", { name: "Hồ sơ đã thích" });
+  await expect(liked.getByRole("listitem")).toHaveCount(1);
+  await expect(liked).toContainText("Trần Khánh Linh");
+  await expect(liked).not.toContainText("Lê Hoài An");
+  const profile = page.getByRole("button", {
+    name: "Xem hồ sơ Trần Khánh Linh",
+    exact: true,
+  });
+  await profile.click();
+  await expect(page.getByRole("dialog")).toContainText("Trần Khánh Linh");
+  await expect(page.getByRole("dialog")).toContainText("Nhiếp ảnh");
+  await audit(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(profile).toBeFocused();
+  await page.reload();
+  await expect(liked.getByRole("listitem")).toHaveCount(1);
+  await expect(liked).toContainText("Trần Khánh Linh");
+  await audit(page);
+  await shot(page, info, "liked-profiles");
+});
+
+test("notification quick view preserves unread state, focus and full history", async ({
+  page,
+}, info) => {
+  await demo(page);
+  await page.getByRole("button", { name: "Bỏ qua Trần Khánh Linh" }).click();
+  await page
+    .getByRole("button", { name: "Thích Lê Hoài An", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Tiếp tục khám phá" }).click();
+  const bell = page
+    .getByRole("button", { name: /^Thông báo nhanh,/ })
+    .filter({ visible: true });
+  await expect(bell).toHaveAccessibleName("Thông báo nhanh, 1 chưa đọc");
+  const bellBounds = await bell.boundingBox();
+  await bell.click();
+  const quickView = page.getByRole("dialog", {
+    name: "Thông báo",
+    exact: true,
+  });
+  await expect(quickView).toBeVisible();
+  await expect(page).toHaveURL(/\/discover$/);
+  await expect(quickView).toContainText("1 chưa đọc");
+  await expect(
+    quickView.getByRole("button", { name: /Lê Hoài An/ }),
+  ).toContainText("Chưa đọc");
+  const bounds = await quickView.boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+  if (info.project.name === "mobile") {
+    expect(bounds!.y + bounds!.height).toBeGreaterThanOrEqual(
+      viewport.height - 1,
+    );
+  } else {
+    expect(bounds!.y).toBeGreaterThanOrEqual(
+      bellBounds!.y + bellBounds!.height,
+    );
+  }
+  await audit(page);
+  await shot(page, info, "notification-quick-view");
+  await page.keyboard.press("Escape");
+  await expect(quickView).toHaveCount(0);
+  await expect(bell).toBeFocused();
+  await expect(bell).toHaveAccessibleName("Thông báo nhanh, 1 chưa đọc");
+  await bell.click();
+  await quickView
+    .getByRole("button", { name: "Đọc tất cả", exact: true })
+    .click();
+  await expect(quickView).toContainText("Đã đọc");
+  await page
+    .getByRole("link", { name: "Xem tất cả thông báo", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/notifications$/);
+  await expect(quickView).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /Bạn có một kết nối mới! Lê Hoài An/ }),
+  ).toContainText("Đã đọc");
+  await page.reload();
+  await expect(bell).toHaveAccessibleName("Thông báo nhanh, 0 chưa đọc");
+  await bell.click();
+  await quickView.getByRole("button", { name: /Lê Hoài An/ }).click();
+  await expect(page).toHaveURL(/\/chat\/conversation-an$/);
+  await expect(quickView).toHaveCount(0);
 });
 
 test("block cancellation, keyboard focus, filtering and exhausted discovery", async ({
   page,
-}, info) => {
-  await registerAndEnter(page);
-  const block = page.getByRole("button", {
-    name: "Chặn Trần Khánh Linh",
+}) => {
+  await demo(page);
+  const details = page.getByRole("button", {
+    name: "Xem hồ sơ Trần Khánh Linh",
     exact: true,
   });
-  await block.click();
+  async function openBlock() {
+    await details.click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Chặn hồ sơ", exact: true })
+      .click();
+  }
+  await openBlock();
   await page.getByRole("button", { name: "Hủy, giữ hồ sơ" }).click();
   await expect(
     page.getByRole("heading", { name: /Trần Khánh Linh/ }),
   ).toBeVisible();
-  await expect(block).toBeFocused();
-  await block.click();
+  await expect(details).toBeFocused();
+  await openBlock();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(block).toBeFocused();
+  await expect(details).toBeFocused();
   await page.getByRole("button", { name: /^Bộ lọc/ }).click();
-  await expect(page.getByText("Chỉ hồ sơ đã xác thực")).toHaveCount(0);
-  await expect(page.getByLabel("Khóa học")).toBeVisible();
-  await expect(page.getByLabel("Bán kính GPS")).toBeVisible();
-  for (const interest of [
-    "Âm nhạc",
-    "Thể thao",
-    "Học tập",
-    "Phim ảnh",
-    "Đọc sách",
-    "Du lịch",
-    "Trò chơi",
-  ]) {
-    await expect(
-      page.getByRole("button", { name: interest, exact: true }),
-    ).toBeVisible();
-  }
-  const sliderBox = await page.getByLabel("Bán kính GPS").boundingBox();
-  expect(sliderBox).not.toBeNull();
-  expect(sliderBox!.height).toBeGreaterThanOrEqual(44);
-  if (info.project.name === "mobile") {
-    expect(sliderBox!.width).toBeGreaterThanOrEqual(44);
-  }
-  const genderGroup = page.getByRole("radiogroup", {
-    name: "Giới tính muốn gặp",
-  });
-  await expect(genderGroup).toBeVisible();
-  for (const label of ["Nam", "Nữ", "Tất cả"]) {
-    const radio = genderGroup.getByRole("radio", { name: label, exact: true });
-    await expect(radio).toBeVisible();
-    const radioBox = await radio.boundingBox();
-    expect(radioBox).not.toBeNull();
-    expect(radioBox!.width).toBeGreaterThanOrEqual(44);
-    expect(radioBox!.height).toBeGreaterThanOrEqual(44);
-  }
-  await page.getByRole("button", { name: "Dưới 5 km", exact: true }).click();
-  await page.getByRole("button", { name: "Dưới 20 km", exact: true }).click();
   await page.getByLabel("Tuổi tối thiểu").fill("24");
   await page.getByLabel("Tuổi tối đa").fill("18");
   await page.getByRole("button", { name: "Áp dụng bộ lọc" }).click();
@@ -333,12 +543,12 @@ test("block cancellation, keyboard focus, filtering and exhausted discovery", as
   await page.getByLabel("Tuổi tối đa").fill("100");
   await page.getByRole("button", { name: "Áp dụng bộ lọc" }).click();
   await expect(
-    page.getByRole("heading", { name: "Bạn đã gặp hết gợi ý hôm nay" }),
+    page.getByRole("heading", { name: "Bạn đã xem hết hồ sơ phù hợp" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Điều chỉnh bộ lọc" }).click();
   await page.getByRole("button", { name: "Đặt mặc định" }).click();
   await page.getByRole("button", { name: "Áp dụng bộ lọc" }).click();
-  await block.click();
+  await openBlock();
   await page.getByRole("button", { name: "Xác nhận chặn" }).click();
   await page.reload();
   await expect(page.getByRole("heading", { name: /Lê Hoài An/ })).toBeVisible();
@@ -347,14 +557,14 @@ test("block cancellation, keyboard focus, filtering and exhausted discovery", as
 test("empty chats and notifications, and clearing read notifications", async ({
   page,
 }) => {
-  await registerAndEnter(page);
-  await nav(page, "Tin nhắn");
+  await demo(page);
+  await nav(page, "Trò chuyện");
   await expect(
-    page.getByRole("heading", { name: "Câu chuyện đầu tiên đang chờ bạn" }),
+    page.getByRole("heading", { name: "Bạn chưa có cuộc trò chuyện" }),
   ).toBeVisible();
-  await openNotifications(page);
+  await nav(page, "Thông báo");
   await expect(
-    page.getByRole("heading", { name: "Một chút yên tĩnh cũng thật dễ chịu" }),
+    page.getByRole("heading", { name: "Chưa có thông báo" }),
   ).toBeVisible();
   await nav(page, "Khám phá");
   await page.getByRole("button", { name: "Bỏ qua Trần Khánh Linh" }).click();
@@ -362,7 +572,7 @@ test("empty chats and notifications, and clearing read notifications", async ({
     .getByRole("button", { name: "Thích Lê Hoài An", exact: true })
     .click();
   await page.getByRole("button", { name: "Tiếp tục khám phá" }).click();
-  await openNotifications(page);
+  await nav(page, "Thông báo");
   await page.getByRole("button", { name: "Đọc tất cả" }).click();
   await page.getByRole("button", { name: /^Chưa đọc/ }).click();
   await expect(
@@ -373,7 +583,7 @@ test("empty chats and notifications, and clearing read notifications", async ({
     .getByRole("button", { name: "Ẩn thông báo từ Lê Hoài An" })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Một chút yên tĩnh cũng thật dễ chịu" }),
+    page.getByRole("heading", { name: "Chưa có thông báo" }),
   ).toBeVisible();
 });
 
@@ -381,52 +591,39 @@ test("registration validation, adult setup and password exclusion", async ({
   page,
 }) => {
   await page.goto("/register");
-  const stepper = page.getByRole("navigation", { name: "Tiến trình đăng ký" });
-  await expect(stepper).toBeVisible();
-  await expect(stepper).toContainText("1/3");
-  await expect(stepper).toContainText("2/3");
-  await expect(stepper).toContainText("3/3");
-  await expect(stepper).toContainText("Tạo tài khoản");
-  await expect(stepper).toContainText("Xác thực email");
-  await expect(stepper).toContainText("Xác thực SV & Hồ sơ");
-  await page.getByRole("button", { name: "Đăng ký tài khoản" }).click();
+  await page.getByRole("button", { name: "Tạo hồ sơ demo" }).click();
   await expect(
     page.getByText("Sử dụng email sinh viên có đuôi .edu.vn."),
   ).toBeVisible();
   await page.getByLabel("Họ và tên", { exact: true }).fill("Đỗ Thanh Hà");
   await page.getByLabel("Email sinh viên").fill("24520002@gm.uit.edu.vn");
-  await page.getByLabel("Mật khẩu", { exact: true }).fill("StudentOnly123!");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("DemoOnly123!");
   await page.getByLabel("Ngày sinh", { exact: true }).fill("2020-01-01");
   await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Đăng ký tài khoản" }).click();
+  await page.getByRole("button", { name: "Tạo hồ sơ demo" }).click();
   await expect(
     page.getByText("Student Dating dành cho sinh viên từ 18 đến 100 tuổi."),
   ).toBeVisible();
   await page.getByLabel("Ngày sinh", { exact: true }).fill("2004-02-29");
-  await page.getByRole("button", { name: "Đăng ký tài khoản" }).click();
+  await page.getByRole("button", { name: "Tạo hồ sơ demo" }).click();
   await expect(
-    page.getByRole("heading", { name: /Làm quen một chút nhé/ }),
+    page.getByRole("heading", { name: "Thiết lập hồ sơ" }),
   ).toBeVisible();
   await expect(page.getByLabel("Họ và tên", { exact: true })).toHaveValue(
     "Đỗ Thanh Hà",
   );
-  const persistedState = await page.evaluate(() =>
+  const persisted = await page.evaluate(() =>
     localStorage.getItem("student-dating:demo:v1"),
   );
-  const persistedAccounts = await page.evaluate(() =>
-    localStorage.getItem("student-dating:accounts:v1"),
-  );
-  expect(persistedState).not.toContain("StudentOnly123!");
-  expect(persistedState).not.toContain("password");
-  expect(persistedAccounts).not.toContain("StudentOnly123!");
-  expect(persistedAccounts).not.toContain('"password"');
+  expect(persisted).not.toContain("DemoOnly123!");
+  expect(persisted).not.toContain("password");
   await audit(page);
 });
 
 test("two matches route each notification to its own conversation", async ({
   page,
 }) => {
-  await registerAndEnter(page);
+  await demo(page);
   await page.getByRole("button", { name: "Bỏ qua Trần Khánh Linh" }).click();
   await page
     .getByRole("button", { name: "Thích Lê Hoài An", exact: true })
@@ -437,12 +634,16 @@ test("two matches route each notification to its own conversation", async ({
     .getByRole("button", { name: "Thích Vũ Ngọc Mai", exact: true })
     .click();
   await page.getByRole("button", { name: "Tiếp tục khám phá" }).click();
-  await openNotifications(page);
   await page
+    .getByRole("button", { name: /^Thông báo nhanh,/ })
+    .filter({ visible: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Thông báo", exact: true })
     .getByRole("button", { name: /Bạn có một kết nối mới! Lê Hoài An/ })
     .click();
   await expect(page).toHaveURL(/\/chat\/conversation-an$/);
-  await openNotifications(page);
+  await nav(page, "Thông báo");
   await expect(
     page.getByRole("button", { name: /Bạn có một kết nối mới! Vũ Ngọc Mai/ }),
   ).toContainText("Chưa đọc");
@@ -452,87 +653,39 @@ test("two matches route each notification to its own conversation", async ({
   await expect(page).toHaveURL(/\/chat\/conversation-mai$/);
 });
 
-test("chat safety menu, 44x44px modal controls, and disabled chat bars", async ({
+test("demo unmatch keeps read-only history and reconnect waits after reload or unblock", async ({
   page,
 }) => {
-  await registerAndEnter(page);
+  await demo(page);
   await page.getByRole("button", { name: "Bỏ qua Trần Khánh Linh" }).click();
   await page
     .getByRole("button", { name: "Thích Lê Hoài An", exact: true })
     .click();
-  await page.getByRole("button", { name: "Tiếp tục khám phá" }).click();
-  await page.getByRole("button", { name: "Bỏ qua Phạm Hải Nam" }).click();
-  await page
-    .getByRole("button", { name: "Thích Vũ Ngọc Mai", exact: true })
-    .click();
   await page.getByRole("button", { name: "Bắt đầu trò chuyện" }).click();
-  await expect(page).toHaveURL(/\/chat\/conversation-mai$/);
-
-  const menuTrigger = page.getByRole("button", {
-    name: "Tùy chọn cuộc trò chuyện",
-  });
-  await menuTrigger.click();
-  for (const item of [
-    "Hủy ghép đôi",
-    "Xóa cuộc trò chuyện",
-    "Chặn người dùng",
-    "Báo cáo vi phạm",
-  ]) {
-    await expect(page.getByRole("menuitem", { name: item })).toBeVisible();
-  }
-
-  await page.getByRole("menuitem", { name: "Báo cáo vi phạm" }).click();
-  const reportDialog = page.getByRole("dialog");
-  await expect(reportDialog).toContainText("Báo cáo vi phạm");
-  const closeBox = await reportDialog
-    .getByRole("button", { name: "Đóng hộp thoại" })
-    .boundingBox();
-  expect(closeBox).not.toBeNull();
-  expect(closeBox!.width).toBeGreaterThanOrEqual(44);
-  expect(closeBox!.height).toBeGreaterThanOrEqual(44);
+  await page.getByLabel("Tin nhắn của bạn").fill("Giữ lịch sử này");
+  await page.getByRole("button", { name: "Gửi tin nhắn", exact: true }).click();
+  await page.getByRole("button", { name: "Hủy kết nối", exact: true }).click();
+  await page.getByRole("button", { name: "Xác nhận hủy kết nối" }).click();
+  await expect(page.getByLabel("Tin nhắn của bạn")).toBeDisabled();
+  await expect(page.getByRole("log")).toContainText("Giữ lịch sử này");
+  await page.getByRole("button", { name: "Kết nối lại", exact: true }).click();
   await expect(
-    reportDialog.getByRole("button", { name: "Hủy", exact: true }),
-  ).toBeVisible();
-
-  for (const reason of [
-    "Hồ sơ giả mạo",
-    "Hình ảnh không phù hợp",
-    "Tin nhắn xúc phạm",
-    "Quấy rối",
-    "Vi phạm quy định cộng đồng",
-  ]) {
-    const radio = reportDialog.getByRole("radio", { name: reason });
-    await expect(radio).toBeVisible();
-    const box = await radio.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.width).toBeGreaterThanOrEqual(44);
-    expect(box!.height).toBeGreaterThanOrEqual(44);
-  }
-  const blockCheckbox = reportDialog.getByRole("checkbox", {
-    name: "Đồng thời chặn người dùng này",
-  });
-  const checkboxBox = await blockCheckbox.boundingBox();
-  expect(checkboxBox).not.toBeNull();
-  expect(checkboxBox!.width).toBeGreaterThanOrEqual(44);
-  expect(checkboxBox!.height).toBeGreaterThanOrEqual(44);
-
-  await audit(page);
-  await blockCheckbox.check();
-  await reportDialog.getByRole("button", { name: "Gửi báo cáo" }).click();
+    page.getByRole("button", { name: "Đang chờ kết nối lại" }),
+  ).toBeDisabled();
+  await page.reload();
   await expect(
-    page.getByText("Bạn không thể nhắn tin vì người dùng này đã bị chặn"),
-  ).toBeVisible();
-
-  await page.goto("/chat/conversation-an");
-  await page.getByRole("button", { name: "Tùy chọn cuộc trò chuyện" }).click();
-  await page.getByRole("menuitem", { name: "Hủy ghép đôi" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Hủy ghép đôi" })
-    .click();
+    page.getByRole("button", { name: "Đang chờ kết nối lại" }),
+  ).toBeDisabled();
+  await expect(page.getByLabel("Tin nhắn của bạn")).toBeDisabled();
+  await page.getByRole("button", { name: "Chặn", exact: true }).click();
+  await page.getByRole("button", { name: "Xác nhận chặn" }).click();
   await expect(
-    page.getByText(
-      "Cuộc trò chuyện đã kết thúc do kết nối đã bị hủy hoặc đối phương không còn khả dụng",
-    ),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Kết nối lại", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Bỏ chặn", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Kết nối lại", exact: true }),
+  ).toBeEnabled();
+  await expect(page.getByLabel("Tin nhắn của bạn")).toBeDisabled();
+  await expect(page.getByRole("log")).toContainText("Giữ lịch sử này");
 });

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from "zod";
 
 export const DiscoveryQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -11,11 +11,18 @@ export const UpdateDiscoveryCriteriaSchema = z
     maxAge: z.number().int().min(18).max(100).optional(),
     preferredGender: z.string().trim().max(50).nullable().optional(),
     preferredFaculty: z.string().trim().max(100).nullable().optional(),
-    maxDistanceKm: z.number().int().min(1).max(1000).nullable().optional(),
-    verifiedOnly: z.boolean().optional(),
+    preferredCohort: z.string().trim().max(50).nullable().optional(),
+    interestIds: z
+      .array(z.string().uuid())
+      .max(20)
+      .refine((ids) => new Set(ids).size === ids.length, "Duplicate interests.")
+      .optional(),
+    maxDistanceKm: z.null().optional(),
+    verifiedOnly: z.literal(true).optional(),
   })
+  .strict()
   .refine((data) => Object.keys(data).length > 0, {
-    message: 'At least one search criterion must be provided for update.',
+    message: "At least one search criterion must be provided for update.",
   })
   .refine(
     (data) =>
@@ -23,9 +30,11 @@ export const UpdateDiscoveryCriteriaSchema = z
       data.maxAge === undefined ||
       data.minAge <= data.maxAge,
     {
-      message: 'minAge cannot be greater than maxAge.',
-    }
+      message: "minAge cannot be greater than maxAge.",
+    },
   );
 
 export type DiscoveryQuery = z.infer<typeof DiscoveryQuerySchema>;
-export type UpdateDiscoveryCriteria = z.infer<typeof UpdateDiscoveryCriteriaSchema>;
+export type UpdateDiscoveryCriteria = z.infer<
+  typeof UpdateDiscoveryCriteriaSchema
+>;

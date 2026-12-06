@@ -1,41 +1,71 @@
-import { Prisma } from '@prisma/client';
-import { prisma } from '../../database/prisma.js';
-import type { DiscoveryFeedRow } from '../discovery/discovery.queries.js';
+import type { Prisma } from "@prisma/client";
 
-export function buildLikedProfilesQuery(studentId: string, limit: number, cursor?: string): Prisma.Sql {
-  return Prisma.sql`
-    SELECT candidate.student_id::text AS "studentId",
-      shown.profile->>'fullName' AS "fullName", (shown.profile->>'age')::int AS age,
-      shown.profile->>'gender' AS gender, shown.profile->>'bio' AS bio,
-      shown.profile->>'faculty' AS faculty, shown.profile->>'cohort' AS cohort,
-      shown.profile->>'connectionGoal' AS "connectionGoal",
-      shown.profile->>'avatarAssetId' AS "avatarAssetId",
-      ARRAY(SELECT interest->>'name' FROM jsonb_array_elements(coalesce(shown.profile->'interests', '[]'::jsonb)) interest) AS interests,
-      true AS verified
-    FROM public.interactions interaction
-    JOIN public.profiles candidate ON candidate.student_id = interaction.target_id
-    JOIN public.students student ON student.id = candidate.student_id
-    CROSS JOIN LATERAL (SELECT student_private.public_profile(candidate.student_id) AS profile) shown
-    WHERE interaction.actor_id = ${studentId}::uuid AND interaction.kind = 'THICH'
-      AND candidate.visibility = 'CON_HOAT_DONG' AND student.account_status = 'HOAT_DONG'
-      AND student_private.is_pilot_member(candidate.student_id)
-      AND student_private.is_profile_published(candidate.student_id)
-      AND NOT EXISTS (SELECT 1 FROM public.blocks block WHERE
-        (block.blocker_id = interaction.actor_id AND block.blocked_id = candidate.student_id) OR
-        (block.blocker_id = candidate.student_id AND block.blocked_id = interaction.actor_id))
-      ${cursor ? Prisma.sql`AND interaction.target_id > ${cursor}::uuid` : Prisma.empty}
-    ORDER BY interaction.target_id ASC LIMIT ${limit + 1}
+export function orderedStudentPair(
+  firstStudentId: string,
+  secondStudentId: string,
+) {
+  const [studentAId, studentBId] = [
+    firstStudentId.toLowerCase(),
+    secondStudentId.toLowerCase(),
+  ].sort();
+  return { studentAId, studentBId };
+}
+
+export async function lockInteractionPair(
+  transaction: Prisma.TransactionClient,
+  firstStudentId: string,
+  secondStudentId: string,
+): Promise<void> {
+  const { studentAId, studentBId } = orderedStudentPair(
+    firstStudentId,
+    secondStudentId,
+  );
+  await transaction.$queryRaw`
+    SELECT pg_advisory_xact_lock(hashtextextended(${studentAId + ":" + studentBId}, 0))::text
   `;
 }
 
-export async function listLikedProfiles(
-  studentId: string,
-  limit: number,
-  cursor?: string,
-  db: Pick<Prisma.TransactionClient, '$queryRaw'> = prisma,
+export function findBlockBetween(
+  db: Pick<Prisma.TransactionClient, "block">,
+  firstStudentId: string,
+  secondStudentId: string,
 ) {
-  const rows = await db.$queryRaw<DiscoveryFeedRow[]>(buildLikedProfilesQuery(studentId, limit, cursor));
-  const more = rows.length > limit;
-  const items = more ? rows.slice(0, limit) : rows;
-  return { items, nextCursor: more ? items.at(-1)!.studentId : null };
+  return db.block.findFirst({
+    where: {
+      OR: [
+        { blockerId: firstStudentId, blockedId: secondStudentId },
+        { blockerId: secondStudentId, blockedId: firstStudentId },
+      ],
+    },
+    select: { blockerId: true },
+  });
+}
+
+export async function lockEligiblePilotPair(
+  transaction: Prisma.TransactionClient,
+  firstStudentId: string,
+  secondStudentId: string,
+  visibleExceptId: string | null = null,
+): Promise<boolean> {
+  // Acquire locks before evaluating functions that read account/profile tables.
+  // A SELECT that waits for a lock still has its original statement snapshot.
+  await transaction.$queryRaw`
+    SELECT id FROM public.students
+    WHERE id IN (${firstStudentId}::uuid, ${secondStudentId}::uuid)
+    ORDER BY id FOR SHARE
+  `;
+  const [result] = await transaction.$queryRaw<{ eligible: boolean }[]>`
+    SELECT count(*) = 2 AS eligible
+    FROM (
+      SELECT student.id
+      FROM public.students AS student
+      JOIN public.profiles AS profile ON profile.student_id = student.id
+      WHERE student.id IN (${firstStudentId}::uuid, ${secondStudentId}::uuid)
+        AND student.account_status = 'HOAT_DONG'
+        AND student_private.is_pilot_member(student.id)
+        AND (student.id = ${visibleExceptId}::uuid OR (profile.visibility = 'CON_HOAT_DONG' AND student_private.is_profile_published(student.id)))
+      ORDER BY student.id
+    ) AS locked_students
+  `;
+  return result?.eligible === true;
 }

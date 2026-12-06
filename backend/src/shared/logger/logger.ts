@@ -90,11 +90,12 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
 
   res.on('finish', () => {
     const duration = Date.now() - startTime;
-    const { method, originalUrl, ip } = req;
+    const { method, baseUrl, route } = req;
+    const path = typeof route?.path === 'string' ? baseUrl + route.path : 'unmatched';
     const statusCode = res.statusCode;
-    const logData = { method, url: originalUrl, statusCode, durationMs: duration, ip };
+    const logData = { method, path, statusCode, durationMs: duration };
 
-    const message = `${method} ${originalUrl} ${statusCode} - ${duration}ms`;
+    const message = `${method} ${path} ${statusCode} - ${duration}ms`;
 
     if (statusCode >= 500) {
       logger.error(message, logData);
@@ -112,16 +113,10 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
  * Express middleware for logging unhandled route errors.
  */
 export function errorLogger(err: unknown, req: Request, _res: Response, next: NextFunction): void {
-  const errorMetadata =
-    err instanceof Error
-      ? { message: err.message, stack: err.stack, name: err.name }
-      : { message: String(err) };
-
-  logger.error(`Error processing ${req.method} ${req.originalUrl}: ${errorMetadata.message}`, {
-    ...errorMetadata,
+  logger.error('Request processing failed.', {
+    action: 'request.failed',
     method: req.method,
-    url: req.originalUrl,
-    ip: req.ip,
+    errorType: err instanceof Error ? err.name : 'UnknownError',
   });
 
   next(err);

@@ -24,50 +24,12 @@ export const faculties = [
   "Thiết kế",
   "Ngoại ngữ",
 ];
-export const COHORTS = ["2022", "2023", "2024", "2025"] as const;
-export const GPS_DISTANCE_STEPS = [5, 10, 20] as const;
-export const INTEREST_FILTER_GROUPS: ReadonlyArray<{
-  label: string;
-  tags: readonly string[];
-}> = [
-  {
-    label: "Âm nhạc",
-    tags: ["Âm nhạc", "Indie", "Nhạc Việt", "Guitar", "K-pop"],
-  },
-  {
-    label: "Thể thao",
-    tags: ["Cầu lông", "Chạy bộ", "Bơi lội", "Bóng rổ"],
-  },
-  {
-    label: "Học tập",
-    tags: ["Lập trình", "Ngoại ngữ", "Nghiên cứu", "Công nghệ", "Thiết kế"],
-  },
-  {
-    label: "Phim ảnh",
-    tags: ["Điện ảnh", "Anime", "Phim Hàn", "Tài liệu"],
-  },
-  {
-    label: "Đọc sách",
-    tags: ["Đọc sách", "Tiểu thuyết", "Sách kỹ năng", "Cà phê"],
-  },
-  {
-    label: "Du lịch",
-    tags: ["Du lịch", "Khám phá", "Cắm trại", "Nhiếp ảnh"],
-  },
-  {
-    label: "Trò chơi",
-    tags: ["Board game", "Trò chơi điện tử", "Nấu ăn"],
-  },
-];
 export const defaultPreferences: Preferences = {
   minAge: 18,
   maxAge: 26,
   preferredGender: "",
   preferredFaculty: "",
   verifiedOnly: false,
-  preferredCohort: "",
-  preferredInterests: [],
-  maxDistanceKm: 10,
 };
 export const avatars = [
   "/images/minh.jpg",
@@ -84,7 +46,7 @@ export const defaultProfile: Profile = {
   faculty: "Khoa học máy tính",
   cohort: "2023",
   avatar: avatars[0],
-  bio: "Một chút hướng nội, một chút mê cà phê. Mong tìm người cùng khám phá những điều nhỏ xinh sau giờ học.",
+  bio: "Hay ngồi thư viện khu A buổi chiều rồi ghé quán quen uống bạc xỉu. Thích chụp ảnh dạo quanh Làng Đại học sau giờ lab.",
   interests: ["Cà phê", "Âm nhạc", "Nhiếp ảnh"],
   connectionGoal: "Mối quan hệ nghiêm túc",
   preferences: defaultPreferences,
@@ -99,8 +61,9 @@ export const candidates: Candidate[] = [
     faculty: "Truyền thông",
     cohort: "2024",
     avatar: avatars[1],
-    bio: "Thích những buổi chiều có nắng, một ly cà phê ngon và những câu chuyện không có hồi kết. Cùng mình đi tìm quán cà phê mới nhé?",
+    bio: "Đang tập chụp máy film cũ, cuối tuần hay bắt buýt vào trung tâm tìm quán cà phê nhỏ trong hẻm. Dễ bắt chuyện nếu nhắc tới ảnh hoặc nhạc Việt.",
     interests: ["Cà phê", "Nhiếp ảnh", "Du lịch"],
+    connectionGoal: "Làm quen, hợp thì tiến xa",
     verified: true,
     distanceKm: 2,
     likedMe: false,
@@ -114,8 +77,9 @@ export const candidates: Candidate[] = [
     faculty: "Thiết kế",
     cohort: "2023",
     avatar: avatars[2],
-    bio: "Mình vẽ những điều bình thường và nghe nhạc indie trên đường đến lớp. Đang tìm một người cùng đi triển lãm cuối tuần.",
+    bio: "Học Thiết kế nên lúc nào trong balo cũng có sổ ký họa. Thích nghe indie trên chuyến buýt số 8 và đi xem triển lãm nhỏ mỗi đợt vơi đồ án.",
     interests: ["Thiết kế", "Âm nhạc", "Cà phê"],
+    connectionGoal: "Mối quan hệ nghiêm túc",
     verified: true,
     distanceKm: 3,
     likedMe: true,
@@ -128,8 +92,9 @@ export const candidates: Candidate[] = [
     faculty: "Kinh tế",
     cohort: "2022",
     avatar: avatars[3],
-    bio: "Chạy bộ buổi sáng, đọc sách buổi tối. Cuối tuần mình thường đi bộ quanh thành phố để chụp vài tấm ảnh.",
+    bio: "Sáng chạy vài vòng quanh hồ Đá trước ca học đầu, tối đọc truyện trinh thám. Biết nấu mấy món cơm nhà nhanh gọn sau giờ học nhóm.",
     interests: ["Chạy bộ", "Đọc sách", "Nhiếp ảnh"],
+    connectionGoal: "Tìm người đồng hành lâu dài",
     verified: true,
     distanceKm: 4,
     likedMe: false,
@@ -143,8 +108,9 @@ export const candidates: Candidate[] = [
     faculty: "Ngoại ngữ",
     cohort: "2024",
     avatar: "/images/mai.jpg",
-    bio: "Một người yêu điện ảnh và những món ăn tự nấu. Có bộ phim nào bạn muốn giới thiệu cho mình không?",
+    bio: "Mê phim điện ảnh châu Á thập niên 90 và hay tự nấu ăn ở ký túc xá dịp cuối tuần. Mong gặp bạn hợp gu đi xem suất chiếu muộn rồi bàn phim.",
     interests: ["Điện ảnh", "Nấu ăn", "Du lịch"],
+    connectionGoal: "Bắt đầu từ những buổi trò chuyện tự nhiên",
     verified: false,
     distanceKm: 6,
     likedMe: true,
@@ -156,6 +122,7 @@ export function createInitialState(): DemoState {
     session: false,
     profile: structuredClone(defaultProfile),
     interactions: {},
+    peerLikes: {},
     conversations: [],
     notifications: [],
   };

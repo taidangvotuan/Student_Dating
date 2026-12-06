@@ -1,0 +1,330 @@
+// Run only against a freshly migrated disposable Supabase stack.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { PrismaClient, InteractionKind } from "@prisma/client";
+import { createAccountService } from "../../src/modules/account/account.service.js";
+import { createDiscoveryRepository } from "../../src/modules/discovery/discovery.repository.js";
+import { createInteractionRepository } from "../../src/modules/interaction/interaction.repository.js";
+import { listBlockedUsers } from "../../src/modules/interaction/interaction-blocklist.js";
+import {
+  createChatRepository,
+  setConversationHidden,
+} from "../../src/modules/chat/chat.repository.js";
+import { processMatchingBatch } from "../../src/modules/matching/matching.worker.js";
+import { logger } from "../../src/shared/logger/logger.js";
+
+test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutations", async (t) => {
+  const url = new URL(process.env.DATABASE_URL ?? "");
+  assert.equal(process.env.PILOT_E2E_DISPOSABLE, "1");
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.equal(url.port, "54322");
+  const db = new PrismaClient({ datasources: { db: { url: url.href } } });
+  logger.silent = true;
+  const ids = [randomUUID(), randomUUID(), randomUUID()];
+  const [a, b, c] = ids;
+  const interestId = randomUUID();
+  const accounts = createAccountService(db, () => {});
+  const discovery = createDiscoveryRepository(db);
+  const interactions = createInteractionRepository(db);
+  const chat = createChatRepository(db);
+  const match = () => processMatchingBatch(db, () => {});
+  let conversationId = "";
+  try {
+    await db.$transaction(async (tx) => {
+      const [settings] = await tx.$queryRaw<
+        { signups_open: boolean }[]
+      >`SELECT signups_open FROM student_private.pilot_settings WHERE singleton FOR UPDATE`;
+      await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=true WHERE singleton`;
+      for (const [index, id] of ids.entries()) {
+        const number = `race${id.replaceAll("-", "").slice(0, 12)}`;
+        const email = `${number}@gm.uit.edu.vn`;
+        await tx.$executeRaw`INSERT INTO student_private.student_roster(student_number,email,full_name,birth_date,faculty,class_name,cohort)
+          VALUES(${number},${email},'PRIVATE LEGAL NAME','2000-01-01','Fixture faculty','Fixture class','Fixture cohort')`;
+        await tx.$executeRaw`INSERT INTO auth.users(id,email,email_confirmed_at,raw_user_meta_data)
+          VALUES(${id}::uuid,${email},now(),'{"fullname":"PRIVATE LEGAL NAME","birthday":"2000-01-01"}'::jsonb)`;
+        await tx.$executeRaw`INSERT INTO student_private.student_identities(student_id,student_number) VALUES(${id}::uuid,${number})`;
+        await tx.$executeRaw`INSERT INTO student_private.account_controls(student_id) VALUES(${id}::uuid) ON CONFLICT DO NOTHING`;
+        await tx.$executeRaw`INSERT INTO student_private.profile_settings(student_id,display_name)
+          VALUES(${id}::uuid,${`Public ${index}`}) ON CONFLICT(student_id) DO UPDATE SET display_name=excluded.display_name`;
+        const revisionId = randomUUID();
+        await tx.$executeRaw`INSERT INTO student_private.profile_revisions(id,student_id,bio,status,version)
+          VALUES(${revisionId}::uuid,${id}::uuid,'Approved bio','APPROVED',1)`;
+        await tx.$executeRaw`UPDATE student_private.profile_settings SET approved_revision_id=${revisionId}::uuid WHERE student_id=${id}::uuid`;
+        await tx.$executeRaw`UPDATE public.profiles SET visibility='CON_HOAT_DONG',faculty='Fixture faculty',cohort='Fixture cohort' WHERE student_id=${id}::uuid`;
+      }
+      await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=${settings.signups_open} WHERE singleton`;
+      await tx.interest.create({
+        data: { id: interestId, name: `Shared ${interestId}` },
+      });
+      await tx.profileInterest.createMany({
+        data: [a, b].map((studentId) => ({ studentId, interestId })),
+      });
+    });
+
+    await t.test(
+      "public projection, strict filters, shared-interest ranking and partial criteria validation",
+      async () => {
+        const criteria = await discovery.updateSearchCriteria(a, {
+          preferredCohort: "Fixture cohort",
+          interestIds: [],
+        });
+        const feed = await discovery.findFeed(a, criteria, 50, 0);
+        assert.equal(feed[0].studentId, b);
+        assert.equal(feed[0].fullName, "Public 1");
+        assert.equal(
+          JSON.stringify(feed).includes("PRIVATE LEGAL NAME"),
+          false,
+        );
+        assert.ok(feed.some((row) => row.studentId === c));
+        const filtered = await discovery.updateSearchCriteria(a, {
+          interestIds: [interestId],
+        });
+        assert.deepEqual(
+          (await discovery.findFeed(a, filtered, 50, 0)).map(
+            (row) => row.studentId,
+          ),
+          [b],
+        );
+        await db.$executeRaw`UPDATE student_private.profile_settings SET privacy=privacy||'{"faculty":false,"age":false}'::jsonb WHERE student_id=${b}::uuid`;
+        const privateFeed = await discovery.findFeed(a, filtered, 50, 0);
+        assert.equal(privateFeed[0].faculty, null);
+        assert.equal(privateFeed[0].age, null);
+        assert.equal(
+          (
+            await discovery.findFeed(
+              a,
+              { ...filtered, preferredFaculty: "Fixture faculty" },
+              50,
+              0,
+            )
+          ).length,
+          0,
+        );
+        assert.equal(
+          (await discovery.findFeed(a, { ...filtered, minAge: 20 }, 50, 0))
+            .length,
+          0,
+        );
+        await discovery.updateSearchCriteria(a, { minAge: 18, maxAge: 100 });
+        const updates = await Promise.allSettled([
+          discovery.updateSearchCriteria(a, { minAge: 30 }),
+          discovery.updateSearchCriteria(a, { maxAge: 20 }),
+        ]);
+        assert.equal(
+          updates.filter((result) => result.status === "fulfilled").length,
+          1,
+        );
+        const saved = await discovery.findSearchCriteria(a);
+        assert.ok(saved && saved.minAge <= saved.maxAge);
+        await discovery.updateSearchCriteria(a, {
+          minAge: 18,
+          maxAge: 100,
+          interestIds: [],
+        });
+      },
+    );
+
+    await t.test(
+      "one-sided like stays private; parallel mutual likes and workers create one match",
+      async () => {
+        await interactions.saveInteraction(a, b, InteractionKind.THICH);
+        await match();
+        assert.equal(
+          await db.match.count({
+            where: { OR: [{ studentAId: a }, { studentBId: a }] },
+          }),
+          0,
+        );
+        assert.equal(
+          await db.notificationRecipient.count({ where: { recipientId: b } }),
+          0,
+        );
+        await Promise.all([
+          interactions.saveInteraction(b, a, InteractionKind.THICH),
+          interactions.saveInteraction(a, b, InteractionKind.THICH),
+        ]);
+        await Promise.all([match(), match()]);
+        const page = await chat.listConversations(a, 20);
+        assert.equal(page.conversations.length, 1);
+        conversationId = page.conversations[0].id;
+        assert.equal(page.conversations[0].participant.fullName, "Public 1");
+        assert.equal(
+          await db.notificationRecipient.count({ where: { recipientId: b } }),
+          1,
+        );
+        assert.equal(await chat.getConversation(c, conversationId), null);
+        assert.equal(await chat.listMessages(c, conversationId, 20), null);
+      },
+    );
+
+    await t.test(
+      "hide is per-user, new message reveals history, receipts and recall are persisted",
+      async () => {
+        await setConversationHidden(a, conversationId, true, db);
+        assert.equal(
+          (await chat.listConversations(a, 1)).conversations.length,
+          0,
+        );
+        assert.equal(
+          (await chat.listConversations(a, 1, undefined, true)).conversations[0]
+            .id,
+          conversationId,
+        );
+        assert.equal(
+          (await chat.listConversations(b, 1)).conversations[0].id,
+          conversationId,
+        );
+        await assert.rejects(() =>
+          setConversationHidden(c, conversationId, true, db),
+        );
+        const sent = await chat.sendMessage(
+          b,
+          conversationId,
+          "Persistent synthetic text",
+        );
+        assert.equal(sent.kind, "created");
+        assert.equal(
+          (await chat.listConversations(a, 1)).conversations[0].id,
+          conversationId,
+        );
+        assert.equal(
+          (await chat.getConversation(a, conversationId))!.unreadCount,
+          1,
+        );
+        await chat.markRead(a, conversationId);
+        assert.ok(
+          (await chat.getConversation(b, conversationId))!.otherLastReadAt,
+        );
+        if (sent.kind !== "created")
+          throw new Error("Message was not persisted.");
+        assert.equal(
+          (await chat.deleteMessage(a, conversationId, sent.message.id)).kind,
+          "forbidden",
+        );
+        assert.equal(
+          (await chat.deleteMessage(b, conversationId, sent.message.id)).kind,
+          "deleted",
+        );
+        assert.equal(
+          (await chat.listMessages(a, conversationId, 20))!.messages[0].body,
+          null,
+        );
+      },
+    );
+
+    await t.test(
+      "unmatch needs two fresh likes and preserves the original conversation",
+      async () => {
+        await interactions.unmatchPair(a, b);
+        assert.equal(
+          (await chat.sendMessage(a, conversationId, "Must fail")).kind,
+          "inactive",
+        );
+        assert.equal(
+          (await chat.markRead(a, conversationId))!.recipientId,
+          null,
+        );
+        await interactions.saveInteraction(a, b, InteractionKind.THICH);
+        await interactions.unmatchPair(a, b); // idempotent retry cannot erase the fresh like
+        await match();
+        assert.equal(
+          (await chat.getConversation(a, conversationId))!.status,
+          "KHONG_HOAT_DONG",
+        );
+        assert.equal(
+          (await chat.getConversation(b, conversationId))!.hasLiked,
+          false,
+        );
+        await interactions.saveInteraction(b, a, InteractionKind.THICH);
+        await Promise.all([match(), match()]);
+        assert.equal(
+          (await chat.getConversation(a, conversationId))!.status,
+          "HOAT_DONG",
+        );
+        assert.equal(
+          (await chat.listConversations(a, 20)).conversations[0].id,
+          conversationId,
+        );
+        assert.equal(
+          (await chat.listMessages(a, conversationId, 20))!.messages.length,
+          1,
+        );
+      },
+    );
+
+    await t.test(
+      "block wins against matching and sending; unblock does not rematch",
+      async () => {
+        await Promise.all([
+          interactions.blockPair(a, b),
+          match(),
+          chat.sendMessage(b, conversationId, "Racing message"),
+        ]);
+        assert.equal(
+          (await chat.getConversation(a, conversationId))!.status,
+          "KHONG_HOAT_DONG",
+        );
+        assert.equal(
+          (await chat.sendMessage(b, conversationId, "Must fail after block"))
+            .kind,
+          "inactive",
+        );
+        await assert.rejects(() =>
+          interactions.saveInteraction(b, a, InteractionKind.THICH),
+        );
+        const blocked = await listBlockedUsers(a, 20, undefined, db);
+        assert.equal(blocked.items[0].id, b);
+        assert.equal(blocked.items[0].fullName, "Public 1");
+        assert.equal(
+          (await listBlockedUsers(b, 20, undefined, db)).items.length,
+          0,
+        );
+        await interactions.unblockPair(a, b);
+        await match();
+        assert.equal(
+          (await chat.getConversation(a, conversationId))!.status,
+          "KHONG_HOAT_DONG",
+        );
+        assert.equal(
+          (await chat.getConversation(a, conversationId))!.hasLiked,
+          false,
+        );
+      },
+    );
+
+    await t.test(
+      "hidden filtering precedes pagination, and deactivation blocks messaging immediately",
+      async () => {
+        await Promise.all([
+          interactions.saveInteraction(a, c, InteractionKind.THICH),
+          interactions.saveInteraction(c, a, InteractionKind.THICH),
+        ]);
+        await match();
+        const other = (await chat.listConversations(a, 20)).conversations.find(
+          (row) => row.id !== conversationId,
+        )!;
+        await setConversationHidden(a, other.id, true, db);
+        const visible = await chat.listConversations(a, 1);
+        assert.equal(visible.conversations[0].id, conversationId);
+        assert.equal(visible.nextCursor, null);
+        await accounts.deactivate(c);
+        assert.equal(
+          (await chat.sendMessage(a, other.id, "Inactive recipient")).kind,
+          "inactive",
+        );
+        assert.equal(
+          (await chat.getConversation(a, other.id))!.status,
+          "KHONG_HOAT_DONG",
+        );
+      },
+    );
+  } finally {
+    // Fixtures remain in this disposable stack to preserve the audited history.
+    await db.profile.updateMany({
+      where: { studentId: { in: ids } },
+      data: { visibility: "BI_AN" },
+    });
+    await db.$disconnect();
+  }
+});

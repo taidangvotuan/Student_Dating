@@ -1,9 +1,0 @@
-<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="520" height="260" viewBox="0 0 520 260" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g id="campus-background">
-<path id="Vector" d="M520 0H0V260H520V0Z" fill="#FFF1F2"/>
-<path id="Vector_2" d="M267 249C368.62 249 451 244.971 451 240C451 235.029 368.62 231 267 231C165.38 231 83 235.029 83 240C83 244.971 165.38 249 267 249Z" fill="#FFE4E6"/>
-<path id="Vector_3" d="M53 176V110C53 83 70 67 92 67C114 67 131 83 131 110V176H115V111C115 92 105 82 92 82C79 82 69 92 69 111V176H53Z" fill="#FFE4E6" stroke-width="2" stroke-linejoin="round" stroke="#BE123C"/>
-<path id="Vector_4" d="M46 177H139M86 68V81M54 110H68M116 110H130" stroke-width="2" stroke-linecap="round" stroke="#BE123C"/>
-<path id="Vector_5" d="M362 96C378 69 410 61 430 83C444 98 437 118 422 127C407 136 389 131 375 145L362 96Z" fill="#FFE4E6"/>
-</g>
-</svg>

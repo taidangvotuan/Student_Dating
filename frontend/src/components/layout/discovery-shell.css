@@ -1,0 +1,739 @@
+/* One application frame for the demo, pilot and staff workspaces. */
+.app-shell.coastal-shell {
+  --discovery-nav-height: 0px;
+  background: var(--surface, #faf8f4);
+  color: var(--ink, #161816);
+  overflow-x: clip;
+}
+
+.app-shell.coastal-shell .sidebar {
+  width: 236px;
+  padding: 28px 18px 18px;
+  background: var(--surface-muted, #f1ede6);
+  border-right-color: var(--line, #dedad1);
+}
+
+.app-shell.coastal-shell .sidebar .brand-link {
+  margin: 0 6px 36px;
+}
+
+.app-shell.coastal-shell .sidebar .brand {
+  font-size: 19px;
+  gap: 9px;
+}
+
+.app-shell.coastal-shell .sidebar .brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.app-shell.coastal-shell .sidebar .brand-mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+.app-shell.coastal-shell .main-nav {
+  gap: 2px;
+}
+
+.app-shell.coastal-shell .main-nav .nav-item {
+  min-height: 44px;
+  padding: 10px 12px;
+  gap: 11px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-soft, #545850);
+  transition:
+    color var(--dur-fast, 160ms)
+      var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    background-color var(--dur-fast, 160ms)
+      var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    box-shadow var(--dur-fast, 160ms)
+      var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.app-shell.coastal-shell .main-nav .nav-item::before {
+  display: block;
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--brand-dark, #105347);
+  opacity: 0;
+  transform: scaleY(0.35);
+  transition:
+    opacity var(--dur-med, 260ms)
+      var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--dur-med, 260ms)
+      var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.app-shell.coastal-shell .main-nav .nav-item.active {
+  color: var(--ink, #161816);
+  background: rgba(255, 253, 249, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(22, 24, 22, 0.06);
+  font-weight: 600;
+}
+
+.app-shell.coastal-shell .main-nav .nav-item:hover {
+  color: var(--ink, #161816);
+  background: rgba(255, 253, 249, 0.54);
+}
+
+.app-shell.coastal-shell .main-nav .nav-item.active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.app-shell.coastal-shell .sidebar-bottom {
+  padding-top: 20px;
+}
+
+.app-shell.coastal-shell .sidebar-bottom > .button {
+  min-height: 40px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 9px;
+  color: var(--ink-soft, #545850);
+}
+
+.app-shell.coastal-shell .user-mini {
+  border-top-color: var(--line, #dedad1);
+}
+
+.app-shell.coastal-shell .app-body {
+  margin-left: 236px;
+  background: var(--surface, #faf8f4);
+}
+
+.app-shell.coastal-shell .topbar {
+  height: 56px;
+  padding: 0 32px;
+  border-bottom-color: var(--line, #dedad1);
+  background: var(--surface, #faf8f4);
+}
+
+.app-shell.coastal-shell .desktop-breadcrumb {
+  color: var(--ink-soft, #545850);
+  font-size: 13px;
+}
+
+.app-shell.coastal-shell .main-content {
+  max-width: 1360px;
+  padding: 32px;
+}
+
+.app-shell.coastal-shell .shell-view-frame {
+  animation: view-enter 240ms
+    var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.app-shell.coastal-shell .page-heading {
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line, #dedad1);
+}
+
+.app-shell.coastal-shell .page-heading h1 {
+  font-family: var(--font-display, "Cormorant Garamond", Georgia, serif);
+  font-size: clamp(2rem, 2.8vw, 2.5rem);
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+
+.app-shell.coastal-shell .page-heading p {
+  font-size: 14px;
+  margin-top: 6px;
+  color: var(--ink-soft, #545850);
+}
+
+.app-shell.coastal-shell .section-chip {
+  border-color: var(--line, #dedad1);
+  background: transparent;
+  color: var(--ink-soft, #545850);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.app-shell.coastal-shell .page-footer {
+  background: transparent;
+  border-top-color: var(--line, #dedad1);
+  font-size: 12px;
+  padding: 16px 32px;
+}
+
+.app-shell.coastal-shell .mobile-account-tools {
+  display: none;
+}
+
+.app-shell.coastal-shell .pilot-account-link {
+  color: var(--ink-soft, #545850);
+  font-size: 13px;
+}
+
+.app-shell.coastal-shell .pilot-account-role {
+  color: var(--ink-soft, #545850);
+  border-left-color: var(--line, #dedad1);
+  font-size: 12px;
+}
+
+.app-shell.coastal-shell .panel,
+.app-shell.coastal-shell .chat-layout {
+  border-color: var(--line, #dedad1);
+  background: var(--surface-raised, #fffefb);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.app-shell.coastal-shell .profile-form,
+.app-shell.coastal-shell .profile-layout {
+  gap: 24px;
+}
+
+.app-shell.coastal-shell .profile-form .panel,
+.app-shell.coastal-shell .profile-preview .panel {
+  padding: 24px;
+}
+
+.app-shell.coastal-shell .section-title {
+  margin-bottom: 24px;
+}
+
+.app-shell.coastal-shell .section-title h2 {
+  font-size: 20px;
+}
+
+.app-shell.coastal-shell .number-step {
+  padding: 2px 7px;
+  background: transparent;
+  border: 1px solid var(--line, #dedad1);
+  color: var(--ink-soft, #545850);
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.app-shell.coastal-shell .completion-panel {
+  background: transparent;
+}
+
+.app-shell.coastal-shell .completion-panel > h2,
+.app-shell.coastal-shell .preview-card > h2:first-child {
+  font-size: 16px;
+  margin-bottom: 16px;
+}
+
+.app-shell.coastal-shell .pilot-identity-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+}
+
+.app-shell.coastal-shell .pilot-identity-grid .field {
+  margin: 0;
+  min-width: 0;
+}
+
+.app-shell.coastal-shell .pilot-profile-form {
+  gap: 24px;
+}
+
+.app-shell.coastal-shell .pilot-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line, #dedcd5);
+  border-radius: 12px;
+}
+
+.app-shell.coastal-shell .pilot-form fieldset legend {
+  padding: 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.app-shell.coastal-shell .pilot-form fieldset.pilot-interests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.app-shell.coastal-shell .pilot-form fieldset.pilot-interests label {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.app-shell.coastal-shell .pilot-form fieldset.pilot-interests input {
+  margin: 2px 0 0;
+}
+
+.app-shell.coastal-shell .chat-layout {
+  grid-template-columns: 300px minmax(0, 1fr);
+  height: calc(100dvh - 240px);
+  min-height: 440px;
+}
+
+.app-shell.coastal-shell .conversation-list-top {
+  padding: 24px 20px 16px;
+}
+
+.app-shell.coastal-shell .conversation-list-top h2 {
+  font-size: 16px;
+}
+
+.app-shell.coastal-shell .conversation-item {
+  padding: 16px 18px;
+  border-left: 2px solid transparent;
+}
+
+.app-shell.coastal-shell .conversation-item.selected {
+  background: var(--surface-muted, #f1ede6);
+  border-left-color: var(--brand-dark, #105347);
+}
+
+.app-shell.coastal-shell .conversation-item:hover {
+  background: var(--surface-muted, #f1ede6);
+}
+
+.app-shell.coastal-shell .conversation-title strong {
+  font-size: 14px;
+}
+
+.app-shell.coastal-shell .conversation-preview p {
+  font-size: 13px;
+}
+
+.app-shell.coastal-shell .conversation-title time {
+  font-size: 11px;
+}
+
+.app-shell.coastal-shell .chat-thread {
+  background: var(--surface-raised, #fffefb);
+}
+
+.app-shell.coastal-shell .thread-header,
+.app-shell.coastal-shell .message-composer,
+.app-shell.coastal-shell .chat-safety {
+  border-color: var(--line, #dedad1);
+  background: var(--surface-raised, #fffefb);
+}
+
+.app-shell.coastal-shell .chat-thread > .chat-safety:has(> .button) {
+  gap: 4px;
+  padding: 2px 12px;
+}
+
+.app-shell.coastal-shell .message-composer > .button:has(> svg:only-child) {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 10px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.app-shell.coastal-shell .message-composer > .button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.app-shell.coastal-shell .message-bubble {
+  background: var(--surface-muted, #f1ede6);
+  color: var(--ink, #161816);
+  font-size: 14px;
+  border-radius: 12px 12px 12px 4px;
+}
+
+.app-shell.coastal-shell .message-row.mine .message-bubble {
+  background: #f5d8cb;
+  color: var(--ink, #161816);
+  border-radius: 12px 12px 4px 12px;
+}
+
+.app-shell.coastal-shell .chat-placeholder {
+  background: var(--surface, #faf8f4);
+}
+
+.app-shell.coastal-shell .notifications-panel {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.app-shell.coastal-shell .notification-tabs {
+  padding: 4px 20px 0;
+}
+
+.app-shell.coastal-shell .notification-item {
+  border: 0;
+  border-bottom: 1px solid var(--line, #dedad1);
+  border-radius: 0;
+  padding: 0 12px 0 0;
+  background: transparent;
+}
+
+.app-shell.coastal-shell .pilot-notification {
+  border: 0;
+  border-bottom: 1px solid var(--line, #dedad1);
+  border-radius: 0;
+  padding: 18px 20px;
+  background: transparent;
+}
+
+.app-shell.coastal-shell .notification-item:last-child,
+.app-shell.coastal-shell .pilot-notification:last-of-type {
+  border-bottom: 0;
+}
+
+.app-shell.coastal-shell .notification-item.unread {
+  background: transparent;
+}
+
+.app-shell.coastal-shell .pilot-notification:hover {
+  background: var(--surface-muted, #f1ede6);
+}
+
+.app-shell.coastal-shell .notification-content {
+  background: transparent;
+}
+
+.app-shell.coastal-shell .notification-copy strong {
+  font-size: 14px;
+}
+
+.app-shell.coastal-shell .pilot-notification strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.app-shell.coastal-shell .pilot-notification span {
+  color: var(--ink-soft, #545850);
+  font-size: 14px;
+}
+
+.app-shell.coastal-shell .pilot-notification small {
+  color: var(--ink-soft, #545850);
+  font-size: 12px;
+}
+
+.app-shell.coastal-shell.discovery-shell {
+  overflow-x: clip;
+}
+
+.app-shell.coastal-shell.discovery-shell .app-body {
+  height: 100dvh;
+  min-height: 0;
+}
+
+.app-shell.coastal-shell.discovery-shell .topbar,
+.app-shell.coastal-shell.discovery-shell .page-footer {
+  display: none;
+}
+
+.app-shell.coastal-shell.discovery-shell .discovery-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 24px 32px;
+}
+
+.app-shell.coastal-shell.discovery-shell .discovery-main > .shell-view-frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  animation: none;
+}
+
+.app-shell.coastal-shell .app-body > .storage-warning,
+.app-shell.coastal-shell .discovery-main > .storage-warning,
+.app-shell.coastal-shell .discovery-main > .pilot-match {
+  flex-shrink: 0;
+}
+
+@media (max-width: 1100px) and (min-width: 801px) {
+  .app-shell.coastal-shell .profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell.coastal-shell .profile-preview {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+}
+
+@media (max-width: 800px) {
+  .app-shell.coastal-shell {
+    --discovery-nav-height: calc(64px + env(safe-area-inset-bottom, 0px));
+    --app-topbar-height: 56px;
+  }
+
+  .app-shell.coastal-shell .sidebar {
+    inset: auto 0 0;
+    width: 100%;
+    height: var(--discovery-nav-height);
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-right: 0;
+    border-top: 1px solid var(--line, #dedad1);
+    background: var(--surface-raised, #fffefb);
+  }
+
+  .app-shell.coastal-shell .sidebar .main-nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: row;
+    gap: 0;
+    overflow: visible;
+  }
+
+  .app-shell.coastal-shell .sidebar .main-nav .nav-item {
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    min-height: 56px;
+    padding: 6px 0;
+    gap: 3px;
+    border-radius: 0;
+    font-size: 11px;
+    line-height: 1.35;
+    isolation: isolate;
+  }
+
+  .app-shell.coastal-shell .sidebar .main-nav .shell-staff-link {
+    display: none;
+  }
+
+  .app-shell.coastal-shell .sidebar .nav-item > svg {
+    width: 19px;
+    height: 19px;
+    flex-shrink: 0;
+  }
+
+  .app-shell.coastal-shell .sidebar .nav-item > span:not(.badge) {
+    white-space: nowrap;
+  }
+
+  .app-shell.coastal-shell .sidebar .nav-item.active {
+    color: var(--ink, #161816);
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .app-shell.coastal-shell .sidebar .nav-item::before,
+  .app-shell.coastal-shell .sidebar .nav-item.active::before {
+    display: none;
+  }
+
+  .app-shell.coastal-shell .sidebar .nav-item:hover {
+    background: transparent;
+  }
+
+  .app-shell.coastal-shell .sidebar .nav-item::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: -4px;
+    left: calc(50% - 10px);
+    width: 20px;
+    height: 2px;
+    border-radius: 0 0 2px 2px;
+    background: var(--brand-dark, #105347);
+    opacity: 0;
+    transform: scaleX(0.4);
+    transition:
+      opacity var(--dur-med, 260ms)
+        var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)),
+      transform var(--dur-med, 260ms)
+        var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+
+  .app-shell.coastal-shell .sidebar .nav-item.active::after {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+
+  .app-shell.coastal-shell .app-body {
+    margin-left: 0;
+    padding-bottom: var(--discovery-nav-height);
+  }
+
+  .app-shell.coastal-shell .topbar {
+    height: var(--app-topbar-height);
+    min-height: var(--app-topbar-height);
+    padding: 0 16px;
+  }
+
+  .app-shell.coastal-shell .topbar .brand {
+    font-size: 18px;
+  }
+
+  .app-shell.coastal-shell .topbar:has(.mobile-account-tools) .demo-pill {
+    display: none;
+  }
+
+  .app-shell.coastal-shell .topbar .brand-mark {
+    width: 30px;
+    height: 30px;
+  }
+
+  .app-shell.coastal-shell .pilot-account-role {
+    display: none;
+  }
+
+  .app-shell.coastal-shell .pilot-account-link {
+    max-width: 100%;
+    margin-right: auto;
+    min-width: 0;
+  }
+
+  .app-shell.coastal-shell .mobile-account-tools {
+    display: block;
+    flex-shrink: 0;
+    position: relative;
+    font-size: 12px;
+    z-index: 10;
+  }
+
+  .app-shell.coastal-shell .mobile-account-tools summary {
+    padding: 7px 10px;
+    cursor: pointer;
+    border: 1px solid var(--line, #dedad1);
+    border-radius: 8px;
+    color: var(--ink, #161816);
+    background: var(--surface-raised, #fffefb);
+  }
+
+  .app-shell.coastal-shell .mobile-account-tools nav {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    min-width: 200px;
+    padding: 6px;
+    display: grid;
+    border: 1px solid var(--line, #dedad1);
+    border-radius: 10px;
+    background: var(--surface-raised, #fffefb);
+    box-shadow: 0 8px 20px rgba(22, 24, 22, 0.08);
+  }
+
+  .app-shell.coastal-shell .mobile-account-tools a,
+  .app-shell.coastal-shell .mobile-account-tools .button {
+    min-height: 44px;
+    padding: 10px 12px;
+    text-align: left;
+    justify-content: flex-start;
+    color: var(--ink, #151615);
+    font-size: 13px;
+  }
+
+  .app-shell.coastal-shell .main-content,
+  .app-shell.coastal-shell.discovery-shell .discovery-main {
+    padding: 20px 16px;
+  }
+
+  .app-shell.coastal-shell .page-heading {
+    margin-bottom: 24px;
+  }
+
+  .app-shell.coastal-shell .page-heading h1 {
+    font-size: clamp(1.75rem, 5.5vw, 2.05rem);
+    line-height: 1.14;
+  }
+
+  .app-shell.coastal-shell .page-heading p {
+    font-size: 13px;
+  }
+
+  .app-shell.coastal-shell .profile-form .panel,
+  .app-shell.coastal-shell .profile-preview .panel {
+    padding: 20px;
+  }
+
+  .app-shell.coastal-shell .pilot-identity-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-shell.coastal-shell .chat-layout {
+    grid-template-columns: minmax(0, 1fr);
+    height: calc(
+      100dvh - var(--app-topbar-height) - var(--discovery-nav-height) - 140px
+    );
+    min-height: 320px;
+  }
+
+  .app-shell.coastal-shell .chat-main:has(.has-selection) .chat-layout {
+    height: calc(
+      100dvh - var(--app-topbar-height) - var(--discovery-nav-height) - 40px
+    );
+  }
+
+  .app-shell.coastal-shell .chat-main:has(.has-selection) + .page-footer {
+    display: none;
+  }
+
+  .app-shell.coastal-shell .button {
+    min-height: 44px;
+  }
+
+  .app-shell.coastal-shell .message-composer > .button:has(> svg:only-child) {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    padding: 12px;
+  }
+
+  .app-shell.coastal-shell .thread-header {
+    min-height: 60px;
+    padding: 12px;
+  }
+
+  .app-shell.coastal-shell .notification-item {
+    padding: 0 6px 0 0;
+  }
+
+  .app-shell.coastal-shell .pilot-notification {
+    padding: 16px;
+  }
+
+  .app-shell.coastal-shell .page-footer {
+    padding: 16px;
+  }
+
+  .app-shell.coastal-shell.discovery-shell .app-body {
+    height: calc(100dvh - var(--discovery-nav-height));
+    padding-bottom: 0;
+  }
+
+  .app-shell.coastal-shell.discovery-shell .discovery-main {
+    padding: 12px;
+  }
+
+  .app-shell.coastal-shell .toast {
+    bottom: calc(var(--discovery-nav-height) + 12px);
+  }
+}
+
+@media (max-height: 520px) {
+  .app-shell.coastal-shell.discovery-shell .discovery-main {
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .app-shell.coastal-shell.discovery-shell .discovery-screen {
+    min-height: 400px;
+  }
+}

@@ -1,0 +1,48 @@
+import { Button } from "../components/ui";
+
+export function LoadFeedback({
+  error,
+  loading,
+  retry,
+}: {
+  error: string;
+  loading: boolean;
+  retry: () => void;
+}) {
+  if (error)
+    return (
+      <div
+        className="pilot-feedback"
+        role="alert"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "12px",
+        }}
+      >
+        <p className="error" style={{ margin: 0 }}>
+          {error}
+        </p>
+        <Button variant="secondary" onClick={retry}>
+          Thử lại
+        </Button>
+      </div>
+    );
+  if (loading)
+    return (
+      <p
+        className="pilot-feedback"
+        role="status"
+        style={{
+          margin: 0,
+          fontSize: "13px",
+          color: "var(--ink-soft)",
+        }}
+      >
+        Đang tải…
+      </p>
+    );
+  return null;
+}

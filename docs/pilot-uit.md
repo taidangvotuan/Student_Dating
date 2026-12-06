@@ -1,0 +1,48 @@
+# UIT closed pilot
+
+Current deployment and acceptance procedure: [staging runbook](staging-runbook.md).
+
+## Bring up staging
+
+1. Provision a separate Supabase project and Redis instance. Apply the checked-in Supabase migrations to an empty database. For an existing database, compare its recorded versions and schema with the repository first. Rehearse any reconciliation on a disposable copy. The Supabase migrations own the schema.
+2. Enable email confirmation in Supabase Auth, set the frontend origin and allowlist its full `/login` confirmation redirect, and enable the Custom Access Token hook defined in the migrations. Use email/password authentication for pilot signup. Keep the service-role key and DB URLs in backend deployment secrets.
+3. Supply the values in the backend and frontend env examples. Set the backend `PILOT_WEB_ORIGIN` to the exact staging frontend origin. Set frontend `VITE_APP_MODE=pilot` and `VITE_PILOT_SUPPORT_URL` to the staffed support channel. Configure frontend hosting with a fallback to `index.html` for client routes such as `/login` and `/chat/*`. Start the backend and verify `/health`, both dependency status routes, and Socket.IO from the staging frontend.
+4. Run the frontend and backend CI jobs. The Render staging hook is opt-in through repository variable `PILOT_STAGING_AUTO_DEPLOY` and secret `RENDER_STAGING_DEPLOY_HOOK_URL`. Verify the hook targets staging before enabling it. For local DB checks, run `supabase start` from the backend directory, then run the SQL suites against that disposable stack with `psql -v ON_ERROR_STOP=1 -f supabase/tests/<suite>.sql`. Use synthetic test identities and clear them before onboarding actual participants.
+
+## Control admissions
+
+Signups start closed. Import trusted MSSV–email records using Admin roster CSV dry-run/import. Student enrollment requires this exact mapping and confirmed email; staff bootstrap invitations use `student_private.pilot_invitations`. Open and pause signup with the following respective statements.
+
+```sql
+update student_private.pilot_settings set signups_open = true where singleton;
+update student_private.pilot_settings set signups_open = false where singleton;
+```
+
+Pause keeps existing participants active. Student eligibility requires an active linked roster identity; staff invitation eligibility is separate. Deactivation and sanctions immediately revoke API eligibility. App roles live in `public.user_roles`. Seed the first staging admin from an eligible, confirmed test account using authorized database access. Subsequent admins can use the role API.
+
+## Staging acceptance
+
+- Use two distinct confirmed, roster-enrolled UIT accounts and a moderator. Verify refusal for an unrelated domain, uninvited email, under-18 birth date, and unconfirmed email. Verify that discovery shows only eligible profiles and omits distance.
+- On desktop and mobile, complete profiles, like from both accounts, open the one resulting conversation, exchange messages, and follow a notification. Repeat with parallel likes and after restarting the backend with queued matching work. Disconnect Socket.IO, change state from another client, and check REST synchronization on reconnect.
+- Try reading a conversation with a third account. Block from one participant and check discovery, likes and message sends from both sides. Submit a report without an attachment. Verify ordinary users cannot review it. Apply a suspension, check REST and realtime access, then restore with an admin and check the audit row.
+- Rehearse closing signup and verify a new invited email is rejected while existing accounts remain eligible.
+
+## Pilot operations
+
+Name a lead moderator, backup and support contact before sending invitations. Default to 20 participants in week one and at most 50 after review. Target an initial response to reports within 24 hours. Pause signups on an age, privacy or moderation failure, or loss of moderation coverage. Acknowledge deletion requests through the published support channel, verify account ownership, and handle them through authorized administration.
+
+Use counts and ratios over each pilot week:
+
+- **Confirmation:** invited addresses with a confirmed Auth account divided by invited addresses.
+- **Empty feed:** unique active participants whose first page has zero results divided by participants who loaded that page. Aggregate `discovery.feed.retrieved` events with `offset=0` and inspect `returnedCount`. Publish only counts and ratios.
+- **Two-way chat:** matches with a message from both participants within 24 hours of matching, divided by matches at least 24 hours old. Derive this from timestamps and sender IDs. Chat bodies are unnecessary.
+- **Moderation response:** time from creation to the first report history entry, plus counts of reports still awaiting a first response after 24 hours.
+
+Alert on repeated API failures, matching retries and pending matching work. Poll `GET /api/users/pilot/operations` with a moderator or admin session for aggregate pending and retrying match jobs and reports overdue for an initial response. Review these metrics after one and two weeks before adding another cohort.
+
+## Automated acceptance
+
+- From `frontend`, run `npm run test:e2e` for the desktop/mobile demo and `npm run test:e2e:pilot` for browser tests with simulated services.
+- The **Pilot E2E with disposable services** CI job starts local Supabase and Redis, applies migrations, creates four synthetic accounts and runs the browser against the real API. The job uses an empty database and makes changes to its fixture accounts.
+- To run the same browser suite against isolated staging, set `PILOT_E2E_LIVE=1`, `PILOT_E2E_WEB_URL`, `PILOT_E2E_API_URL` and the `PILOT_E2E_{A,B,MODERATOR,ADMIN}_{EMAIL,PASSWORD}` pairs through your environment. From `frontend`, run `npx --no-install playwright test --config=playwright.live.config.ts`. Use fresh, email-confirmed, roster-enrolled UIT fixtures with the corresponding roles. A and B must start hidden, with no matches, messages or reports, and no other profiles should be discoverable. Do not use participant accounts. The test modifies visibility, interactions, messages, reports and moderation status, so reset the fixtures before retrying.
+- The release gate is a passing live run and a separate staging check of confirmation-email delivery, admission pause and recovery after backend restart. Report simulated and live coverage independently.

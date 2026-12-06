@@ -1,0 +1,307 @@
+import { z } from "zod";
+
+const pilotConfigSchema = z.object({
+  mode: z.literal("pilot"),
+  api: z.url({ protocol: /^https?$/ }),
+  supabase: z.url({ protocol: /^https?$/ }),
+  key: z.string().trim().min(1),
+  support: z.url({ protocol: /^https?$/ }).optional(),
+});
+
+const mode = import.meta.env.VITE_APP_MODE ?? "demo";
+export const pilotMode = mode !== "demo";
+export const pilotConfig = pilotConfigSchema.safeParse({
+  mode,
+  api: import.meta.env.VITE_API_URL,
+  supabase: import.meta.env.VITE_SUPABASE_URL,
+  key: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+  support: import.meta.env.VITE_PILOT_SUPPORT_URL || undefined,
+});
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+const errorMessages: Record<number, string> = {
+  401: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+  403: "Tài khoản chưa đủ điều kiện hoặc không có quyền thực hiện thao tác này.",
+  404: "Không tìm thấy nội dung này.",
+  409: "Trạng thái vừa thay đổi hoặc thao tác đã được thực hiện.",
+  422: "Vui lòng kiểm tra lại thông tin đã nhập.",
+  429: "Bạn đã thực hiện quá nhiều thao tác. Vui lòng đợi rồi thử lại.",
+};
+
+export const errorText = (error: unknown) =>
+  error instanceof ApiError
+    ? error.message
+    : "Không kết nối được với máy chủ. Vui lòng thử lại.";
+
+export interface RequestOptions {
+  method?: "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: object;
+  signal?: AbortSignal;
+}
+
+export async function pilotRequest<Schema extends z.ZodType>(
+  origin: string,
+  token: string,
+  path: string,
+  schema: Schema,
+  { method, body, signal }: RequestOptions = {},
+): Promise<z.infer<Schema>> {
+  const response = await fetch(`${origin.replace(/\/$/, "")}/api${path}`, {
+    method,
+    signal,
+    cache: "no-store",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body && { "Content-Type": "application/json" }),
+    },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      errorMessages[response.status] ||
+        "Máy chủ đang gặp sự cố. Vui lòng thử lại.",
+    );
+  }
+  if (response.status === 204) return schema.parse(undefined);
+  return schema.parse(await response.json());
+}
+
+export const payload = <Schema extends z.ZodType>(data: Schema) =>
+  z
+    .object({ status: z.literal("success"), data: z.unknown() })
+    .transform((result) => result.data)
+    .pipe(data);
+export const acknowledgement = z.unknown();
+const nullableString = z
+  .string()
+  .nullish()
+  .transform((value) => value ?? "");
+const interest = z.object({ id: z.string(), name: z.string() });
+export const identitySchema = z.object({
+  studentNumber: z.string(),
+  fullName: z.string(),
+  birthDate: z.string(),
+  faculty: nullableString,
+  className: nullableString,
+  cohort: nullableString,
+});
+export const accountResponse = payload(
+  z.object({
+    id: z.string(),
+    role: z.enum(["USER", "MODERATOR", "ADMIN"]),
+    email: z.string(),
+    emailVerified: z.boolean(),
+    accountStatus: z.string(),
+    deactivated: z.boolean(),
+    enrolled: z.boolean(),
+    identity: identitySchema.nullable(),
+    canReactivate: z.boolean(),
+  }),
+);
+const revisionSchema = z.object({
+  id: z.string(),
+  version: z.number(),
+  bio: nullableString,
+  avatarAssetId: z.string().nullable(),
+  status: z.string(),
+  reason: nullableString,
+});
+export const privacySchema = z.object({
+  age: z.boolean(),
+  gender: z.boolean(),
+  faculty: z.boolean(),
+  cohort: z.boolean(),
+  interests: z.boolean(),
+  connectionGoal: z.boolean(),
+});
+export const interestList = payload(z.array(interest));
+export const meResponse = payload(
+  z.object({
+    role: z.enum(["USER", "MODERATOR", "ADMIN"]),
+  }),
+);
+export const profileResponse = payload(
+  z.object({
+    fullName: z.string(),
+    birthDate: z.string(),
+    bio: nullableString,
+    gender: nullableString,
+    faculty: nullableString,
+    cohort: nullableString,
+    connectionGoal: nullableString,
+    visibility: z.string(),
+    profileInterests: z.array(
+      z.object({ interest, isVisible: z.boolean().default(true) }),
+    ),
+    displayName: nullableString,
+    phone: nullableString,
+    privacy: privacySchema.default({
+      age: true,
+      gender: true,
+      faculty: true,
+      cohort: true,
+      interests: true,
+      connectionGoal: true,
+    }),
+    identity: identitySchema.nullish(),
+    approvedRevision: revisionSchema.nullish(),
+    pendingRevision: revisionSchema.nullish(),
+  }),
+);
+export const criteriaResponse = payload(
+  z.object({
+    minAge: z.number(),
+    maxAge: z.number(),
+    preferredGender: z.string().nullable(),
+    preferredFaculty: z.string().nullable(),
+    preferredCohort: z.string().nullable().default(null),
+    interestIds: z.array(z.string()).default([]),
+    verifiedOnly: z.boolean(),
+  }),
+);
+export type Criteria = z.infer<typeof criteriaResponse>;
+
+export const candidateSchema = z.object({
+  studentId: z.string(),
+  fullName: z.string(),
+  age: z.number().nullable(),
+  cohort: nullableString,
+  avatarAssetId: z.string().nullish(),
+  gender: nullableString,
+  faculty: nullableString,
+  bio: nullableString,
+  connectionGoal: nullableString,
+  interests: z.array(z.string()),
+  verified: z.boolean(),
+});
+export type Candidate = z.infer<typeof candidateSchema>;
+export const discoveryResponse = z.object({
+  status: z.literal("success"),
+  data: z.array(candidateSchema),
+});
+
+const messageSchema = z.object({
+  id: z.string(),
+  senderId: z.string(),
+  body: z.string().nullable(),
+  sentAt: z.string(),
+});
+export const conversationSchema = z.object({
+  id: z.string(),
+  matchId: z.string(),
+  status: z.string(),
+  canReconnect: z.boolean().default(false),
+  hasLiked: z.boolean().default(false),
+  isBlockedByMe: z.boolean().default(false),
+  participant: z.object({ id: z.string(), fullName: z.string() }),
+  latestMessage: messageSchema.nullable(),
+  unreadCount: z.number(),
+  otherLastReadAt: z.string().nullable().default(null),
+});
+export const conversationResponse = payload(conversationSchema);
+export const blocksResponse = payload(
+  z.object({
+    items: z.array(
+      z.object({ id: z.string(), fullName: z.string(), blockedAt: z.string() }),
+    ),
+    nextCursor: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? null),
+  }),
+);
+export type Conversation = z.infer<typeof conversationSchema>;
+export const conversationsResponse = payload(
+  z.object({
+    conversations: z.array(conversationSchema),
+    nextCursor: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? null),
+  }),
+);
+export const messagesResponse = payload(
+  z.object({
+    messages: z.array(messageSchema),
+    nextCursor: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? null),
+  }),
+);
+export type Message = z.infer<typeof messageSchema>;
+export const messageResponse = payload(messageSchema);
+export const notificationsResponse = payload(
+  z.object({
+    items: z.array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        body: z.string(),
+        status: z.string(),
+        createdAt: z.string(),
+        references: z.object({
+          matchId: z.string().optional(),
+          conversationId: z.string().optional(),
+        }),
+      }),
+    ),
+    nextCursor: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? null),
+    unreadCount: z.number(),
+  }),
+);
+
+const reportSchema = z.object({
+  id: z.string(),
+  reportedStudentId: z.string().optional(),
+  reasonCategory: z.string(),
+  reasonNote: nullableString,
+  status: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string().optional(),
+  assignedTo: z.string().nullish(),
+  context: z.object({ type: z.string(), id: z.string().nullish() }).nullish(),
+  evidenceUrls: z.array(z.string()).default([]),
+  contextMessage: z.object({ body: z.string().nullable() }).nullish(),
+  snapshot: z.record(z.string(), z.unknown()).nullish(),
+  history: z
+    .array(
+      z.object({
+        id: z.string(),
+        decision: nullableString,
+        action: nullableString,
+        processedAt: z.string(),
+        reviewerId: z.string().nullish(),
+        note: nullableString,
+      }),
+    )
+    .default([]),
+});
+export type Report = z.infer<typeof reportSchema>;
+export const reportResponse = payload(reportSchema);
+export const reportsResponse = payload(
+  z.object({
+    items: z.array(reportSchema),
+    nextCursor: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? null),
+  }),
+);
+
+export function isUitEmail(email: string) {
+  return /^[^\s@]+@(?:[a-z0-9-]+\.)*uit\.edu\.vn$/i.test(email.trim());
+}

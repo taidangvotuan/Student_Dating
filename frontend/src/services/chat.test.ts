@@ -1,14 +1,7 @@
 import { expect, it } from "vitest";
 import { createInitialState } from "../mocks/data";
 import { interact } from "./discovery";
-import {
-  deleteConversation,
-  markConversationRead,
-  openNotification,
-  sendMessage,
-  submitViolationReport,
-  unmatchConversation,
-} from "./chat";
+import { markConversationRead, openNotification, sendMessage } from "./chat";
 
 it("sends a trimmed message only to the selected active conversation", () => {
   const state = interact(createInitialState(), "an", "THICH").state;
@@ -49,26 +42,4 @@ it("opens notification to its exact conversation and marks only that notificatio
     result.state.notifications.find((item) => item.id === "notification-mai")
       ?.readAt,
   ).toBeNull();
-});
-it("unmatches, deletes conversations, and records violation reports with optional block", () => {
-  const state = interact(createInitialState(), "an", "THICH").state;
-  const unmatched = unmatchConversation(state, "conversation-an");
-  expect(unmatched.conversations[0].active).toBe(false);
-  expect(unmatched.conversations[0].disabledReason).toBe("unmatched");
-
-  const reported = submitViolationReport(state, {
-    targetId: "an",
-    conversationId: "conversation-an",
-    context: "message",
-    reason: "Tin nhắn xúc phạm",
-    details: "Nội dung không phù hợp",
-    alsoBlocked: true,
-  });
-  expect(reported.reports).toHaveLength(1);
-  expect(reported.reports?.[0].reason).toBe("Tin nhắn xúc phạm");
-  expect(reported.interactions.an).toBe("CHAN");
-  expect(reported.conversations[0].disabledReason).toBe("blocked");
-
-  const deleted = deleteConversation(reported, "conversation-an");
-  expect(deleted.conversations).toHaveLength(0);
 });

@@ -1,76 +1,36 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  BadgeCheck,
-  Heart,
-  Lock,
-  MoreHorizontal,
-  Send,
-  ShieldCheck,
-} from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowLeft, BadgeCheck, Send } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
 import { candidateById } from "../../mocks/data";
-import {
-  dateLabel,
-  deleteConversation,
-  sendMessage,
-  submitViolationReport,
-  timeLabel,
-  unmatchConversation,
-} from "../../services/chat";
-import { interact } from "../../services/discovery";
+import { dateLabel, sendMessage, timeLabel } from "../../services/chat";
+import { interact, unblock, unmatch } from "../../services/discovery";
 import type { Conversation } from "../../services/models";
-import { Button, MessageBubble, Modal } from "../../components/ui";
-import SafetyReportModal from "./SafetyReportModal";
-
-type SafetyDialog = "unmatch" | "delete" | "block" | "report" | null;
+import { Button, Modal } from "../../components/ui";
 
 export default function ChatThread({
   conversation,
 }: {
   conversation: Conversation;
 }) {
-  const { state, update, notify } = useDemo();
-  const navigate = useNavigate();
+  const { state, update } = useDemo();
   const person = candidateById(conversation.participantId);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [dialog, setDialog] = useState<SafetyDialog>(null);
-  const [blockWithReport, setBlockWithReport] = useState(false);
+  const [confirmation, setConfirmation] = useState<"unmatch" | "block" | null>(
+    null,
+  );
+  const [notice, setNotice] = useState("");
+  const [initialMessageIds] = useState(
+    () => new Set(conversation.messages.map((item) => item.id)),
+  );
+  const blocked = state.interactions[conversation.participantId] === "CHAN";
+  const pending = state.interactions[conversation.participantId] === "THICH";
   const end = useRef<HTMLDivElement>(null);
-  const menuWrapRef = useRef<HTMLDivElement>(null);
-
-  const isBlocked =
-    conversation.disabledReason === "blocked" ||
-    state.interactions[conversation.participantId] === "CHAN";
 
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: "instant", block: "nearest" });
   }, [conversation.messages.length]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    function handleOutsideClick(event: MouseEvent) {
-      if (
-        menuWrapRef.current &&
-        !menuWrapRef.current.contains(event.target as Node)
-      ) {
-        setMenuOpen(false);
-      }
-    }
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenuOpen(false);
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleEscape);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, [menuOpen]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -90,132 +50,278 @@ export default function ChatThread({
 
   return (
     <section
-      className="chat-thread"
+      className="chat-thread editorial-thread-enter"
       aria-label={`Hội thoại với ${person.fullName}`}
+      style={{ background: "#fffdf9" }}
     >
-      <header className="thread-header">
+      <header
+        className="thread-header"
+        style={{
+          flexWrap: "wrap",
+          gap: "10px 14px",
+          padding: "14px 20px",
+          background: "#fffdf9",
+          borderBottom: "1px solid #e5dfd4",
+        }}
+      >
         <Link
           className="chat-back"
           to="/chat"
           aria-label="Quay lại danh sách trò chuyện"
         >
-          <ArrowLeft size={21} aria-hidden="true" />
+          <ArrowLeft size={20} aria-hidden="true" />
         </Link>
-        <img src={person.avatar} alt="" />
-        <div className="thread-header-info">
-          <h2>
-            {person.fullName}{" "}
+        <img
+          src={person.avatar}
+          alt=""
+          style={{
+            width: "42px",
+            height: "42px",
+            borderRadius: "50%",
+            objectFit: "cover",
+            border: "1px solid rgba(21, 22, 21, 0.1)",
+          }}
+        />
+        <div style={{ minWidth: 0, flex: "1 1 130px" }}>
+          <h2
+            style={{
+              margin: 0,
+              fontFamily: "var(--font-display)",
+              fontSize: "21px",
+              fontWeight: 600,
+              letterSpacing: "-0.01em",
+              lineHeight: 1.15,
+              color: "var(--ink)",
+            }}
+          >
+            <span
+              style={{
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {person.fullName}
+            </span>
             {person.verified && (
-              <BadgeCheck size={16} aria-label="Sinh viên đã xác thực" />
+              <BadgeCheck
+                size={15}
+                aria-hidden="true"
+                style={{ flexShrink: 0, color: "var(--brand-green)" }}
+              />
             )}
           </h2>
-          <p>{person.faculty} · Sinh viên</p>
-        </div>
-        <div className="thread-menu-wrap" ref={menuWrapRef}>
-          <button
-            type="button"
-            className="thread-menu-trigger"
-            aria-label="Tùy chọn cuộc trò chuyện"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
+          <p
+            style={{
+              margin: "2px 0 0",
+              fontSize: "12.5px",
+              color: "var(--ink-soft)",
+            }}
           >
-            <MoreHorizontal size={20} aria-hidden="true" />
-          </button>
-          {menuOpen && (
-            <div
-              className="thread-menu"
-              role="menu"
-              aria-label="Tùy chọn cuộc trò chuyện"
+            {person.faculty}
+            {person.cohort ? ` · K${person.cohort}` : ""}
+          </p>
+        </div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+            marginLeft: "auto",
+            flexWrap: "wrap",
+          }}
+        >
+          {conversation.active && (
+            <Button variant="ghost" onClick={() => setConfirmation("unmatch")}>
+              Hủy kết nối
+            </Button>
+          )}
+          {!conversation.active && !blocked && (
+            <Button
+              variant="secondary"
+              disabled={pending}
+              onClick={() => {
+                update(
+                  (current) =>
+                    interact(current, conversation.participantId, "THICH")
+                      .state,
+                );
+                setNotice(
+                  "Đã gửi lời mời kết nối lại. Hội thoại mở khi cả hai cùng đồng ý.",
+                );
+              }}
             >
-              <button
-                type="button"
-                role="menuitem"
-                className="thread-menu-item"
-                disabled={!conversation.active}
-                onClick={() => {
-                  setMenuOpen(false);
-                  setDialog("unmatch");
-                }}
-              >
-                Hủy ghép đôi
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="thread-menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setDialog("delete");
-                }}
-              >
-                Xóa cuộc trò chuyện
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="thread-menu-item"
-                disabled={isBlocked}
-                onClick={() => {
-                  setMenuOpen(false);
-                  setBlockWithReport(false);
-                  setDialog("block");
-                }}
-              >
-                Chặn người dùng
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="thread-menu-item thread-menu-item-strong"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setDialog("report");
-                }}
-              >
-                Báo cáo vi phạm
-              </button>
-            </div>
+              {pending ? "Đang chờ kết nối lại" : "Kết nối lại"}
+            </Button>
+          )}
+          {blocked ? (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                update((current) =>
+                  unblock(current, conversation.participantId),
+                );
+                setNotice(
+                  "Đã bỏ chặn. Hai bạn cần thích lại nhau để nhắn tin tiếp.",
+                );
+              }}
+            >
+              Bỏ chặn
+            </Button>
+          ) : (
+            <Button variant="ghost" onClick={() => setConfirmation("block")}>
+              Chặn
+            </Button>
           )}
         </div>
       </header>
+      {notice && (
+        <p
+          role="status"
+          style={{
+            margin: 0,
+            padding: "9px 20px",
+            fontSize: "13px",
+            color: "var(--ink-soft)",
+            borderBottom: "1px solid #e5dfd4",
+            background: "#f8f4ec",
+          }}
+        >
+          {notice}
+        </p>
+      )}
+      {!conversation.active && (
+        <p
+          style={{
+            margin: 0,
+            padding: "9px 20px",
+            fontSize: "13px",
+            color: "var(--ink-soft)",
+            borderBottom: "1px solid #e5dfd4",
+            background: "#f8f4ec",
+          }}
+        >
+          Hội thoại đã đóng. Hai bạn cần thích lại nhau để nhắn tin tiếp.
+        </p>
+      )}
       <div
         className="messages"
         role="log"
+        tabIndex={0}
         aria-label="Tin nhắn"
         aria-live="polite"
+        style={{ background: "#fffdf9", padding: "22px 24px" }}
       >
-        <div className="conversation-intro">
-          <span>
-            <Heart size={20} aria-hidden="true" />
-          </span>
-          <strong>Một lời chào, một khởi đầu.</strong>
-          <p>
-            Bạn và {person.fullName.split(" ").at(-1)} đã thích nhau. Cùng làm
-            quen nhé!
-          </p>
-        </div>
+        {!conversation.messages.length && (
+          <div
+            style={{
+              margin: "36px auto",
+              maxWidth: "280px",
+              textAlign: "center",
+            }}
+          >
+            <p
+              style={{
+                margin: "0 0 6px",
+                fontFamily: "var(--font-display)",
+                fontSize: "20px",
+                fontStyle: "italic",
+                color: "var(--ink)",
+              }}
+            >
+              Bắt đầu từ một lời chào.
+            </p>
+            <p
+              style={{
+                margin: 0,
+                fontSize: "13px",
+                color: "var(--ink-soft)",
+                lineHeight: 1.5,
+              }}
+            >
+              Gửi tin nhắn đầu tiên cho {person.fullName.split(" ").at(-1)} khi
+              bạn sẵn sàng.
+            </p>
+          </div>
+        )}
         {conversation.messages.map((message, index) => {
           const mine = message.senderId === state.profile.id;
           const previous = conversation.messages[index - 1];
+          const isFresh = !initialMessageIds.has(message.id);
           return (
             <div key={message.id}>
               {(!previous ||
                 dateLabel(previous.sentAt) !== dateLabel(message.sentAt)) && (
-                <div className="message-day">{dateLabel(message.sentAt)}</div>
+                <div
+                  className="message-day"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "12px",
+                    fontSize: "11.5px",
+                    color: "var(--ink-soft)",
+                    margin: "14px 0 18px",
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{ flex: 1, height: "1px", background: "#ebe5da" }}
+                  />
+                  <span>{dateLabel(message.sentAt)}</span>
+                  <span
+                    aria-hidden="true"
+                    style={{ flex: 1, height: "1px", background: "#ebe5da" }}
+                  />
+                </div>
               )}
-              <div className={`message-row ${mine ? "mine" : ""}`}>
+              <div
+                className={`message-row ${mine ? "mine" : ""} ${isFresh ? "editorial-msg-fresh" : ""}`}
+                style={{ marginBottom: "14px" }}
+              >
                 {!mine && (
-                  <img className="message-avatar" src={person.avatar} alt="" />
+                  <img
+                    className="message-avatar"
+                    src={person.avatar}
+                    alt=""
+                    style={{
+                      width: "28px",
+                      height: "28px",
+                      objectFit: "cover",
+                    }}
+                  />
                 )}
                 <div className="message-content">
-                  <MessageBubble
-                    sender={mine ? "me" : "other"}
-                    body={message.body}
-                    timestamp={timeLabel(message.sentAt)}
+                  <div
+                    className="message-bubble"
+                    style={{
+                      fontSize: "14.5px",
+                      lineHeight: 1.52,
+                      padding: "10px 15px",
+                      background: mine ? "var(--green)" : "#f2ece2",
+                      color: mine ? "#fffdf9" : "var(--ink)",
+                      border: mine
+                        ? "1px solid transparent"
+                        : "1px solid #e5ded2",
+                      borderRadius: mine
+                        ? "14px 14px 4px 14px"
+                        : "14px 14px 14px 4px",
+                      boxShadow: mine
+                        ? "0 2px 6px rgba(32, 39, 28, 0.1)"
+                        : "none",
+                    }}
+                  >
+                    {message.body}
+                  </div>
+                  <time
                     dateTime={message.sentAt}
-                    delivery={mine ? "sent" : undefined}
-                  />
+                    style={{
+                      fontSize: "11px",
+                      fontVariantNumeric: "tabular-nums",
+                      color: "var(--ink-soft)",
+                    }}
+                  >
+                    {timeLabel(message.sentAt)}
+                  </time>
                 </div>
               </div>
             </div>
@@ -223,12 +329,11 @@ export default function ChatThread({
         })}
         <div ref={end} />
       </div>
-      <div className="chat-safety">
-        <ShieldCheck size={13} aria-hidden="true" /> Tôn trọng và tử tế, ngay từ
-        lời chào đầu tiên.
-      </div>
-      {conversation.active ? (
-        <form className="message-composer" onSubmit={submit}>
+      <form
+        className="message-composer editorial-composer-bar"
+        onSubmit={submit}
+      >
+        <div className="editorial-composer-tray">
           <label className="sr-only" htmlFor="message-input">
             Tin nhắn của bạn
           </label>
@@ -238,7 +343,12 @@ export default function ChatThread({
             onChange={(e) => setDraft(e.target.value)}
             rows={1}
             maxLength={2000}
-            placeholder="Viết một lời chào…"
+            disabled={!conversation.active}
+            placeholder={
+              conversation.active
+                ? "Viết tin nhắn…"
+                : "Hội thoại đã ngừng hoạt động"
+            }
             onKeyDown={(event) => {
               if (
                 event.key === "Enter" &&
@@ -253,174 +363,59 @@ export default function ChatThread({
           <Button
             type="submit"
             aria-label="Gửi tin nhắn"
-            disabled={!draft.trim()}
+            disabled={!draft.trim() || !conversation.active}
+            style={{ borderRadius: "9px", padding: "8px 12px" }}
           >
-            <Send size={19} aria-hidden="true" />
-          </Button>
-        </form>
-      ) : (
-        <div className="disabled-chat-bar" role="status">
-          <span className="disabled-chat-icon" aria-hidden="true">
-            <Lock size={20} />
-          </span>
-          <p className="disabled-chat-text">
-            {isBlocked
-              ? "Bạn không thể nhắn tin vì người dùng này đã bị chặn"
-              : "Cuộc trò chuyện đã kết thúc do kết nối đã bị hủy hoặc đối phương không còn khả dụng"}
-          </p>
-          <Button type="button" disabled aria-label="Gửi tin nhắn">
-            Gửi
+            <Send size={16} aria-hidden="true" />
           </Button>
         </div>
-      )}
+      </form>
       {error && (
         <p role="alert" className="error composer-error">
           {error}
         </p>
       )}
-
-      {dialog === "unmatch" && (
+      {confirmation && (
         <Modal
-          size="sm"
-          title={`Hủy ghép đôi với ${person.fullName}?`}
-          icon={<AlertTriangle size={20} />}
-          className="safety-confirm-modal"
-          onClose={() => setDialog(null)}
+          title={
+            confirmation === "unmatch"
+              ? "Hủy kết nối?"
+              : `Chặn ${person.fullName}?`
+          }
+          onClose={() => setConfirmation(null)}
         >
           <p>
-            Lịch sử trò chuyện sẽ biến mất vĩnh viễn và không thể khôi phục. Bạn
-            không thể hoàn tác thao tác này.
+            {confirmation === "unmatch"
+              ? "Hai bạn sẽ ngừng nhắn tin cho nhau. Lịch sử trò chuyện vẫn được lưu lại."
+              : "Người này sẽ không thể nhắn tin hoặc thấy hồ sơ của bạn trong Khám phá."}
           </p>
           <div className="modal-actions">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setDialog(null)}
-            >
-              Giữ kết nối
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              onClick={() => {
-                update((s) => unmatchConversation(s, conversation.id));
-                setDialog(null);
-                notify(`Đã hủy ghép đôi với ${person.fullName}.`);
-              }}
-            >
-              Hủy ghép đôi
-            </Button>
-          </div>
-        </Modal>
-      )}
-
-      {dialog === "delete" && (
-        <Modal
-          size="sm"
-          title="Xóa cuộc trò chuyện này?"
-          icon={<AlertTriangle size={20} />}
-          className="safety-confirm-modal"
-          onClose={() => setDialog(null)}
-        >
-          <p>
-            Cuộc trò chuyện sẽ bị xóa khỏi danh sách tin nhắn của bạn. Thao tác
-            này không thể hoàn tác.
-          </p>
-          <div className="modal-actions">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setDialog(null)}
-            >
+            <Button variant="secondary" onClick={() => setConfirmation(null)}>
               Hủy
             </Button>
             <Button
-              type="button"
               variant="danger"
               onClick={() => {
-                update((s) => deleteConversation(s, conversation.id));
-                setDialog(null);
-                notify("Đã xóa cuộc trò chuyện.");
-                navigate("/chat");
+                update((current) =>
+                  confirmation === "unmatch"
+                    ? unmatch(current, conversation.id)
+                    : interact(current, conversation.participantId, "CHAN")
+                        .state,
+                );
+                setNotice(
+                  confirmation === "unmatch"
+                    ? "Đã hủy kết nối."
+                    : "Đã chặn người dùng.",
+                );
+                setConfirmation(null);
               }}
             >
-              Xóa cuộc trò chuyện
+              {confirmation === "unmatch"
+                ? "Xác nhận hủy kết nối"
+                : "Xác nhận chặn"}
             </Button>
           </div>
         </Modal>
-      )}
-
-      {dialog === "block" && (
-        <Modal
-          size="sm"
-          title="Chặn người dùng này?"
-          icon={<AlertTriangle size={20} />}
-          className="safety-confirm-modal"
-          onClose={() => setDialog(null)}
-        >
-          <p>
-            Người này sẽ không còn xuất hiện trong khám phá và không được thông
-            báo về việc bị chặn.
-          </p>
-          <div className="safety-confirm-checkbox">
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={blockWithReport}
-                onChange={(e) => setBlockWithReport(e.target.checked)}
-              />
-              <span>Đồng thời báo cáo vi phạm</span>
-            </label>
-          </div>
-          <div className="modal-actions">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setDialog(null)}
-            >
-              Không chặn
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              onClick={() => {
-                update((s) => interact(s, person.id, "CHAN").state);
-                if (blockWithReport) {
-                  setDialog("report");
-                } else {
-                  setDialog(null);
-                  notify(`Đã chặn ${person.fullName}.`);
-                }
-              }}
-            >
-              Chặn người dùng
-            </Button>
-          </div>
-        </Modal>
-      )}
-
-      {dialog === "report" && (
-        <SafetyReportModal
-          targetName={person.fullName}
-          onClose={() => setDialog(null)}
-          onSubmit={({ context, reason, details, evidenceName, alsoBlocked }) => {
-            update((s) =>
-              submitViolationReport(s, {
-                targetId: person.id,
-                conversationId: conversation.id,
-                context,
-                reason,
-                details,
-                evidenceName,
-                alsoBlocked,
-              }),
-            );
-            setDialog(null);
-            notify(
-              "Đã gửi báo cáo vi phạm. Cảm ơn bạn đã góp phần giữ cộng đồng an toàn.",
-            );
-          }}
-        />
       )}
     </section>
   );

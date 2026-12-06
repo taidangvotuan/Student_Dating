@@ -1,0 +1,48 @@
+# Triển khai và nghiệm thu — Student Dating UIT
+
+Ngày thực hiện: 03/12/2026. Mã nguồn: `student-dating-pilot`; không sửa repository `Student_Dating` cũ. Không commit/push.
+
+## Phạm vi đã triển khai
+
+| Yêu cầu | Thành phần chính | Kiểm thử |
+| --- | --- | --- |
+| CSDL, quan hệ và quyền | 3 migration mới core/admin/discovery-chat; private tables, RLS/revoke, unique identity, revision guards | 15 migrations fresh + upgrade có tài khoản/chat cũ; 6 SQL suites |
+| Auth UIT 18+, OTP, MSSV | Supabase email OTP6digits; roster mapping; account enroll/status; correction requests | Core acceptance Auth/Mailpit thật; mã sai, mapping sai, readonly identity |
+| Account lifecycle | Deactivate/reactivate giữ identity; fresh password AMR; ban/suspend không tự mở | Unit + real core; deterministic deactivation/send race |
+| Hồ sơ và ảnh | Display name/privacy, approved/pending revisions, private bucket, signed URL, byte validation, cleanup | Real Storage: upload/finalize, MIME giả, overwrite, owner/reviewer ACL |
+| Discovery | Tuổi/giới/khoa/khóa/sở thích strict; shared visible interests; public projection | Unit + real SQL, tuổi ẩn không lộ qua bộ lọc hẹp |
+| Matching/reconnect | Pair locks, durable worker; hai likes mới sau unmatch; dùng lại chat; unblock không tự nối | Concurrent real PostgreSQL likes/workers/block/send; giữ lịch sử |
+| Chat/realtime | Phân trang, deep link, unread/read receipts, recall, hide/restore riêng từng bên, blocklist | Unit, giao dịch PostgreSQL và browser thật, có mất mạng và đồng bộ lại |
+| Moderation | Atomic claim/assignment, scope/self-review, snapshot evidence, WARN/HIDE/SUSPEND/BAN, expiry | SQL/unit +20 tình huống real admin acceptance; recall/review/revoke races |
+| Admin | Role/final-admin guard, CSV dry-run/import5000 rows, danh mục/nhóm, version settings, học kỳ, identity review | Unit + real import/role/expiry; browser quản trị/mobile |
+| Analytics | 10 nhóm báo cáo, filters, event history, Vietnam date boundaries, CSV formula protection | Real analytics/filter/reconnect + unit CSV + browser export |
+| UI/prototype | Ba vai trò, OTP, khôi phục mật khẩu, hồ sơ và ảnh, quản trị và kiểm duyệt, kết nối lại và chặn | 19 unit test frontend, 25 bài browser pilot giả lập, 12 bài browser demo |
+| Staging | Render Blueprint, Supabase config/email template, CI, bootstrap/rollback runbook | Cấu hình chuẩn bị; hosting/SMTP thật chưa xác minh |
+
+## Kết quả đã quan sát
+
+- Backend: `NODE_ENV=test npm test` **180/180 PASS**, build và Prisma schema validation PASS.
+- Frontend lint, typecheck và build PASS. 19 unit test, 25 bài browser pilot giả lập và 12 bài browser demo desktop/mobile PASS.
+- SQL: `admin_operations`, `core_identity_profiles`, `pilot_admission`, `pilot_operations`, `reports_public`, `verifications_public` PASS.
+- Fresh install: cả15 migration PASS. Upgrade: reset tới20261129000300, tạo legacy account/match/chat/message, áp dụng3 migration mới, assertions bảo toàn dữ liệu PASS; bio cũ chuyển pending, không tự public identity.
+- Real core acceptance: Supabase Auth, OTP Mailpit6digits, enrollment, password AMR, Storage và assigned reviewer media PASS.
+- Real admin acceptance:20 kiểm tra PASS, gồm claim/review đồng thời, snapshot sau recall,5000 dòng roster,10 analytics, revoke, expiry/ban, boundary giờ Việt Nam.
+- Real matching acceptance:7 tests PASS; lifecycle-race acceptance PASS với `pg_blocking_pids` xác nhận giao dịch gửi đang chờ khóa trước khi deactivation commit.
+- Browser thật **1/1 PASS** với bốn tài khoản, từ đăng nhập và duyệt hồ sơ đến ghép đôi, thông báo, chat hai chiều, mất mạng và đồng bộ lại, báo cáo, tạm khóa, khôi phục và chặn. Lượt cuối chạy trong 34,8 giây.
+
+## Môi trường và tái chạy
+
+Local dùng Supabase CLI 3.5.0 native runtime với PostgreSQL 17, Auth, Storage, Mailpit, Redis 7.0.15, Node 22.23.3 và Chromium Playwright. Runtime, dữ liệu tổng hợp và log được tạo riêng trong `/tmp/dating-acceptance`. Các lệnh kiểm thử nhận thông tin kết nối tự sinh từ stack local.
+
+- Backend: `npm test`, `npm run build`; integration `npm run test:integration` chỉ nhận explicit disposable loopback env. Start API/Supabase/Redis trước core acceptance.
+- Frontend: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`, `npm run test:e2e:pilot`.
+- Browser thật: `playwright.live.config.ts`,4 tài khoản tổng hợp riêng; xem [staging runbook](staging-runbook.md) về fixtures và biến môi trường.
+- CI khai báo fresh/upgrade SQL, backend/frontend và browser/integration thật. CI hosted chưa được chạy từ phiên làm việc này.
+
+## Phần cần môi trường bên ngoài
+
+Chưa có project/service URL hoặc quyền truy cập Supabase/Render staging. Blueprint chưa được apply; chưa kiểm thử SMTP/inbox UIT thật, DNS/HTTPS/cold start hoặc hosted CI. Cần kết nối tài khoản/project trước khi triển khai và ghi staging PASS. Không suy kết quả staging từ local.
+
+## Giới hạn đã ghi nhận
+
+Analytics chỉ có event history từ `coverageStart`; không dựng lại lượt thích/rematch quá khứ. Signed read URL đã cấp sống tối đa60giây. Local native stack dùng cấu hình riêng; email template thay đổi cần stop/start. Dữ liệu fixture/audit được giữ trong môi trường disposable, không hard-delete hoặc dùng làm dữ liệu sinh viên thật.

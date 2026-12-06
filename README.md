@@ -1,5 +1,7 @@
 # Student Dating
 
+UIT pilot triển khai theo PDF: xem [nghiệm thu](docs/implementation-acceptance.md), [API](docs/API.md) và [Supabase/Render staging](docs/staging-runbook.md).
+
 ## React MVP (local demo)
 
 The runnable frontend is in `frontend/`; no backend services or environment variables are needed for demo mode.
@@ -10,7 +12,11 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open **http://127.0.0.1:5173** and select **Trải nghiệm demo**. Use `npm` instead of `npm.cmd` on macOS/Linux. See the [frontend guide](frontend/README.md) for the complete demo flow, feature branches, checks and backend integration boundaries. The integrated handoff branch is `mvp/student-dating`.
+Open **http://127.0.0.1:5173** and select **Trải nghiệm demo**. Use `npm` instead of `npm.cmd` on macOS/Linux. See the [frontend guide](frontend/README.md) for the complete demo flow, feature branches, checks and backend integration boundaries.
+
+## UIT pilot
+
+Use the [pilot runbook](docs/pilot-uit.md) to prepare staging and complete the release checks.
 
 ## Backend
 

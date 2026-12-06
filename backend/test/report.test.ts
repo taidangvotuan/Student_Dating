@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AccountStatus,
   ReportReasonCategory,
-  ReportStatus,
   type PrismaClient,
+  ReportStatus,
 } from '@prisma/client';
 import { EventBus } from '../src/shared/events/event-bus.js';
 import { AppError } from '../src/shared/errors/AppError.js';
@@ -14,10 +15,10 @@ import {
 import {
   createReportService,
 } from '../src/modules/report/report.service.js';
-import { createReportRepository } from '../src/modules/report/report.repository.js';
-import type {
-  ReportRecord,
-  ReportRepository,
+import {
+  createReportRepository,
+  type ReportRecord,
+  type ReportRepository,
 } from '../src/modules/report/report.repository.js';
 import type { ReportEvents } from '../src/shared/events/report.events.js';
 
@@ -67,6 +68,11 @@ function createRepository(overrides: Partial<ReportRepository> = {}) {
     async reviewReport(_reportId, _reviewerId, input) {
       return createRecord({ status: input.status });
     },
+    async getSnapshot() { return { type: 'MESSAGE', message: { body: 'Saved evidence' } }; },
+    async claimReport(_id, reviewer) { return { id: record.id, assignedTo: reviewer }; },
+    async canReportChatContext() {
+      return true;
+    },
     async studentExists() {
       return true;
     },
@@ -76,7 +82,20 @@ function createRepository(overrides: Partial<ReportRepository> = {}) {
 }
 
 describe('Report request validation', () => {
-  it('requires HTTPS evidence URLs and a valid target', () => {
+  it('allows reporting without evidence or free-form moderation actions', () => {
+    assert.equal(CreateReportSchema.safeParse({
+      reportedStudentId: '00000000-0000-4000-8000-000000000003',
+      reasonCategory: ReportReasonCategory.SPAM,
+    }).success, true);
+    assert.equal(ReviewReportSchema.safeParse({
+      status: ReportStatus.DA_XU_LY,
+      decision: 'Reported activity was confirmed.',
+      moderationAction: 'SUSPEND',
+      version: now.toISOString(), endsAt: '2099-01-01T00:00:00.000Z',
+    }).success, true);
+  });
+
+  it('validates the target and any supplied HTTPS evidence URLs', () => {
     assert.equal(
       CreateReportSchema.safeParse({
         reportedStudentId: '00000000-0000-4000-8000-000000000003',
@@ -104,6 +123,23 @@ describe('Report request validation', () => {
 });
 
 describe('Report service', () => {
+  it('rejects a chat report when the participants do not match', async () => {
+    const service = createReportService(createRepository({
+      async canReportChatContext() {
+        return false;
+      },
+    }));
+
+    await assert.rejects(
+      service.createReport('00000000-0000-4000-8000-000000000002', {
+        reportedStudentId: '00000000-0000-4000-8000-000000000003',
+        reasonCategory: ReportReasonCategory.SPAM,
+        context: { type: 'CONVERSATION', id: '00000000-0000-4000-8000-000000000005' },
+      }),
+      (error: unknown) => error instanceof AppError && error.statusCode === 404
+    );
+  });
+
   it('rejects self-reports', async () => {
     const service = createReportService(createRepository());
 
@@ -155,82 +191,83 @@ describe('Report service', () => {
       service.reviewReport(
         '00000000-0000-4000-8000-000000000006',
         '00000000-0000-4000-8000-000000000001',
-        { status: ReportStatus.DA_XU_LY, decision: 'Violation', action: 'Warned' }
+        { status: ReportStatus.DA_XU_LY, decision: 'Violation', moderationAction: 'CLOSE', version: now.toISOString() }
       ),
       (error: unknown) => error instanceof AppError && error.statusCode === 409
     );
   });
 });
 
-describe('Report repository review transaction (SEQ-26, Constraint-07)', () => {
-  it('updates the report, appends report_histories and lich_su_xu_ly in one transaction', async () => {
-    const reportId = '00000000-0000-4000-8000-000000000001';
-    const reviewerId = '00000000-0000-4000-8000-000000000006';
-    const reportedStudentId = '00000000-0000-4000-8000-000000000003';
-    const operations: string[] = [];
-    let auditArgs: unknown;
+describe('Report repository moderation', () => {
+  it('applies the suspension and writes history in the review transaction', async () => {
+    const report = createRecord();
+    const writes: unknown[] = [];
     const transaction = {
+      async $queryRaw(parts:TemplateStringsArray) {
+        const sql=parts.join('?');
+        if(sql.includes('SELECT role::text'))return [{role:'MODERATOR'}];
+        if(sql.includes('report_assignments'))return [{reviewer_id:'00000000-0000-4000-8000-000000000006'}];
+        if(sql.includes('public.students'))return [{role:'USER',account_status:'HOAT_DONG'}];
+        return [{id:report.id}];
+      },
+      async $executeRaw(parts:TemplateStringsArray) { if(parts.join('?').includes('account_sanctions'))writes.push('sanction'); if(parts.join('?').includes('audit_events'))writes.push('audit');return 1; },
       report: {
-        findUnique: async (args: { select?: unknown }) => {
-          operations.push(args.select ? 'report.lock-read' : 'report.read-result');
-          return args.select
-            ? { status: ReportStatus.CHO_DUYET, reportedStudentId }
-            : createRecord({ status: ReportStatus.DA_XU_LY });
-        },
-        updateMany: async () => {
-          operations.push('report.updateMany');
+        async findUnique() { return report; },
+        async update() { return report; },
+      },
+      student: {
+        async update(query: { data: { accountStatus: AccountStatus } }) {
+          writes.push(query.data.accountStatus);
           return { count: 1 };
         },
       },
+      notification: {async create(){writes.push('notification');}},
       reportHistory: {
-        create: async () => {
-          operations.push('reportHistory.create');
-          return {};
-        },
-      },
-      lichSuXuLy: {
-        create: async (args: unknown) => {
-          operations.push('lichSuXuLy.create');
-          auditArgs = args;
-          return { id: 'audit-id' };
-        },
+        async create(query: { data: { action: string } }) { writes.push(query.data.action); },
       },
     };
-    let transactionCount = 0;
     const repository = createReportRepository({
-      $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) => {
-        transactionCount += 1;
-        return operation(transaction);
+      async $transaction(run: (client: typeof transaction) => Promise<unknown>) {
+        return run(transaction);
       },
     } as unknown as PrismaClient);
 
-    await repository.reviewReport(reportId, reviewerId, {
+    await repository.reviewReport(report.id, '00000000-0000-4000-8000-000000000006', {
       status: ReportStatus.DA_XU_LY,
-      decision: 'Vi phạm',
-      action: 'Cảnh cáo',
-      note: 'Đã xác minh tin nhắn',
+      moderationAction: 'SUSPEND',
+      decision: 'Confirmed harassment.',
+      version: now.toISOString(), endsAt: '2099-01-01T00:00:00.000Z',
     });
 
-    assert.equal(transactionCount, 1);
-    assert.deepEqual(operations, [
-      'report.lock-read',
-      'report.updateMany',
-      'reportHistory.create',
-      'lichSuXuLy.create',
-      'report.read-result',
-    ]);
-    assert.deepEqual(auditArgs, {
-      data: {
-        nguoiThucHienId: reviewerId,
-        loaiDoiTuong: 'BAO_CAO',
-        doiTuongId: reportId,
-        sinhVienLienQuanId: reportedStudentId,
-        hanhDong: 'XU_LY_BAO_CAO',
-        giaTriCu: { status: ReportStatus.CHO_DUYET },
-        giaTriMoi: { status: ReportStatus.DA_XU_LY, decision: 'Vi phạm', action: 'Cảnh cáo' },
-        lyDo: 'Đã xác minh tin nhắn',
-      },
-      select: { id: true },
-    });
+    assert.deepEqual(writes, [AccountStatus.TAM_KHOA, 'notification', 'sanction', 'SUSPEND', 'audit']);
+  });
+});
+
+
+describe('Assigned evidence and race protections', () => {
+  const reviewer='00000000-0000-4000-8000-000000000006';
+  it('redacts all private evidence from an unassigned queue', async () => {
+    const service=createReportService(createRepository({ async listReports(){return {items:[createRecord()]};} }));
+    const result=await service.listReports(reviewer,{scope:'unassigned',limit:20});
+    assert.deepEqual(Object.keys(result.items[0]).sort(),['createdAt','id','reasonCategory','status','updatedAt']);
+  });
+  it('uses the immutable snapshot even after live content is recalled', async () => {
+    const service=createReportService(createRepository());
+    const report=await service.getReport(reviewer,createRecord().id);
+    assert.deepEqual(report.snapshot,{type:'MESSAGE',message:{body:'Saved evidence'}});
+  });
+  it('rejects self-related review before any mutation', async () => {
+    let writes=0;
+    const service=createReportService(createRepository({ async reviewReport(){writes++;return createRecord();} }));
+    await assert.rejects(service.reviewReport(createRecord().reporterId,createRecord().id,{status:ReportStatus.DA_XU_LY,decision:'Violation',moderationAction:'WARN',version:now.toISOString()}),(error:unknown)=>error instanceof AppError&&error.statusCode===403);
+    assert.equal(writes,0);
+  });
+  it('requires expiry and concurrency version, and rejects expiry on permanent bans', () => {
+    const base={status:ReportStatus.DA_XU_LY,decision:'Violation',version:now.toISOString()};
+    assert.equal(ReviewReportSchema.safeParse({...base,moderationAction:'SUSPEND'}).success,false);
+    assert.equal(ReviewReportSchema.safeParse({...base,moderationAction:'SUSPEND',endsAt:'2020-01-01T00:00:00.000Z'}).success,false);
+    assert.equal(ReviewReportSchema.safeParse({...base,moderationAction:'BAN',endsAt:'2099-01-01T00:00:00.000Z'}).success,false);
+    assert.equal(ReviewReportSchema.safeParse({...base,moderationAction:'BAN'}).success,true);
+    assert.equal(ReviewReportSchema.safeParse({status:ReportStatus.DA_XU_LY,decision:'Violation',moderationAction:'CLOSE'}).success,false);
   });
 });

@@ -6,17 +6,9 @@ import {
   createRealtimeTestServer,
 } from '../src/shared/realtime/realtime.server.js';
 import { getRedisUrl } from '../src/redis/redis.client.js';
-import { AppError } from '../src/shared/errors/AppError.js';
 
 const userA = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
 const userB = 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22';
-const lockedUser = 'c0eebc99-9c0b-4ef8-bb6d-6bb9bd380a33';
-
-const allowActiveAccounts = async (userId: string) => {
-  if (userId === lockedUser) {
-    throw new AppError(403, 'This account is locked.', 'ACCOUNT_LOCKED');
-  }
-};
 
 function connect(client: ClientSocket): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -41,8 +33,7 @@ describe('Realtime WebSocket', () => {
         if (token === 'user-a-token') return userA;
         if (token === 'user-b-token') return userB;
         return null;
-      },
-      allowActiveAccounts
+      }
     );
     await new Promise<void>((resolve) => httpServer.listen(0, resolve));
     const address = httpServer.address() as AddressInfo;
@@ -125,40 +116,18 @@ describe('Realtime WebSocket', () => {
       });
       assert.equal((await rejected).message, 'Unauthorized');
       assert.equal(receivedByA, false);
+
+      const disconnected = new Promise<void>((resolve) => {
+        clientB.once('disconnect', () => resolve());
+      });
+      publisher.disconnectUser?.(userB);
+      await disconnected;
+      assert.equal(clientB.connected, false);
+      assert.equal(clientA.connected, true);
     } finally {
       clientA.disconnect();
       clientB.disconnect();
       rejectedClient.disconnect();
-      await new Promise<void>((resolve) => io.close(() => resolve()));
-    }
-  });
-
-  it('rejects sockets of locked accounts and reports the account error code (C1, SEQ-14)', async () => {
-    const httpServer = createServer();
-    const { io } = createRealtimeTestServer(
-      httpServer,
-      async (token) => (token === 'locked-token' ? lockedUser : null),
-      allowActiveAccounts
-    );
-    await new Promise<void>((resolve) => httpServer.listen(0, resolve));
-    const address = httpServer.address() as AddressInfo;
-    const lockedClient = createSocketClient(`http://127.0.0.1:${address.port}`, {
-      auth: { accessToken: 'locked-token' },
-      transports: ['websocket'],
-      reconnection: false,
-      autoConnect: false,
-    });
-
-    try {
-      const error = await new Promise<Error & { data?: { code?: string } }>((resolve) => {
-        lockedClient.once('connect_error', resolve);
-        lockedClient.connect();
-      });
-      assert.equal(error.message, 'Forbidden');
-      assert.deepEqual(error.data, { code: 'ACCOUNT_LOCKED' });
-      assert.equal(lockedClient.connected, false);
-    } finally {
-      lockedClient.disconnect();
       await new Promise<void>((resolve) => io.close(() => resolve()));
     }
   });

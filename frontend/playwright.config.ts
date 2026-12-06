@@ -4,13 +4,13 @@ export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
   workers: 1,
-  timeout: 30_000,
+  timeout: 60_000,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     channel:
       process.env.PLAYWRIGHT_CHANNEL ||
-      (process.platform === "win32" ? "msedge" : "chromium"),
-    baseURL: "http://127.0.0.1:5173",
+      (process.platform === "win32" ? "msedge" : undefined),
+    baseURL: "http://127.0.0.1:45173",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
@@ -26,8 +26,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run dev",
-    url: "http://127.0.0.1:5173",
-    reuseExistingServer: !process.env.CI,
+    command: "npm run build && npm run preview -- --port 45173 --strictPort",
+    url: "http://127.0.0.1:45173",
+    timeout: 120_000,
+    reuseExistingServer: false,
+    env: { VITE_APP_MODE: "demo" },
   },
 });

@@ -1,31 +1,8 @@
-import { candidates, INTEREST_FILTER_GROUPS } from "../mocks/data";
+import { candidates } from "../mocks/data";
 import { ageAt, type Conversation, type DemoState } from "./models";
-
-export function formatRoundedDistance(distanceKm: number): string {
-  if (distanceKm <= 5) return "Dưới 5 km";
-  if (distanceKm <= 10) return "Dưới 10 km";
-  return "Dưới 20 km";
-}
-
-function matchesInterestGroup(
-  candidateInterests: readonly string[],
-  selectedGroup: string,
-): boolean {
-  const group = INTEREST_FILTER_GROUPS.find(
-    (item) => item.label === selectedGroup,
-  );
-  if (group) {
-    return candidateInterests.some(
-      (tag) => tag === group.label || group.tags.includes(tag),
-    );
-  }
-  return candidateInterests.includes(selectedGroup);
-}
 
 export function discover(state: DemoState) {
   const p = state.profile.preferences;
-  const maxDistance = p.maxDistanceKm;
-  const preferredInterests = p.preferredInterests ?? [];
   return candidates.filter(
     (item) =>
       !state.interactions[item.id] &&
@@ -33,12 +10,6 @@ export function discover(state: DemoState) {
       ageAt(item.birthDate) <= p.maxAge &&
       (!p.preferredGender || item.gender === p.preferredGender) &&
       (!p.preferredFaculty || item.faculty === p.preferredFaculty) &&
-      (!p.preferredCohort || item.cohort === p.preferredCohort) &&
-      (maxDistance === undefined || item.distanceKm <= maxDistance) &&
-      (preferredInterests.length === 0 ||
-        preferredInterests.some((group) =>
-          matchesInterestGroup(item.interests, group),
-        )) &&
       (!p.verifiedOnly || item.verified),
   );
 }
@@ -57,37 +28,42 @@ export function interact(
     interactions: { ...state.interactions, [targetId]: kind },
   };
   if (kind === "CHAN") {
+    next.peerLikes = { ...state.peerLikes, [targetId]: false };
     next.conversations = state.conversations.map((item) =>
-      item.participantId === targetId
-        ? { ...item, active: false, disabledReason: "blocked" }
-        : item,
+      item.participantId === targetId ? { ...item, active: false } : item,
     );
   }
-  if (
-    kind === "THICH" &&
-    person.likedMe &&
-    !state.conversations.some((item) => item.participantId === targetId)
-  ) {
+  const existing = state.conversations.find(
+    (item) => item.participantId === targetId,
+  );
+  // Seeded likes apply only to the first connection, never to a closed chat.
+  const peerLiked = state.peerLikes[targetId] ?? (!existing && person.likedMe);
+  if (kind === "THICH" && peerLiked && !existing?.active) {
     const now = new Date().toISOString();
-    const match: Conversation = {
-      id: `conversation-${targetId}`,
-      matchId: `match-${targetId}`,
-      participantId: targetId,
-      active: true,
-      unreadCount: 1,
-      messages: [
-        {
-          id: `hello-${targetId}`,
-          senderId: targetId,
-          body: `Chào bạn! Rất vui vì chúng mình đã kết nối. Bạn có thích đi cà phê cuối tuần không?`,
-          sentAt: now,
-        },
-      ],
-    };
-    next.conversations = [match, ...state.conversations];
+    const match: Conversation = existing
+      ? { ...existing, active: true }
+      : {
+          id: `conversation-${targetId}`,
+          matchId: `match-${targetId}`,
+          participantId: targetId,
+          active: true,
+          unreadCount: 1,
+          messages: [
+            {
+              id: `hello-${targetId}`,
+              senderId: targetId,
+              body: `Chào bạn! Rất vui vì chúng mình đã kết nối. Bạn có thích đi cà phê cuối tuần không?`,
+              sentAt: now,
+            },
+          ],
+        };
+    next.peerLikes = { ...state.peerLikes, [targetId]: true };
+    next.conversations = existing
+      ? state.conversations.map((item) => (item.id === match.id ? match : item))
+      : [match, ...state.conversations];
     next.notifications = [
       {
-        id: `notification-${targetId}`,
+        id: existing ? crypto.randomUUID() : `notification-${targetId}`,
         actorId: targetId,
         matchId: match.matchId,
         conversationId: match.id,
@@ -101,12 +77,53 @@ export function interact(
   return { state: next };
 }
 
-export function undoInteraction(state: DemoState, targetId: string): DemoState {
-  if (state.interactions[targetId] !== "BO_QUA") return state;
-  const remaining = { ...state.interactions };
-  delete remaining[targetId];
+export function unmatch(state: DemoState, conversationId: string): DemoState {
+  const conversation = state.conversations.find(
+    (item) => item.id === conversationId,
+  );
+  if (!conversation?.active) return state;
+  const interactions = { ...state.interactions };
+  if (interactions[conversation.participantId] !== "CHAN")
+    delete interactions[conversation.participantId];
   return {
     ...state,
-    interactions: remaining,
+    interactions,
+    peerLikes: { ...state.peerLikes, [conversation.participantId]: false },
+    conversations: state.conversations.map((item) =>
+      item.id === conversationId ? { ...item, active: false } : item,
+    ),
   };
+}
+
+export function unblock(state: DemoState, targetId: string): DemoState {
+  if (state.interactions[targetId] !== "CHAN") return state;
+  const interactions = { ...state.interactions };
+  delete interactions[targetId];
+  return {
+    ...state,
+    interactions,
+    peerLikes: { ...state.peerLikes, [targetId]: false },
+  };
+}
+
+// Demo input from the other participant; never inferred from our reconnect click.
+export function receiveLike(
+  state: DemoState,
+  targetId: string,
+): {
+  state: DemoState;
+  match?: Conversation;
+} {
+  if (
+    !candidates.some((item) => item.id === targetId) ||
+    state.interactions[targetId] === "CHAN"
+  )
+    return { state };
+  const next = {
+    ...state,
+    peerLikes: { ...state.peerLikes, [targetId]: true },
+  };
+  return state.interactions[targetId] === "THICH"
+    ? interact(next, targetId, "THICH")
+    : { state: next };
 }

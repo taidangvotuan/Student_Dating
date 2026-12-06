@@ -1,5 +1,4 @@
-import { interact } from "./discovery";
-import type { DemoState, ViolationReport } from "./models";
+import type { DemoState } from "./models";
 
 export function sendMessage(
   state: DemoState,
@@ -10,7 +9,10 @@ export function sendMessage(
     (item) => item.id === conversationId,
   );
   const body = text.trim();
-  if (!conversation?.active)
+  if (
+    !conversation?.active ||
+    state.interactions[conversation.participantId] === "CHAN"
+  )
     throw new Error(
       "Hội thoại không còn hoạt động. Bạn không thể gửi tin nhắn.",
     );
@@ -41,54 +43,6 @@ export function markConversationRead(
       item.id === conversationId ? { ...item, unreadCount: 0 } : item,
     ),
   };
-}
-export function unmatchConversation(
-  state: DemoState,
-  conversationId: string,
-): DemoState {
-  return {
-    ...state,
-    conversations: state.conversations.map((item) =>
-      item.id === conversationId
-        ? {
-            ...item,
-            active: false,
-            disabledReason: "unmatched",
-            unreadCount: 0,
-          }
-        : item,
-    ),
-  };
-}
-export function deleteConversation(
-  state: DemoState,
-  conversationId: string,
-): DemoState {
-  return {
-    ...state,
-    conversations: state.conversations.filter(
-      (item) => item.id !== conversationId,
-    ),
-  };
-}
-export function submitViolationReport(
-  state: DemoState,
-  input: Omit<ViolationReport, "id" | "createdAt">,
-): DemoState {
-  const report: ViolationReport = {
-    ...input,
-    details: input.details?.trim() || undefined,
-    id: crypto.randomUUID(),
-    createdAt: new Date().toISOString(),
-  };
-  let next: DemoState = {
-    ...state,
-    reports: [report, ...(state.reports ?? [])],
-  };
-  if (input.alsoBlocked) {
-    next = interact(next, input.targetId, "CHAN").state;
-  }
-  return next;
 }
 export function openNotification(
   state: DemoState,

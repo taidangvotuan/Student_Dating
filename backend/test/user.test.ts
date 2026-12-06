@@ -1,8 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { UserRole, VerificationStatus, type PrismaClient } from '@prisma/client';
+import { UserRole, VerificationStatus } from '@prisma/client';
 import { AppError } from '../src/shared/errors/AppError.js';
-import { createUserRepository } from '../src/modules/user/user.repository.js';
 import { EventBus } from '../src/shared/events/event-bus.js';
 import type { UserEvents } from '../src/shared/events/user.events.js';
 import {
@@ -33,13 +32,17 @@ function createRepository(overrides: Partial<UserRepository> = {}) {
     reviewedAt: null,
   };
   const repository: UserRepository = {
-    async changeRole(actorId, userId, role, reason) {
-      calls.push(`change-role:${actorId}:${userId}:${role}:${reason}`);
-      return {
-        kind: 'changed',
-        previousRole: UserRole.USER,
-        assignment: { userId, role, updatedAt: new Date('2026-01-01T00:00:00.000Z') },
-      };
+    async studentExists(userId) {
+      calls.push(`student:${userId}`);
+      return true;
+    },
+    async getRole(userId) {
+      calls.push(`role:${userId}`);
+      return undefined;
+    },
+    async assignRole(userId, role) {
+      calls.push(`assign:${userId}:${role}`);
+      return { userId, role, updatedAt: new Date('2026-01-01T00:00:00.000Z') };
     },
     async getVerificationStatus(userId) {
       calls.push(`verification-status:${userId}`);
@@ -136,25 +139,12 @@ describe('User service', () => {
     assert.deepEqual(calls, []);
   });
 
-  function invalidationSpy() {
-    const invalidated: string[] = [];
-    return {
-      invalidated,
-      accountAccess: {
-        async invalidate(userId: string) {
-          invalidated.push(userId);
-        },
-      },
-    };
-  }
-
-  it('logs role assignment with the User service source, previous and new role', async () => {
+  it('logs role assignment with the User service source and relevant IDs', async () => {
     const { repository } = createRepository();
-    const { accountAccess } = invalidationSpy();
-    const service = createUserService(repository, undefined, accountAccess);
+    const service = createUserService(repository);
 
     const logs = await captureInfoLogs(async () => {
-      await service.assignRole('admin-id', 'target-id', UserRole.MODERATOR, 'Bổ sung kiểm duyệt viên');
+      await service.assignRole('admin-id', 'target-id', UserRole.MODERATOR);
     });
 
     assert.deepEqual(logs, [{
@@ -163,91 +153,64 @@ describe('User service', () => {
         action: 'user.role.assigned',
         actorId: 'admin-id',
         userId: 'target-id',
-        previousRole: UserRole.USER,
         role: UserRole.MODERATOR,
       },
     }]);
-    assert.equal(JSON.stringify(logs).includes('Bổ sung'), false);
   });
 
-  it('changes the role with a reason and invalidates the cached access (C4, m7)', async () => {
+  it('assigns MODERATOR to an existing user', async () => {
     const { repository, calls } = createRepository();
-    const { accountAccess, invalidated } = invalidationSpy();
-    const service = createUserService(repository, undefined, accountAccess);
+    const service = createUserService(repository);
 
     const assignment = await service.assignRole(
       'admin-id',
       'target-id',
-      UserRole.MODERATOR,
-      'Bổ sung kiểm duyệt viên'
+      UserRole.MODERATOR
     );
 
     assert.equal(assignment.role, UserRole.MODERATOR);
-    assert.deepEqual(calls, [
-      'change-role:admin-id:target-id:MODERATOR:Bổ sung kiểm duyệt viên',
-    ]);
-    assert.deepEqual(invalidated, ['target-id']);
+    assert.deepEqual(calls, ['student:target-id', 'role:target-id', 'assign:target-id:MODERATOR']);
   });
 
-  it('allows demoting a MODERATOR or ADMIN back to USER (C4, SEQ-28)', async () => {
-    const { repository } = createRepository({
-      async changeRole(_actorId, userId, role) {
-        return {
-          kind: 'changed',
-          previousRole: UserRole.ADMIN,
-          assignment: { userId, role, updatedAt: new Date() },
-        };
+  it('returns 404 and does not assign a role to an unknown user', async () => {
+    const { repository, calls } = createRepository({
+      async studentExists() {
+        return false;
       },
     });
-    const service = createUserService(repository, undefined, invalidationSpy().accountAccess);
-
-    const assignment = await service.assignRole('admin-id', 'other-admin', UserRole.USER, 'Hết nhiệm kỳ');
-    assert.equal(assignment.role, UserRole.USER);
-  });
-
-  for (const [kind, statusCode, code] of [
-    ['not-found', 404, 'USER_NOT_FOUND'],
-    ['account-not-active', 409, 'ACCOUNT_NOT_ACTIVE'],
-    ['unchanged', 409, 'ROLE_UNCHANGED'],
-    ['last-admin', 409, 'LAST_ADMIN'],
-  ] as const) {
-    it(`maps ${kind} to ${statusCode} ${code} without invalidating the cache`, async () => {
-      const { repository } = createRepository({
-        async changeRole() {
-          return { kind };
-        },
-      });
-      const { accountAccess, invalidated } = invalidationSpy();
-      const service = createUserService(repository, undefined, accountAccess);
-
-      await assert.rejects(
-        service.assignRole('admin-id', 'target-id', UserRole.USER, 'Lý do'),
-        (error: unknown) =>
-          error instanceof AppError && error.statusCode === statusCode && error.code === code
-      );
-      assert.deepEqual(invalidated, []);
-    });
-  }
-
-  it('prevents an ADMIN from downgrading their own role before touching the repository', async () => {
-    const { repository, calls } = createRepository();
-    const service = createUserService(repository, undefined, invalidationSpy().accountAccess);
+    const service = createUserService(repository);
 
     await assert.rejects(
-      service.assignRole('admin-id', 'admin-id', UserRole.MODERATOR, 'Tự hạ quyền'),
-      (error: unknown) =>
-        error instanceof AppError && error.statusCode === 409 && error.code === 'SELF_DEMOTION'
+      service.assignRole('admin-id', 'missing-id', UserRole.ADMIN),
+      (error: unknown) => error instanceof AppError && error.statusCode === 404
     );
     assert.deepEqual(calls, []);
   });
 
-  it('invalidates cached access after approving a verification (C2)', async () => {
-    const { repository } = createRepository();
-    const { accountAccess, invalidated } = invalidationSpy();
-    const service = createUserService(repository, new EventBus<UserEvents>(), accountAccess);
+  it('prevents downgrading an existing ADMIN role', async () => {
+    const { repository, calls } = createRepository({
+      async getRole() {
+        return UserRole.ADMIN;
+      },
+    });
+    const service = createUserService(repository);
 
-    await service.approveVerification('moderator-id', 'student-id');
-    assert.deepEqual(invalidated, ['student-id']);
+    await assert.rejects(
+      service.assignRole('admin-id', 'target-id', UserRole.MODERATOR),
+      (error: unknown) => error instanceof AppError && error.statusCode === 409
+    );
+    assert.deepEqual(calls, ['student:target-id']);
+  });
+
+  it('prevents an ADMIN from downgrading their own role', async () => {
+    const { repository, calls } = createRepository();
+    const service = createUserService(repository);
+
+    await assert.rejects(
+      service.assignRole('admin-id', 'admin-id', UserRole.MODERATOR),
+      (error: unknown) => error instanceof AppError && error.statusCode === 409
+    );
+    assert.deepEqual(calls, ['student:admin-id', 'role:admin-id']);
   });
 
   it('rejects a pending verification and saves the moderator and reason', async () => {
@@ -335,17 +298,10 @@ describe('User service', () => {
 });
 
 describe('User request validation', () => {
-  it('accepts USER, MODERATOR or ADMIN with a mandatory reason and requires a UUID user ID (C4)', () => {
-    for (const role of [UserRole.USER, UserRole.MODERATOR, UserRole.ADMIN]) {
-      assert.equal(AssignRoleSchema.safeParse({ role, reason: 'Lý do hợp lệ' }).success, true);
-    }
-    assert.equal(AssignRoleSchema.safeParse({ role: UserRole.MODERATOR }).success, false);
-    assert.equal(AssignRoleSchema.safeParse({ role: UserRole.MODERATOR, reason: '   ' }).success, false);
-    assert.equal(AssignRoleSchema.safeParse({ role: 'OWNER', reason: 'x' }).success, false);
-    assert.equal(
-      AssignRoleSchema.safeParse({ role: UserRole.USER, reason: 'x', extra: true }).success,
-      false
-    );
+  it('accepts only MODERATOR or ADMIN and requires a UUID user ID', () => {
+    assert.equal(AssignRoleSchema.safeParse({ role: UserRole.MODERATOR }).success, true);
+    assert.equal(AssignRoleSchema.safeParse({ role: UserRole.ADMIN }).success, true);
+    assert.equal(AssignRoleSchema.safeParse({ role: UserRole.USER }).success, false);
     assert.equal(UserIdParamsSchema.safeParse({ userId: 'not-a-uuid' }).success, false);
   });
 
@@ -375,174 +331,5 @@ describe('User request validation', () => {
       }).success,
       false
     );
-  });
-});
-
-describe('User repository transactions (C4, Constraint-07, SEQ-28)', () => {
-  const actorId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
-  const targetId = 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22';
-
-  function createClient(options: {
-    admins: string[];
-    student: { accountStatus: string; userRole: { role: UserRole } | null } | null;
-  }) {
-    const calls: Array<{ operation: string; args: unknown }> = [];
-    const transaction = {
-      $queryRaw: async () => {
-        calls.push({ operation: 'lock-admins', args: null });
-        return options.admins.map((userId) => ({ user_id: userId }));
-      },
-      student: {
-        findUnique: async (args: unknown) => {
-          calls.push({ operation: 'student.findUnique', args });
-          return options.student;
-        },
-      },
-      userRoleAssignment: {
-        upsert: async (args: { create: { userId: string; role: UserRole } }) => {
-          calls.push({ operation: 'userRoleAssignment.upsert', args });
-          return { ...args.create, updatedAt: new Date('2026-12-01T00:00:00.000Z') };
-        },
-      },
-      lichSuXuLy: {
-        create: async (args: unknown) => {
-          calls.push({ operation: 'lichSuXuLy.create', args });
-          return { id: 'audit-id' };
-        },
-      },
-      verification: {
-        updateMany: async (args: unknown) => {
-          calls.push({ operation: 'verification.updateMany', args });
-          return { count: 1 };
-        },
-        findUnique: async () => ({
-          studentId: targetId,
-          status: VerificationStatus.TU_CHOI,
-          reviewerId: actorId,
-          rejectionReason: 'Ảnh mờ',
-          reviewedAt: new Date('2026-12-01T00:00:00.000Z'),
-        }),
-      },
-    };
-    const client = {
-      $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) =>
-        operation(transaction),
-    } as unknown as PrismaClient;
-    return { client, calls };
-  }
-
-  it('locks ADMIN rows, updates the role and writes lich_su_xu_ly in the same transaction', async () => {
-    const { client, calls } = createClient({
-      admins: [actorId],
-      student: { accountStatus: 'HOAT_DONG', userRole: { role: UserRole.USER } },
-    });
-    const repository = createUserRepository(client);
-
-    const result = await repository.changeRole(actorId, targetId, UserRole.MODERATOR, 'Bổ nhiệm');
-
-    assert.equal(result.kind, 'changed');
-    assert.deepEqual(calls.map((call) => call.operation), [
-      'lock-admins',
-      'student.findUnique',
-      'userRoleAssignment.upsert',
-      'lichSuXuLy.create',
-    ]);
-    assert.deepEqual(calls[3].args, {
-      data: {
-        nguoiThucHienId: actorId,
-        loaiDoiTuong: 'PHAN_QUYEN',
-        doiTuongId: targetId,
-        sinhVienLienQuanId: targetId,
-        hanhDong: 'DOI_QUYEN',
-        giaTriCu: { role: UserRole.USER },
-        giaTriMoi: { role: UserRole.MODERATOR },
-        lyDo: 'Bổ nhiệm',
-      },
-      select: { id: true },
-    });
-  });
-
-  it('refuses to demote the last ADMIN and writes nothing', async () => {
-    const { client, calls } = createClient({
-      admins: [targetId],
-      student: { accountStatus: 'HOAT_DONG', userRole: { role: UserRole.ADMIN } },
-    });
-    const repository = createUserRepository(client);
-
-    assert.deepEqual(
-      await repository.changeRole(actorId, targetId, UserRole.USER, 'Hạ quyền'),
-      { kind: 'last-admin' }
-    );
-    assert.equal(calls.some((call) => call.operation === 'userRoleAssignment.upsert'), false);
-    assert.equal(calls.some((call) => call.operation === 'lichSuXuLy.create'), false);
-  });
-
-  it('allows demoting an ADMIN when another ADMIN remains', async () => {
-    const { client } = createClient({
-      admins: [actorId, targetId],
-      student: { accountStatus: 'HOAT_DONG', userRole: { role: UserRole.ADMIN } },
-    });
-    const repository = createUserRepository(client);
-
-    const result = await repository.changeRole(actorId, targetId, UserRole.USER, 'Hạ quyền');
-    assert.equal(result.kind, 'changed');
-  });
-
-  it('refuses to grant MODERATOR to a locked account but allows demoting it', async () => {
-    const locked = createClient({
-      admins: [actorId],
-      student: { accountStatus: 'TAM_KHOA', userRole: null },
-    });
-    assert.deepEqual(
-      await createUserRepository(locked.client).changeRole(actorId, targetId, UserRole.MODERATOR, 'x'),
-      { kind: 'account-not-active' }
-    );
-
-    const lockedModerator = createClient({
-      admins: [actorId],
-      student: { accountStatus: 'TAM_KHOA', userRole: { role: UserRole.MODERATOR } },
-    });
-    const result = await createUserRepository(lockedModerator.client)
-      .changeRole(actorId, targetId, UserRole.USER, 'Tài khoản bị khóa');
-    assert.equal(result.kind, 'changed');
-  });
-
-  it('returns unchanged and not-found without writing', async () => {
-    const same = createClient({
-      admins: [actorId],
-      student: { accountStatus: 'HOAT_DONG', userRole: null },
-    });
-    assert.deepEqual(
-      await createUserRepository(same.client).changeRole(actorId, targetId, UserRole.USER, 'x'),
-      { kind: 'unchanged' }
-    );
-
-    const missing = createClient({ admins: [actorId], student: null });
-    assert.deepEqual(
-      await createUserRepository(missing.client).changeRole(actorId, targetId, UserRole.ADMIN, 'x'),
-      { kind: 'not-found' }
-    );
-  });
-
-  it('records a rejected verification with its reason in lich_su_xu_ly (SEQ-13)', async () => {
-    const { client, calls } = createClient({ admins: [], student: null });
-    const repository = createUserRepository(client);
-
-    await repository.reviewVerification(targetId, actorId, VerificationStatus.TU_CHOI, 'Ảnh mờ');
-
-    const audit = calls.find((call) => call.operation === 'lichSuXuLy.create');
-    assert.deepEqual(audit?.args, {
-      data: {
-        nguoiThucHienId: actorId,
-        loaiDoiTuong: 'XAC_THUC',
-        doiTuongId: targetId,
-        sinhVienLienQuanId: targetId,
-        hanhDong: 'TU_CHOI_XAC_THUC',
-        giaTriCu: { status: VerificationStatus.CHO_DUYET },
-        giaTriMoi: { status: VerificationStatus.TU_CHOI },
-        lyDo: 'Ảnh mờ',
-      },
-      select: { id: true },
-    });
   });
 });

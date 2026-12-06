@@ -28,14 +28,6 @@ user room. Do not send a user ID or room name: clients cannot select rooms.
 An invalid or missing token rejects the connection with a `connect_error`
 whose message is `Unauthorized`.
 
-After the token check, the server also checks the account status from the
-database (C1, SEQ-14), exactly like the REST `authenticate` middleware. An
-account that is not `HOAT_DONG` is rejected with message `Forbidden`.
-`error.data.code` is one of `EMAIL_NOT_VERIFIED`, `ACCOUNT_LOCKED`,
-`ACCOUNT_DEACTIVATED` or `ACCOUNT_NOT_FOUND`. If the database cannot be
-reached, the message is `Service unavailable` with code `ACCOUNT_CHECK_FAILED`.
-Do not auto-retry on `ACCOUNT_LOCKED`.
-
 Socket.IO reconnects automatically by default. After each `connect` event,
 reload the current conversation and its messages through REST because events
 sent while disconnected are not queued or replayed:
@@ -45,8 +37,8 @@ socket.on('connect', () => {
   void refreshConversationAndMessages();
 });
 
-socket.on('connect_error', (error: Error & { data?: { code?: string } }) => {
-  console.error('Realtime connection failed:', error.message, error.data?.code);
+socket.on('connect_error', (error) => {
+  console.error('Realtime connection failed:', error.message);
 });
 ```
 
@@ -139,6 +131,11 @@ and participant details.
 ```
 
 Refresh the affected conversations through REST to get their current status.
+Cancellation also applies to an explicit unmatch. Close any match dialog for the
+cancelled connection. Events may be delayed or arrive out of order, so confirm
+the current connection through REST before showing a match dialog or enabling
+message actions; a `matching.match.created` event alone is not authorization.
+Unilateral likes and unblocking do not emit match-created notifications.
 
 ## REST operations and recovery
 
@@ -152,10 +149,14 @@ Use these existing endpoints for state changes and history:
 | Send a message | `POST /api/chat/:conversationId/messages` |
 | Delete a message | `DELETE /api/chat/:conversationId/messages/:messageId` |
 | Mark conversation read | `PUT /api/chat/:conversationId/read` |
+| Unmatch | `POST /api/interactions/:targetId/unmatch` |
+| Request reconnection (a fresh like) | `POST /api/interactions/:targetId/like` |
+| Block a participant | `POST /api/interactions/:targetId/block` |
+| Remove your own block | `DELETE /api/interactions/:targetId/block` |
 
 Include `Authorization: Bearer <supabase_access_token>` on protected REST calls.
 On reconnect, refresh relevant data via REST; realtime delivery is best-effort
 and has no event IDs, acknowledgements, or offline replay.
 
 For REST request/response details, see the [Chat Endpoints in the API
-reference](api/API.md#chat-endpoints).
+reference](API.md#chat-endpoints).

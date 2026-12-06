@@ -2,6 +2,15 @@
 
 ## Modules
 
+### `modules/account` and private identity records
+
+Supabase Auth owns passwords/email OTP. The account module enrolls an exact trusted roster mapping after confirmation, keeps one persistent student identity and supports deactivate/reactivate. Reactivation requires fresh password AMR verified against Auth. Profile bio/avatar revisions are immutable, publication requires approval, privacy is applied in `student_private.public_profile`; legal identity never becomes a public display name automatically.
+
+### `modules/admin`
+
+Admin owns roster validation/import, staff roles, catalog/groups, versioned settings, semesters and identity correction. Assigned moderators claim/review profile revisions and reports. Sanctions, audit and subject notices commit atomically; expiration respects newer bans. Analytics records immutable events with dimensions at event time and reports coverage start explicitly. CSV exports protect spreadsheet formula cells.
+
+
 
 ### `modules/profile`
 
@@ -16,19 +25,19 @@ Responsible for reading and updating the authenticated user's profile, interests
 
 ### `modules/discovery`
 
-Responsible for retrieving eligible profiles for the authenticated user, applying configured search preferences and excluding profiles that should not appear (for example, interacted, blocked, or already matched profiles). The feed requires a verified student; authenticated users can still read and update criteria before verification.
+Responsible for retrieving eligible profiles for the authenticated user, applying configured search preferences and excluding profiles that should not appear (for example, interacted, blocked, or already matched profiles).
 
 ### `modules/interaction`
 
-Responsible for the authenticated user's like, skip, and block actions. Likes delegate to Matching for a synchronous transaction that saves the like and, when eligible, creates/reactivates the match and conversation. Blocks clear interactions and cancel matches inside a transaction, then publish cancellation events after commit.
+A like stores the interaction and queues work for the canonical student pair in one transaction. An unmatch or block uses the same pair lock, clears interactions and pending work, cancels the match, and deactivates its conversation transactionally. Unblocking removes only the caller's block and never restores likes or the connection. Reconnection requires two new likes and reuses the existing conversation and message history; see [connection lifecycle](matching-lifecycle.md).
 
 ### `modules/matching`
 
-Owns match eligibility and match persistence. The matching repository serializes likes and blocks for the canonical student pair with a PostgreSQL transaction advisory lock, then checks blocks, reciprocal likes, and active/verified account status. Match and conversation upserts occur in the same transaction as the like. Matching publishes creation events only after commit and only for newly created or reactivated matches; cancellation returns affected match IDs for Chat lifecycle handling. Structured application logs record match outcomes and involved user/match IDs.
+The worker claims durable PostgreSQL work under the canonical pair lock, rechecks both participants' eligibility and mutual likes, and persists the match, conversation and notification recipients in one transaction. Failed jobs remain available for retry with backoff. Realtime delivery follows commit.
 
 ### `modules/chat`
 
-Owns conversation and message persistence, including deactivating conversations for canceled matches. Match conversations are created or reactivated atomically with match persistence by Matching. Structured application logs record user-facing conversation and message actions using actor/resource IDs, never message contents. Multi-step chat operations retain transactions where they protect consistency. Chat publishes live message events after successful persistence.
+Owns the conversation and message API. Sending a message requires active participants, an active match and no block. Pair locks serialize sends with unmatches and blocks. Account locks are acquired in a separate SQL statement before checking eligibility, avoiding a stale snapshot after a concurrent deactivation. Per-user hide/restore preserves history; new activity reveals the conversation and cursor fingerprints reject changed lists. Inactive conversations remain readable by their participants. Chat publishes live updates after persistence.
 
 ### `modules/notification`
 
@@ -42,36 +51,31 @@ Provides endpoints to list notifications with cursor pagination, fetch unread ba
 
 ### `modules/user`
 
-Owns student verification submissions and administrative role management. Students submit HTTPS document URLs and receive a pending verification state; moderators and admins process the review queue and record reviewer, timestamps, and rejection reasons. Role assignment is restricted to admins, while verification review is restricted to moderators and admins.
+Returns participant identity and role. Admins can assign roles and restore temporarily suspended accounts. Email verification comes from Supabase Auth. The pilot does not accept verification documents.
 
 ### `modules/report`
 
-Owns report-ticket creation and moderation workflow. Authenticated users create reports containing the reporter, reported student, category, optional note, context metadata, and HTTPS evidence URLs. Moderators and admins list/filter the queue, inspect report details, and transition active reports. Every review writes an append-only history record transactionally with the status change, including reviewer, timestamps, decision, action, and note.
+Eligible participants can report another student and optionally provide evidence. Chat context is checked against the conversation participants. Moderators and admins review reports. Suspending a regular student and recording the decision are part of the same transaction.
 
 ### `shared/events`
 
-Provides the generic in-process `EventBus<Events>` (`publish`/`subscribe`) and shared event contracts:
-- `matching.events.ts`: `matching.match-created` and `matching.match-cancelled` published by Matching; Notification subscribes to it via `notification.listener.ts` to create persistent mutual notifications.
-- `user.events.ts`: verification submitted/reviewed events consumed by Notification.
-- `report.events.ts`: report submitted/reviewed events consumed by Notification.
-
-The shared layer transports events only and contains no business logic. Event delivery is process-local and non-durable: events can be lost on process failure and are not distributed across application instances. Notification listeners are initialized once during application startup.
+The in-process event bus delivers operational notifications for reports. Match persistence and its inbox entries use the durable queue instead of this event bus.
 
 ### Realtime delivery
 
 Socket.IO shares the application's HTTP server and uses the Redis adapter for cross-instance fan-out. Redis must be configured and reachable before the application starts. Socket.IO authenticates the Supabase access token from the handshake `auth.accessToken` field and assigns each connection to a server-controlled user room; clients cannot choose rooms.
 
-The REST API remains the only message-write path. After a successful message transaction, Chat emits `chat.message.created` to the other conversation participant. Marking a conversation read emits `chat.conversation.read` with the reader ID and timestamp; successfully deleting a message emits `chat.message.deleted` with the message ID and deletion details. Both are sent only to the other participant. Matching emits `matching.match.created` to both participants after the match and conversation transaction commits, and `matching.match.cancelled` to both participants after cancellation. These events are transient and best-effort; clients recover missed updates by reloading existing REST resources after reconnecting.
+The REST API remains the only message-write path. After a successful message transaction, Chat emits `chat.message.created` to the other conversation participant. Marking a conversation read emits `chat.conversation.read` with the reader ID and timestamp; successfully deleting a message emits `chat.message.deleted` with the message ID and deletion details. Both are sent only to the other participant. Matching emits `matching.match.created` to both participants after activating a conversation, and `matching.match.cancelled` to both participants after cancellation. These events are transient and best-effort; clients recover missed updates by reloading existing REST resources after reconnecting.
 
 ### Module activity logging
 
-Service action log messages use a source prefix and a concise operation plus outcome, for example `[Matching Service] Handle like created success` or `[Interaction Service] Like created success`. Failure messages use `failed`; structured metadata records the action and relevant actor/resource IDs, reason, and result counts. Logs exclude message bodies, verification rejection reasons, and profile field values.
+Service action log messages use a source prefix and a concise operation plus outcome, for example `[Matching Worker] Match created` or `[Interaction Service] Like created success`. Failure messages use `failed`; structured metadata records the action and relevant actor/resource IDs, reason, and result counts. Logs exclude message bodies, verification rejection reasons, and profile field values.
 
 ## CI/CD and container delivery
 
-The backend workflow in `.github/workflows/backend-ci.yml` runs quality checks only for pull requests or pushes that change `backend/**`. The quality job installs dependencies, runs tests, builds the backend, and audits production dependencies.
+The CI workflow in `.github/workflows/backend-ci.yml` checks the backend and frontend and runs the Supabase migration chain and SQL suites on a fresh database.
 
-On pushes to `main` or version tags beginning with `v`, the publish job builds the multistage `backend/Dockerfile` image and pushes `ghcr.io/<GHCR_USERNAME>/dating-app-backend`, authenticated with `GHCR_TOKEN`. The image is tagged with the commit SHA and `latest`. After a successful push, the workflow invokes Render through `RENDER_DEPLOY_HOOK_URL`. Database migrations are intentionally not run during image startup.
+On pushes to `main` or version tags beginning with `v`, the publish job builds the multistage `backend/Dockerfile` image and pushes `ghcr.io/<GHCR_USERNAME>/dating-app-backend`, authenticated with `GHCR_TOKEN`. The image is tagged with the commit SHA and `latest`. Render staging deployment requires explicit opt-in and a staging hook. Database migrations are intentionally not run during image startup.
 
 ---
 
@@ -87,17 +91,7 @@ Protected requests require a valid Supabase JWT in the `Authorization` header:
 Authorization: Bearer <supabase_access_token>
 ```
 
-The `authenticate` middleware in `src/shared/middleware/authenticate.ts` verifies the token server-side with Supabase Auth and attaches the verified user to `res.locals.user` before continuing to the module handler. Missing or invalid tokens result in an unauthorized error.
-
-```
-Request
-  → Extract Bearer token from Authorization header
-  → supabaseAdmin.auth.getUser(token)     # server-side Supabase round-trip
-  → Attach user to res.locals.user
-  → next()
-  OR
-  → next(new AppError(401, "Unauthorized"))
-```
+The middleware verifies Supabase claims, then checks confirmed UIT email, invitation, age and active account status in PostgreSQL. It attaches the verified student ID and DB-derived role to the request. Socket.IO uses the same eligibility check for admission and event recipients.
 
 ### Token lifecycle
 

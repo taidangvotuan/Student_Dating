@@ -5,13 +5,9 @@ export const UserIdParamsSchema = z.object({
   userId: z.string().uuid(),
 });
 
-// C4 / SEQ-28: cho phép hạ về USER; bắt buộc lý do để ghi lich_su_xu_ly.
-export const AssignRoleSchema = z
-  .object({
-    role: z.enum([UserRole.USER, UserRole.MODERATOR, UserRole.ADMIN]),
-    reason: z.string().trim().min(1, 'A reason is required.').max(1000),
-  })
-  .strict();
+export const AssignRoleSchema = z.object({
+  role: z.enum([UserRole.MODERATOR, UserRole.ADMIN]),
+});
 
 export const RejectVerificationSchema = z.object({
   rejectionReason: z.string().trim().min(1),

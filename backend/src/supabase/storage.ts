@@ -13,13 +13,38 @@ export interface SignedUploadUrl {
 
 export interface MediaStorage {
   createSignedUploadUrl(path: string): Promise<SignedUploadUrl>;
+  download(path: string): Promise<Uint8Array>;
+  createSignedReadUrl(path: string, expiresIn: number): Promise<string>;
+  remove(paths: readonly string[]): Promise<void>;
 }
 
 export const mediaStorage: MediaStorage = {
+  async download(path) {
+    const { data, error } = await getSupabaseAdminClient()
+      .storage.from(MEDIA_BUCKET)
+      .download(path);
+    if (error || !data)
+      throw new AppError(422, 'Uploaded image was not found.');
+    if (data.size > 5242880) throw new AppError(422, 'Image exceeds 5 MB.');
+    return new Uint8Array(await data.arrayBuffer());
+  },
+  async createSignedReadUrl(path, expiresIn) {
+    const { data, error } = await getSupabaseAdminClient()
+      .storage.from(MEDIA_BUCKET)
+      .createSignedUrl(path, expiresIn);
+    if (error || !data) throw new AppError(502, 'Unable to read the image.');
+    return data.signedUrl;
+  },
+  async remove(paths) {
+    if (!paths.length) return;
+    const { error } = await getSupabaseAdminClient()
+      .storage.from(MEDIA_BUCKET)
+      .remove([...paths]);
+    if (error) throw new AppError(502, 'Unable to remove unused images.');
+  },
   async createSignedUploadUrl(path) {
     const { data, error } = await getSupabaseAdminClient()
-      .storage
-      .from(MEDIA_BUCKET)
+      .storage.from(MEDIA_BUCKET)
       .createSignedUploadUrl(path, { upsert: false });
 
     if (error || !data) {
@@ -34,7 +59,7 @@ export const mediaStorage: MediaStorage = {
       action: 'media.upload_url.created',
       path,
     });
-    
+
     return {
       signedUrl: data.signedUrl,
       path: data.path,

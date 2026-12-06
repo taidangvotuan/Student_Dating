@@ -31,7 +31,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(initial.state);
   const current = useRef(initial.state);
   const [notice, notify] = useState(
-    initial.recovered ? "Phiên làm việc cũ không hợp lệ. Đã khởi tạo phiên mới." : "",
+    initial.recovered ? "Dữ liệu demo cũ không hợp lệ. Đã tạo phiên mới." : "",
   );
   const [storageWarning, setStorageWarning] = useState("");
   const update = useCallback((change: (state: DemoState) => DemoState) => {
@@ -46,7 +46,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     }
     if (!saved)
       setStorageWarning(
-        "Trình duyệt không cho phép lưu dữ liệu cục bộ.",
+        "Trình duyệt không cho phép lưu. Tiến độ chỉ được giữ trong phiên này.",
       );
   }, []);
   useEffect(() => {

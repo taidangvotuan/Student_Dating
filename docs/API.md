@@ -11,15 +11,12 @@
 2. [Error Format](#error-format)
 3. [Utility Endpoints](#utility-endpoints)
 4. [Profile Endpoints](#profile-endpoints)
-5. [Discovery Endpoints](#discovery-endpoints)
-6. [Interaction Endpoints](#interaction-endpoints)
-7. [Matching Endpoints](#matching-endpoints)
-8. [Media Endpoints](#media-endpoints)
-9. [Chat Endpoints](#chat-endpoints)
-10. [Notification Endpoints](#notification-endpoints)
-11. [User Endpoints](#user-endpoints)
-12. [Report Endpoints](#report-endpoints)
-13. [Enum Reference](#enum-reference)
+5. [Media Endpoints](#media-endpoints)
+6. [Chat Endpoints](#chat-endpoints)
+7. [Notification Endpoints](#notification-endpoints)
+8. [User Endpoints](#user-endpoints)
+9. [Report Endpoints](#report-endpoints)
+10. [Enum Reference](#enum-reference)
 
 ---
 
@@ -29,32 +26,7 @@ The backend **never** handles signup or login. All user authentication is manage
 
 ### Frontend Signup Flow
 
-Call `supabase.auth.signUp()` on the frontend with required metadata in the `data` field:
-
-```js
-const { data, error } = await supabase.auth.signUp({
-  email: "24520001@gm.uit.edu.vn",   // domain must be in cau_hinh_he_thong.mien_email_cho_phep
-  password: "securepassword",
-  options: {
-    data: {
-      fullname: "Nguyen Van A",         // required, non-empty string
-      birthday: "2006-01-15",           // required, YYYY-MM-DD, at least tuoi_toi_thieu years old
-      gender: "Nam",                    // optional
-      faculty: "Khoa học máy tính",    // optional
-      cohort: "2024",                   // optional
-      lop: "KHMT2024"                   // optional (alias: class_name)
-    }
-  }
-});
-```
-
-> **Email rules:** The email domain must equal, or be a subdomain of, an entry in the `mien_email_cho_phep` system setting (default `uit.edu.vn`, so `gm.uit.edu.vn` is accepted). The first 8 characters of the email local-part are stored as the student number on the verification record (e.g. `24520001@gm.uit.edu.vn` → `studentNumber: "24520001"`); the API's `studentId` is the Supabase Auth UUID.
->
-> **Age rule (C8):** The birth date must make the student at least `tuoi_toi_thieu` years old (default `18`, configurable no lower than 18). This is validated during signup and by the database trigger.
-
-A PostgreSQL BEFORE INSERT trigger validates the email domain, `fullname`, and `birthday` against `cau_hinh_he_thong`. If validation fails, the entire signup is rejected. On success, an AFTER INSERT trigger automatically creates rows in `students`, `profiles`, and `verifications`.
-
-**Account lifecycle (M16, State-TaiKhoan):** a new account starts as `CHO_XAC_THUC`. It becomes `HOAT_DONG` when Supabase sets `auth.users.email_confirmed_at` (email OTP confirmed). Accounts created with an already-confirmed email (for example `auth.admin.createUser({ email_confirm: true })`) start as `HOAT_DONG`.
+Students sign up with an admitted UIT roster email, `fullname` and `birthday` (`YYYY-MM-DD`), confirm the six-digit signup OTP, then call `POST /api/account/enroll` with `studentNumber`. Enrollment requires the exact verified email–MSSV mapping and age 18+ from the trusted roster. Use `GET /api/account/status` for enrollment/lifecycle/role, including deactivated users. Participant APIs and Socket.IO require current active membership. Legal name, birth date, faculty, class and cohort are read-only identity fields; request correction via `/api/account/identity-requests`. Staff invitations alone do not certify a student identity.
 
 ### Authenticating API Requests
 
@@ -66,82 +38,42 @@ Authorization: Bearer <supabase_access_token>
 
 Obtain the token from `supabase.auth.getSession()` or any `supabase.auth.signIn*()` call on the frontend.
 
-After the JWT signature is verified, the backend reads the account status, role (`user_roles`) and student-card verification status from the database through a Redis cache of up to 30 seconds. The cache is cleared on role changes and verification reviews. The role inside the JWT is **not** trusted for authorization (m7). The Socket.IO handshake validates the token and account status; endpoint-specific roles and student-card requirements apply to HTTP routes.
-
-| Account status | Result |
-|----------------|--------|
-| `HOAT_DONG` | Request continues |
-| `CHO_XAC_THUC` | `403 EMAIL_NOT_VERIFIED` |
-| `TAM_KHOA`, `KHOA_VINH_VIEN` | `403 ACCOUNT_LOCKED` |
-| `NGUNG_SU_DUNG` | `403 ACCOUNT_DEACTIVATED` |
-| no `students` row | `403 ACCOUNT_NOT_FOUND` |
-
-**Verified-student features (C2, Constraint-02):** liking, skipping and sending chat messages also require the student card to be `DA_XAC_THUC`; otherwise the API returns `403 VERIFICATION_REQUIRED`. A match is only created when **both** students are `HOAT_DONG` and `DA_XAC_THUC`.
-
 ---
 
 ## Error Format
 
-Error bodies depend on the failure type. Domain errors use:
+All errors return a consistent JSON body:
 
 ```json
 {
-  "status": "fail",
-  "error": "Human-readable description",
-  "code": "DOMAIN_ERROR_CODE"
+  "status": "error",
+  "message": "Human-readable description"
 }
 ```
 
-Unexpected errors use `status: "error"` and `error: "Internal Server Error"`;
-request-validation errors use the `issues` shape below.
-
 | HTTP Status | Cause |
 |-------------|-------|
+| `400` | Bad request / business logic error |
 | `401` | Missing, invalid, or expired JWT |
 | `403` | Authenticated but not authorized |
 | `404` | Resource not found |
-| `409` | Request conflicts with the current resource or business state |
-| `422` | Invalid request parameters/body or domain validation failure |
+| `422` | Zod validation failure (request body schema error) |
 | `500` | Internal server error |
 
-Domain errors raised by the services return `{ "status": "fail", "error": "<message>", "code": "<CODE>" }`. Clients should branch on `code`, not on `error`. Common domain codes include:
-
-| Code | HTTP | Meaning |
-|------|------|---------|
-| `AUTH_TOKEN_MISSING`, `AUTH_TOKEN_INVALID`, `AUTH_REQUIRED` | 401 | Missing, invalid or expired token |
-| `EMAIL_NOT_VERIFIED`, `ACCOUNT_LOCKED`, `ACCOUNT_DEACTIVATED`, `ACCOUNT_NOT_FOUND` | 403 | Account cannot use the API (see table above) |
-| `FORBIDDEN_ROLE` | 403 | Role not allowed for this endpoint |
-| `VERIFICATION_REQUIRED` | 403 | Student card is not `DA_XAC_THUC` |
-| `IDENTITY_LOCKED` | 409 | Verified identity fields cannot be changed |
-| `PROFILE_VISIBILITY_LOCKED` | 409 | Visibility is controlled by moderation (`BI_KHOA`, `NGUNG_SU_DUNG`) |
-| `PARTICIPANT_UNAVAILABLE` | 409 | A chat participant account is not active |
-| `ROLE_UNCHANGED`, `LAST_ADMIN`, `SELF_DEMOTION`, `ACCOUNT_NOT_ACTIVE` | 409 | Role change rejected |
-| `SELF_INTERACTION` | 422 | Liking, skipping or blocking yourself |
-| `TARGET_NOT_FOUND` | 404 | Block target profile does not exist |
-| `PROFILE_NOT_FOUND`, `VERIFICATION_NOT_FOUND` | 404 | The caller's profile or verification record does not exist |
-| `TARGET_UNAVAILABLE` | 404 | Interaction target is hidden or its account is not active |
-| `BLOCKED_PAIR`, `CONVERSATION_INACTIVE` | 409 | Interaction is blocked or conversation is inactive |
-| `VERIFICATION_PENDING`, `ALREADY_VERIFIED` | 409 | Verification cannot be submitted in its current state |
-
-**Zod validation errors** return `422` with `issues`; each issue's path is a
-dot-separated string:
+**Zod 422 errors** include a `details` array:
 
 ```json
 {
-  "status": "fail",
-  "error": "Validation Error",
-  "issues": [
+  "status": "error",
+  "message": "Validation failed",
+  "details": [
     {
-      "path": "soDienThoai",
-      "message": "Invalid input"
+      "path": ["birthDate"],
+      "message": "Invalid date format, expected YYYY-MM-DD"
     }
   ]
 }
 ```
-
-`AppError` responses use `status: "fail"` for 4xx and `"error"` for 5xx,
-with `error` and an optional `code`. Unexpected errors return `500` with
-`error: "Internal Server Error"` and the underlying error message in `message`.
 
 ---
 
@@ -153,32 +85,23 @@ Welcome message. No authentication required.
 
 **Response `200`:**
 ```json
-{
-  "name": "Student Dating API",
-  "version": "1.0.0",
-  "status": "online",
-  "message": "Welcome to the Student Dating platform API"
-}
+{ "message": "Student Dating API" }
 ```
 
 ---
 
 ### `GET /health`
 
-Configuration health check; reports whether Supabase, Prisma and Redis are
-configured. It does not test their live connectivity.
+Configuration health check — no network calls made.
 
 **Response `200`:**
 ```json
 {
   "status": "ok",
-  "timestamp": "2026-12-02T10:00:00.000Z",
-  "uptime": 120,
-  "services": {
-    "supabaseConfigured": true,
-    "prismaConfigured": true,
-    "redisConfigured": true
-  }
+  "environment": "development",
+  "port": 3000,
+  "supabaseConfigured": true,
+  "databaseConfigured": true
 }
 ```
 
@@ -186,20 +109,16 @@ configured. It does not test their live connectivity.
 
 ### `GET /api/supabase/status`
 
-Live connectivity check against Supabase. No authentication required.
+Live connectivity check against Supabase Auth. No authentication required.
 
 **Response `200`:**
 ```json
-{
-  "status": "connected",
-  "url": "https://<project>.supabase.co",
-  "message": "..."
-}
+{ "status": "ok", "supabase": "connected" }
 ```
 
 **Response `503`:**
 ```json
-{ "status": "failed", "error": "..." }
+{ "status": "error", "supabase": "unreachable", "message": "..." }
 ```
 
 ---
@@ -210,16 +129,13 @@ Live connectivity check against PostgreSQL via Prisma. No authentication require
 
 **Response `200`:**
 ```json
-{ "status": "connected", "message": "..." }
+{ "status": "ok", "database": "connected" }
 ```
 
 **Response `503`:**
 ```json
-{ "status": "failed", "error": "..." }
+{ "status": "error", "database": "unreachable", "message": "..." }
 ```
-
-> These status endpoints are currently public and return service error details; do
-> not expose them directly on an untrusted production network.
 
 ---
 
@@ -231,83 +147,26 @@ All `/api/profile` endpoints require `Authorization: Bearer <token>`.
 
 ### `GET /api/profile`
 
-Retrieve the authenticated user's profile, visible selected interests, search
-preferences and account/verification summary. The profile is returned directly
-under `data` (not nested under `data.profile`).
-
-**Response `200`:**
-```json
-{
-  "status": "success",
-  "data": {
-    "studentId": "student-uuid",
-    "fullName": "Nguyen Van A",
-    "birthDate": "2006-01-15T00:00:00.000Z",
-    "gender": "Nam",
-    "bio": "Hello!",
-    "faculty": "Khoa học máy tính",
-    "cohort": "2024",
-    "connectionGoal": "Bạn bè",
-    "lop": "KHMT2024",
-    "soDienThoai": null,
-    "visibility": "CON_HOAT_DONG",
-    "createdAt": "2026-11-02T10:00:00.000Z",
-    "updatedAt": "2026-11-02T10:00:00.000Z",
-    "profileInterests": [
-      {
-        "studentId": "student-uuid",
-        "interestId": "interest-uuid",
-        "isVisible": true,
-        "createdAt": "2026-11-02T10:00:00.000Z",
-        "interest": { "id": "interest-uuid", "name": "Gaming" }
-      }
-    ],
-    "searchPreference": {
-      "studentId": "student-uuid",
-      "minAge": 18,
-      "maxAge": 25,
-      "preferredGender": "Nữ",
-      "preferredFaculty": null,
-      "maxDistanceKm": null,
-      "verifiedOnly": true
-    },
-    "student": {
-      "accountStatus": "HOAT_DONG",
-      "verification": {
-        "status": "DA_XAC_THUC",
-        "universityName": "UIT"
-      }
-    }
-  }
-}
-```
+Retrieve the authenticated user's profile. The response contains profile fields directly under `data`, including `studentId`, `fullName`, `birthDate`, and `visibility`. Joined interests are in `profileInterests[].interest`, preferences are in `searchPreference` (nullable), and account status is in `student.accountStatus`. Read email verification through `GET /api/users/me`.
 
 ---
 
 ### `PATCH /api/profile`
 
-Update the authenticated user's own profile. Fields are optional, but at least
-one field must be provided.
+Update the authenticated user's own profile. All fields are optional. Bio/avatar submissions create immutable pending revisions; the approved revision remains public until replacement is approved. The response includes `displayName`, `phone`, `privacy`, trusted `identity`, `approvedRevision` and latest `pendingRevision` (which may be rejected). A visible profile also needs an approved revision and no moderation hide.
 
 **Request Body:**
 ```json
 {
+  "displayName": "Tên hiển thị",
   "gender": "Nam",
   "bio": "Hello world",
-  "faculty": "Khoa học máy tính",
-  "cohort": "2024",
-  "lop": "KHMT2024",
-  "soDienThoai": "0912345678",
+  "avatarAssetId": null,
+  "privacy": { "age": true, "gender": true, "faculty": true, "cohort": true, "interests": true, "connectionGoal": true },
   "connectionGoal": "Bạn bè",
   "visibility": "CON_HOAT_DONG"
 }
 ```
-
-`soDienThoai` must be a Vietnamese mobile number (`0` or `+84` followed by `3/5/7/8/9` and 8 digits). Send `null` to clear it. The phone number and class name are not readable through the Supabase Data API.
-
-**Read-only identity fields:** `fullName` and `birthDate` remain available in profile responses but cannot be changed through this endpoint. If sent alongside supported fields, they are ignored. A request containing only unsupported/read-only fields fails validation because no editable fields remain.
-
-**Identity lock (C5):** once the student card is `DA_XAC_THUC`, changing `gender`, `faculty`, `cohort` or `lop` returns `409 IDENTITY_LOCKED`. Re-sending a stored value is allowed.
 
 **`visibility` values users may set:**
 
@@ -316,22 +175,13 @@ one field must be provided.
 | `CON_HOAT_DONG` | Visible / active in discovery |
 | `BI_AN` | Hidden from discovery |
 
-> This endpoint accepts only `CON_HOAT_DONG` and `BI_AN`; other visibility values are rejected. A profile that is currently `BI_KHOA` or `NGUNG_SU_DUNG` cannot change its own visibility: the request returns `409 PROFILE_VISIBILITY_LOCKED` (State-HoSoHenHo).
->
-> Since C9, clients cannot write `profiles`, `profile_interests` or `search_preferences` through the Supabase Data API. All writes go through this API.
+> `BI_KHOA` and `NGUNG_SU_DUNG` are backend/admin-only and will be rejected if submitted by a user.
 
-**Response `200`:** Returns the updated Prisma profile projection and visible
-interest relations plus `searchPreference` (not a `{ "profile": ... }` wrapper).
+**Response `200`:**
 ```json
 {
   "status": "success",
-  "data": {
-    "studentId": "student-uuid",
-    "fullName": "Nguyen Van A",
-    "visibility": "CON_HOAT_DONG",
-    "profileInterests": [],
-    "searchPreference": null
-  }
+  "data": { "profile": { "...updated fields..." } }
 }
 ```
 
@@ -351,42 +201,19 @@ Replace the authenticated user's interest selections. Submit an empty array to c
 }
 ```
 
-**Response `200`:** Returns the full updated profile projection, as for
-`GET /api/profile`.
+**Response `200`:**
 ```json
 {
   "status": "success",
   "data": {
-    "studentId": "student-uuid",
-    "fullName": "Nguyen Van A",
-    "birthDate": "2006-01-15T00:00:00.000Z",
-    "gender": "Nam",
-    "bio": null,
-    "faculty": "Khoa học máy tính",
-    "cohort": "2024",
-    "connectionGoal": null,
-    "lop": null,
-    "soDienThoai": null,
-    "visibility": "CON_HOAT_DONG",
-    "profileInterests": [
-      {
-        "studentId": "student-uuid",
-        "interestId": "interest-uuid",
-        "isVisible": true,
-        "interest": { "id": "interest-uuid", "name": "Gaming" }
-      }
-    ],
-    "searchPreference": null,
-    "student": {
-      "accountStatus": "HOAT_DONG",
-      "verification": { "status": "DA_XAC_THUC", "universityName": "UIT" }
-    }
+    "interests": [
+      { "id": "uuid", "name": "Gaming", "category": "Entertainment" }
+    ]
   }
 }
 ```
 
-An interest ID that is invalid or inactive returns `422`. Duplicate IDs are
-deduplicated; at most 20 interest IDs may be submitted.
+**Response `400`:** One or more IDs are invalid or inactive.
 
 ---
 
@@ -398,74 +225,48 @@ Upsert the authenticated user's search preferences.
 
 | Field | Type | Constraints |
 |-------|------|-------------|
-| `minAge` | `integer` | 18–100; if both ages are supplied, ≤ `maxAge` |
-| `maxAge` | `integer` | 18–100; if both ages are supplied, ≥ `minAge` |
-| `preferredGender` | `string` | Optional, max 50 characters |
-| `preferredFaculty` | `string` | Optional, max 100 characters |
-| `maxDistanceKm` | `integer` | Optional, 1–1000 |
-| `verifiedOnly` | `boolean` | — |
+| `minAge` | `number` | ≥ 18, ≤ `maxAge` |
+| `maxAge` | `number` | ≤ 100 |
+| `preferredGender` | `string \| null` | Free text or null |
+| `preferredFaculty` | `string \| null` | Free text or null |
+| `maxDistanceKm` | `null` | Optional and disabled during the pilot |
+| `verifiedOnly` | `true` | Optional, always enabled |
 
-This endpoint accepts a partial object and does not accept `null` values; use
-`PUT /api/discovery/criteria` to clear nullable criteria.
+```json
+{
+  "minAge": 18,
+  "maxAge": 25,
+  "preferredGender": "Nữ",
+  "preferredFaculty": null,
+  "maxDistanceKm": null,
+  "verifiedOnly": true
+}
+```
 
 **Response `200`:**
 ```json
 {
   "status": "success",
-  "data": {
-    "studentId": "student-uuid",
-    "minAge": 18,
-    "maxAge": 25,
-    "preferredGender": "Nữ",
-    "preferredFaculty": null,
-    "maxDistanceKm": null,
-    "verifiedOnly": true
-  }
+  "data": { "preferences": { "...upserted fields..." } }
 }
 ```
 
 ---
 
-### `GET /api/profile/interests`
-
-List all active interest tags, ordered by name.
-
-**Response `200`:**
-```json
-{
-  "status": "success",
-  "data": [
-    { "id": "interest-uuid", "name": "Gaming" },
-    { "id": "another-interest-uuid", "name": "Hiking" }
-  ]
-}
-```
-
----
-
-## Discovery Endpoints
-
-All discovery endpoints require a valid Supabase access token. The feed also
-requires the requesting user to have a verified student card
-(`403 VERIFICATION_REQUIRED`); the criteria endpoints remain available to
-authenticated users before verification. `verifiedOnly` filters candidates
-based on their verification status; it is not an authorization check on the
-caller.
+Discovery only returns eligible, email-verified profiles. Age, gender, faculty, cohort and selected interests are strict filters. Every selected interest must be public and active. Ranking counts shared public interests with stable student-ID tie-breaks. Hidden fields are null; hidden ages participate only in the default 18–100 range. Results include `verified`. Distance is disabled during the pilot.
 
 ### `GET /api/discovery/criteria`
 
 Get the authenticated user's discovery search criteria. If no criteria have
 been saved yet, defaults are returned (`minAge: 18`, `maxAge: 100`,
-`preferredGender: null`, `preferredFaculty: null`, `maxDistanceKm: null`,
-`verifiedOnly: true`).
+`maxDistanceKm: null`, `verifiedOnly: true`).
 
 ### `PUT /api/discovery/criteria`
 
 Update one or more discovery criteria. Omitted fields remain unchanged; nullable
 filters (`preferredGender`, `preferredFaculty`, and `maxDistanceKm`) can be
-cleared by sending `null`. At least one field is required. Age limits are
-integers from 18 to 100; `maxDistanceKm` is an integer from 1 to 1000 when not
-null. The effective minimum age cannot exceed the maximum age.
+cleared by sending `null`. The effective minimum age cannot exceed the maximum
+age.
 
 **Request Body:**
 ```json
@@ -474,90 +275,46 @@ null. The effective minimum age cannot exceed the maximum age.
   "maxAge": 25,
   "preferredGender": "Nữ",
   "preferredFaculty": null,
-  "maxDistanceKm": 10,
-  "verifiedOnly": false
+  "maxDistanceKm": null,
+  "verifiedOnly": true
 }
 ```
 
-Both criteria endpoints return `{ "status": "success", "data": { ...criteria } }`.
-
-### `GET /api/discovery`
-
-Return a ranked page of eligible candidate profiles. Age range, optional
-distance, visibility/account status, prior interactions, active matches,
-blocks, and `verifiedOnly` are applied as eligibility constraints. Shared
-interests, distance, faculty, age, gender and account recency contribute to
-ranking; preferred gender and faculty are ranking signals, not hard filters.
-
-**Query parameters:**
-
-| Name | Type | Default | Constraints |
-|------|------|---------|-------------|
-| `limit` | integer | `20` | 1–50 |
-| `offset` | integer | `0` | 0–10,000 |
-
-**Response `200`:**
-```json
-{
-  "status": "success",
-  "data": [
-    {
-      "studentId": "student-uuid",
-      "fullName": "Nguyen Van A",
-      "age": 21,
-      "gender": "Nữ",
-      "bio": "Hello!",
-      "faculty": "Khoa học máy tính",
-      "connectionGoal": "Bạn bè",
-      "interests": ["Gaming", "Hiking"],
-      "distanceKm": 4.2
-    }
-  ],
-  "pagination": {
-    "limit": 20,
-    "offset": 0,
-    "hasMore": false
-  }
-}
-```
-
-When `maxDistanceKm` is set, the caller must have a stored location; otherwise
-the request returns `422`. There is currently no HTTP endpoint in this API to
-create or update that location. Invalid query parameters return `422`.
+Both endpoints return `{ "status": "success", "data": { ...criteria } }`.
 
 ---
 
-## Interaction Endpoints
+### `GET /api/interactions/likes`
+
+Lists the authenticated student's current outgoing likes for the **Đã thích** page.
+Accepts `limit` (1–50, default 20) and an optional target student UUID `cursor`.
+Returns `{status:"success",data:{items:Candidate[],nextCursor:string|null}}`, using
+the same public profile projection as Discovery. Blocked pairs and unpublished,
+hidden, inactive or ineligible profiles are excluded. Results use ascending target
+UUID order; pass `nextCursor` to retrieve the next page. Incoming likes are never
+included.
 
 ### `POST /api/interactions/:targetId/like`
 ### `POST /api/interactions/:targetId/skip`
 ### `POST /api/interactions/:targetId/block`
 
-Like, skip, or block a profile. The authenticated user's ID is used as the
-actor. These endpoints do not require a request body.
+Like, skip, or block an active profile. The authenticated user's ID is used as
+the actor; `targetId` in the URL must identify another active profile. These
+endpoints do not require a request body.
 
-- **Like / skip** require a verified student (`403 VERIFICATION_REQUIRED`).
-  `targetId` must identify another profile that is `CON_HOAT_DONG` with a
-  `HOAT_DONG` account (`404 TARGET_UNAVAILABLE` otherwise). A like is saved
-  and matching is completed synchronously in one database transaction; when
-  both students are `HOAT_DONG` and `DA_XAC_THUC`, they like each other, and
-  neither has blocked the other, the match and active conversation are created
-  or reactivated in that same transaction. The response remains
-  `{ "action": "THICH" }` and does not report whether a match was created.
-- **Discovery feed** (`GET /api/discovery`) also requires a verified student.
-  The search-criteria endpoints remain available to authenticated, unverified
-  users.
-- **Block** (C7, SEQ-24) only requires that the target profile exists. It works
-  even when the target is `BI_AN`, `BI_KHOA`, or belongs to a locked account.
-  Creating the block, removing interactions in both directions, cancelling the
-  match and setting its conversation to `KHONG_HOAT_DONG` run in **one**
-  transaction. `matching.match.cancelled` is published only after the commit.
-  Blocking again is safe and returns `alreadyBlocked: true`.
+Repeating an action is safe; like/skip updates the current interaction. A
+successful like queues durable work for asynchronous matching; the response
+confirms the like was saved and does not report whether a match was created.
+A unilateral like sends no notification to the other student. A block removes
+interactions and pending matching work in both directions, cancels an existing
+match, and disables its conversation. A blocked pair cannot like or skip each
+other.
 
-A blocked pair cannot like or skip each other (`409 BLOCKED_PAIR`). Acting on
-your own profile returns `422 SELF_INTERACTION`.
+After an unmatch, this same like endpoint is used by the **Kết nối lại** button.
+Both students must submit a new like before the worker reactivates their existing
+match and conversation; previous likes do not count and history is preserved.
 
-**Response `200` (like):**
+**Response `200`:**
 ```json
 {
   "status": "success",
@@ -567,47 +324,59 @@ your own profile returns `422 SELF_INTERACTION`.
 }
 ```
 
-**Response `200` (block):**
+---
+
+### `POST /api/interactions/:targetId/unmatch`
+
+Cancel an existing connection with the target student. No request body is needed.
+The operation atomically invalidates both previous interactions, removes pending
+matching work, cancels the match, and makes its conversation read-only. It does
+not delete messages or block either student. A single new like cannot restore
+the connection. Repeating the request for an already cancelled match is a no-op.
+
+**Response `200`:**
 ```json
 {
   "status": "success",
-  "data": {
-    "action": "CHAN",
-    "alreadyBlocked": false,
-    "matched": false,
-    "matchId": null
-  }
+  "data": { "action": "HUY_KET_NOI", "matched": false, "matchId": null }
 }
 ```
 
-**Response `200` (skip):**
+### `DELETE /api/interactions/:targetId/block`
+
+Remove only the authenticated student's block on the target. No request body is
+needed. This never removes the other student's block, restores old likes,
+reactivates a connection, or sends a match notification. Both students must like
+again after all blocks are removed. Repeating the request is safe.
+
+**Response `200`:**
 ```json
 {
   "status": "success",
-  "data": {
-    "action": "BO_QUA",
-    "matched": false,
-    "matchId": null
-  }
+  "data": { "action": "BO_CHAN", "matched": false, "matchId": null }
 }
 ```
 
-## Matching Endpoints
+Both operations derive the actor from the authenticated session and validate
+`targetId` as another student's UUID. Unmatching a pair with no existing match
+returns `404`. See [connection lifecycle](matching-lifecycle.md)
+for the full transition rules and verification scenarios.
 
-### `DELETE /api/matching/:targetId`
+---
 
-Cancel the authenticated student's match with `targetId`. The caller must be
-authenticated; the target ID must be a UUID. The existing match is marked
-`DA_HUY`, its conversation is deactivated, and a cancellation event is
-published to both participants after the updates succeed. Interaction history
-is retained. Repeating the request when no active match exists is safe.
+### `GET /api/profile/interests`
+
+List all globally available, active interest tags.
 
 **Response `200`:**
 ```json
 {
   "status": "success",
   "data": {
-    "action": "HUY_KET_NOI"
+    "interests": [
+      { "id": "uuid", "name": "Gaming", "category": "Entertainment" },
+      { "id": "uuid", "name": "Hiking", "category": "Sports" }
+    ]
   }
 }
 ```
@@ -616,10 +385,7 @@ is retained. Repeating the request when no active match exists is safe.
 
 ## Media Endpoints
 
-All `/api/media` endpoints require `Authorization: Bearer <token>`. Upload URLs
-are created in the Supabase Storage bucket `media-content`. The API accepts
-`image/jpeg`, `image/png` and `image/webp` as the declared content type; this
-endpoint does not validate the uploaded file's actual contents or size.
+All `/api/media` endpoints require `Authorization: Bearer <token>`. Media uploads use the private Supabase Storage bucket `media`; files are limited to 5 MB and `image/jpeg`, `image/png`, or `image/webp`.
 
 ### `POST /api/media/upload-url`
 
@@ -635,7 +401,7 @@ Request a one-time signed upload URL. The server generates a unique object path 
 {
   "status": "success",
   "data": {
-    "bucket": "media-content",
+    "bucket": "media",
     "path": "<authenticated-user-id>/<generated-id>.webp",
     "signedUrl": "https://<project>.supabase.co/storage/v1/object/upload/sign/...",
     "token": "<signed-upload-token>",
@@ -644,40 +410,13 @@ Request a one-time signed upload URL. The server generates a unique object path 
 }
 ```
 
-Upload directly from the client with
-`supabase.storage.from(bucket).uploadToSignedUrl(path, token, file, { contentType })`.
-The generated path is scoped under the authenticated user's UUID.
+Upload directly from the client with `supabase.storage.from(bucket).uploadToSignedUrl(path, token, file, { contentType })`.
 
 ## Chat Endpoints
 
-All endpoints require a valid Supabase access token. Realtime delivery is
-available separately over Socket.IO; typing indicators, presence, attachments,
-and push notifications are not implemented by these endpoints.
-
-The Socket.IO server shares the HTTP server URL. Connect using the Supabase
-access token in the handshake auth object:
-
-```js
-import { io } from "socket.io-client";
-
-const socket = io("http://localhost:3000", {
-  auth: { accessToken: session.access_token }
-});
-```
-
-The server validates the token and account status before joining the user's
-private room. Backend startup requires Redis for the Socket.IO adapter.
-Server-to-client events are:
-
-| Event | Payload |
-|-------|---------|
-| `chat.message.created` | Message fields: `id`, `conversationId`, `senderId`, `body`, `status`, `sentAt`, `deletedAt` |
-| `chat.message.deleted` | `messageId`, `conversationId`, `deletedById`, `deletedAt` |
-| `chat.conversation.read` | `conversationId`, `readerId`, `lastReadAt` |
-| `matching.match.created` | `matchId` |
-| `matching.match.cancelled` | `matchIds` |
-
-Clients do not send application events over Socket.IO.
+All endpoints require a valid Supabase access token. Realtime delivery, typing
+indicators, presence, attachments, and push notifications are not included in
+this REST API.
 
 ### Conversation lifecycle and access
 
@@ -687,9 +426,10 @@ Clients do not send application events over Socket.IO.
 - Only the two students in the matched pair may read or write the conversation.
   The backend derives the caller ID from the JWT and never accepts a sender ID
   from the request body.
-- A conversation deactivated after a block remains available to its participants
-  for reading history, but no new messages can be sent. This matches the
-  existing soft-deactivation model; blocked participants cannot interact again.
+- A conversation deactivated after an unmatch or block remains available to its
+  participants for reading history, but messages cannot be sent or deleted. After an
+  unmatch, two new mutual likes reactivate the same conversation. A block must
+  first be removed by its owner; removing it alone never reactivates chat.
 - Chat rows are written through the trusted backend, not directly through the
   Supabase Data API.
 
@@ -715,6 +455,13 @@ timestamp is refreshed when a message is sent. Unread count is the number of
 non-deleted messages from the other participant newer than the caller's
 `lastReadAt`.
 
+Each item also includes `canReconnect`, `hasLiked`, and `isBlockedByMe`.
+`canReconnect` indicates an inactive connection whose participants are eligible
+and have no block in either direction. `hasLiked` describes only the caller's
+current like; it never reveals a unilateral incoming like. `isBlockedByMe`
+allows the caller to remove their own block. These fields inform the UI; write
+endpoints always recheck the current eligibility and connection state.
+
 **Response `200`:**
 ```json
 {
@@ -725,6 +472,9 @@ non-deleted messages from the other participant newer than the caller's
         "id": "conversation-uuid",
         "matchId": "match-uuid",
         "status": "HOAT_DONG",
+        "canReconnect": false,
+        "hasLiked": true,
+        "isBlockedByMe": false,
         "participant": {
           "id": "student-uuid",
           "fullName": "Nguyen Van A"
@@ -748,7 +498,8 @@ non-deleted messages from the other participant newer than the caller's
 ### `GET /api/chat/:conversationId`
 
 Get one conversation's status, match ID, both participant summaries, the
-caller's read timestamp, latest message preview, and unread count. Deactivated
+caller's read timestamp, latest message preview, unread count, and the same
+`canReconnect`, `hasLiked`, `isBlockedByMe` fields as the list. Deactivated
 conversations can be retrieved by their participants so they can read history.
 
 Returns `404` when the conversation does not exist or the caller is not a
@@ -820,12 +571,9 @@ characters, matching the database constraint.
 }
 ```
 
-Returns `403 VERIFICATION_REQUIRED` when the sender's student card is not
-`DA_XAC_THUC`, `404` when the conversation does not exist or the caller is not
-a participant, `409 CONVERSATION_INACTIVE` when the conversation is
-deactivated, `409 PARTICIPANT_UNAVAILABLE` when either participant's account is
-no longer `HOAT_DONG` (C1, Constraint-05), and `422` for an empty or overlong
-message body.
+Returns `404` when the conversation does not exist or the caller is not a
+participant, `409` when the conversation is deactivated, and `422` for an empty
+or overlong message body.
 
 ### `DELETE /api/chat/:conversationId/messages/:messageId`
 
@@ -850,8 +598,9 @@ remove the message row, preserving history order for both participants.
 ```
 
 Returns `404` if the message or conversation is not found or the caller is not
-a participant, and `403` if the caller is not the message author. Repeating a
-delete for an already deleted message returns its existing tombstone.
+a participant, `403` if the caller is not the message author, and `409` when the
+conversation is inactive. In an active conversation, repeating a delete for an
+already deleted message returns its existing tombstone.
 
 ### `PUT /api/chat/:conversationId/read`
 
@@ -874,6 +623,8 @@ timestamp from the client.
 
 Returns `404` when the conversation does not exist or the caller is not a
 participant. Calling it repeatedly is safe.
+Reading inactive history still updates the caller's own read marker, but does
+not send a read receipt to the other participant.
 
 Conversation list cursors preserve the activity timestamp and stable
 conversation-ID tie-breaker. If any conversation activity changes after the
@@ -889,14 +640,7 @@ documented above.
 
 ## Notification Endpoints
 
-All notification endpoints require authentication via Supabase JWT. Text is
-dynamically formatted on read using the requested locale (`vi` or `en`),
-guaranteeing zero static text in database storage. For list/read requests, an
-explicit `locale` query parameter takes precedence; otherwise, an
-`Accept-Language` header containing `en` selects English, with Vietnamese as
-the fallback.
-
-Đợt 3 bổ sung ba giá trị `type` trong hộp thư demo cho tài khoản bị khóa, đổi quyền hoặc hồ sơ bị kiểm duyệt. Danh sách email, vai trò và cách chạy seed có trong [Tài khoản demo](SEED-ACCOUNTS.md).
+All notification endpoints require authentication via Supabase JWT. Text is dynamically formatted on read using the requested locale (`vi` or `en`), guaranteeing zero static text in database storage.
 
 ### `GET /api/notifications`
 
@@ -908,7 +652,7 @@ Retrieve paginated notifications for the authenticated user ordered newest-first
 | `limit` | number | No | Number of notifications to return (1-50, default `20`). |
 | `cursor` | UUID | No | Cursor for pagination (ID of last received notification). |
 | `status` | string | No | Filter by read status: `CHUA_DOC` or `DA_DOC`. |
-| `locale` | string | No | Language code for dynamic messages: `vi` or `en`; otherwise inferred from `Accept-Language` (defaults to `vi`). |
+| `locale` | string | No | Language code for dynamic messages: `vi` (default) or `en`. |
 
 **Response `200`:**
 ```json
@@ -938,8 +682,6 @@ Retrieve paginated notifications for the authenticated user ordered newest-first
   }
 }
 ```
-
-`nextCursor` is omitted when there is no next page.
 
 ### `GET /api/notifications/unread-count`
 
@@ -1013,116 +755,23 @@ Returns `404` if the notification does not exist or does not belong to the authe
 
 ## User Endpoints
 
-These endpoints require a valid Supabase access token. Each endpoint lists its required role.
+`GET /api/users/me` and `GET /api/users/verification` return the authenticated participant's `id`, `role` and `emailVerified`. Document submission and document review are disabled for the pilot.
 
-### `GET /api/users/verification`
+`GET /api/users/pilot/operations` requires a moderator or admin and returns aggregate counts for pending and retrying match jobs and reports overdue for an initial response.
 
-Returns the authenticated user's student verification record.
+`PUT /api/users/:userId/role` assigns a moderator or admin role and requires an admin.
 
-### `POST /api/users/verification`
-
-Submit or resubmit a student-card URL for moderator review. The API only
-validates that the value is a URL using HTTPS; it does not verify that the
-uploaded object belongs to the authenticated user or inspect the file. Users
-with `DA_XAC_THUC` or an existing `CHO_DUYET` submission cannot submit again.
-
-**Request:**
-```json
-{ "cardUrl": "https://storage.example.edu/student-card/uuid.jpg" }
-```
-
-**Response `200`:**
-```json
-{
-  "status": "success",
-  "data": {
-    "studentId": "uuid",
-    "studentNumber": "24520001",
-    "universityName": "UIT",
-    "cardUrl": "https://storage.example.edu/student-card/uuid.jpg",
-    "status": "CHO_DUYET",
-    "reviewerId": null,
-    "rejectionReason": null,
-    "submittedAt": "2026-11-15T10:00:00.000Z",
-    "reviewedAt": null
-  }
-}
-```
-
-### `GET /api/users/verification/pending`
-
-Requires the `MODERATOR` role (C6, Constraint-08: `ADMIN` cannot view student cards). Lists all student verification submissions waiting for review.
-
-### `GET /api/users/:userId/verification`
-
-Requires the `MODERATOR` role. Returns the verification record for a specific user.
-
-### `PUT /api/users/:userId/role`
-
-Requires the `ADMIN` role. Changes a user's role to `USER`, `MODERATOR` or `ADMIN` (C4, SEQ-28). `userId` must be a UUID and `reason` is mandatory. The role change and a `lich_su_xu_ly` record (actor, target, old/new role, reason, time) are written in the same transaction, and the user's cached access is cleared so the new role applies on their next request.
-
-**Request:**
-```json
-{ "role": "USER", "reason": "Kết thúc nhiệm kỳ kiểm duyệt viên." }
-```
-
-**Response `200`:**
-```json
-{
-  "status": "success",
-  "data": {
-    "userId": "uuid",
-    "role": "USER",
-    "updatedAt": "2026-11-05T00:00:00.000Z"
-  }
-}
-```
-
-| Status | Code | Cause |
-|--------|------|-------|
-| `404` | `USER_NOT_FOUND` | The user does not exist |
-| `409` | `ROLE_UNCHANGED` | The user already has this role |
-| `409` | `LAST_ADMIN` | Demoting the last remaining `ADMIN` (checked under a row lock, so concurrent demotions cannot remove every admin) |
-| `409` | `SELF_DEMOTION` | An admin tried to lower their own role |
-| `409` | `ACCOUNT_NOT_ACTIVE` | Granting `MODERATOR`/`ADMIN` to an account that is not `HOAT_DONG` (demotion is always allowed) |
-| `422` | — | Invalid UUID, role, or blank reason |
-
-The Custom Access Token Hook still copies the role into the JWT for UI purposes, but the backend authorizes from the database.
-
-### `PUT /api/users/:userId/verification/approve`
-
-Requires the `MODERATOR` role. Approves a pending verification and records `DUYET_XAC_THUC` in `lich_su_xu_ly` in the same transaction.
-
-No request body is required.
-
-### `PUT /api/users/:userId/verification/reject`
-
-Requires the `MODERATOR` role. Rejects a pending verification and records `TU_CHOI_XAC_THUC` (with the reason) in `lich_su_xu_ly` in the same transaction.
-
-**Request:**
-```json
-{ "rejectionReason": "Document is unclear." }
-```
-
-Rejection reason is required and cannot be blank. Both responses include the
-new status, reviewer ID, review time, and rejection reason. The complete
-verification record, including the rejection reason, is returned by
-`GET /api/users/verification`. Returns `404` if no verification exists, `409`
-if it is not pending, or `422` for an invalid UUID or rejection reason.
-
----
+`POST /api/users/:userId/restore-account` requires an admin. Send a JSON object with `reason`. A successful request restores a temporarily suspended account and records the reason in the private audit table. A request for a target that is not temporarily suspended returns `409`.
 
 ## Report Endpoints
 
-All report endpoints require a valid Supabase access token. Creating a report is
-available to any authenticated user. Queue, detail and review endpoints require
-the `MODERATOR` role. There is currently no report-statistics or export endpoint
-in the registered API routes. Deleting a student no longer cascades to their
-reports or report history (`ON DELETE RESTRICT`, M18).
+All report endpoints require a valid Supabase access token. Creating a report is available to any authenticated user; queue, detail, and review endpoints require `MODERATOR` or `ADMIN`.
 
 ### `POST /api/reports`
 
-Creates a report ticket for another user. A report contains the reporter, reported student, reason, optional context, and one to five HTTPS evidence URLs. Duplicate active reports with the same reporter, target, and context are rejected.
+`evidenceUrls` is optional and accepts up to five HTTPS URLs. For `MESSAGE` and `CONVERSATION` contexts, the context ID must belong to a conversation between the reporter and the reported student. A reported message must have been sent by the reported student.
+
+Creates a report ticket for another user. A report contains the reporter, reported student, reason, optional context, and up to five optional HTTPS evidence URLs. Duplicate active reports with the same reporter, target, and context are rejected.
 
 **Request:**
 ```json
@@ -1143,9 +792,7 @@ Creates a report ticket for another user. A report contains the reporter, report
 }
 ```
 
-`context.type` may be `PROFILE`, `MESSAGE`, `CONVERSATION`, `INTERACTION`,
-`MATCH`, or `OTHER`. `reasonNote` and context are optional; one to five evidence
-URLs are required, and each must use HTTPS.
+`context.type` may be `PROFILE`, `MESSAGE`, `CONVERSATION`, `INTERACTION`, `MATCH`, or `OTHER`. `reasonNote` and context are optional; evidence URLs must use HTTPS.
 
 **Response `201`:**
 ```json
@@ -1173,67 +820,80 @@ URLs are required, and each must use HTTPS.
 
 ### `GET /api/reports`
 
-Requires the `MODERATOR` role. Lists reports with cursor pagination. When
-`status` is omitted, only `CHO_DUYET` and `DANG_XU_LY` reports are returned.
+Requires the `MODERATOR` or `ADMIN` role. Lists report tickets with cursor pagination.
 
-**Query parameters:** `status` (optional), `limit` (1–100, default `20`), `cursor` (optional UUID).
+**Query parameters:** `scope` (`mine` or `unassigned`), `status` (optional), `limit` (1–100, default `20`), `cursor` (optional UUID).
 
 **Response `200`:**
 ```json
 {
   "status": "success",
   "data": {
-    "items": []
+    "items": [],
+    "nextCursor": null
   }
 }
 ```
 
-`nextCursor` is omitted when there is no next page.
-
 ### `GET /api/reports/:reportId`
 
-Requires the `MODERATOR` role. Returns the report ticket, evidence URLs, and
-processing history entries.
+Requires the `MODERATOR` or `ADMIN` role and assignment to this report. Returns the report ticket, immutable server evidence snapshot and append-only processing history; unassigned queue items are redacted.
 
 ### `PATCH /api/reports/:reportId/status`
 
-Requires the `MODERATOR` role. Updates the report status and, in the same
-transaction, writes a `report_histories` record and a `lich_su_xu_ly` record
-(`XU_LY_BAO_CAO`) containing the reviewer, previous/new status, timestamp, and
-optional decision/action/note. `action` is stored as descriptive text; this
-endpoint does not itself execute a warning, profile hide, or account lock.
-
-**Request:**
-```json
-{
-  "status": "DA_XU_LY",
-  "decision": "Violation confirmed.",
-  "action": "Tài khoản cần được xem xét khóa.",
-  "note": "Evidence was reviewed."
-}
-```
-
-Allowed statuses are `DANG_XU_LY`, `DA_XU_LY`, and `BAC_BO`. When status is
-`DA_XU_LY`, both `decision` and `action` are required. Reports transition
-transactionally with their history record. Only reports currently in
-`CHO_DUYET` or `DANG_XU_LY` may be reviewed; trying to leave an already
-`DANG_XU_LY` report in that same status returns `409`.
-
----
+Assigned moderator/admin only. Supply the previous `updatedAt` ISO string as `version`. Resolve with `status: "DA_XU_LY"`, nonempty `decision`, and action `WARN`, `HIDE_CONTENT`, `SUSPEND`, `BAN` or `CLOSE`. `SUSPEND` needs a future `endsAt`. Decision, sanction, audit and subject notice commit atomically. `BAC_BO` rejects without an action; stale or concurrent decisions return409.
 
 ## Enum Reference
 
 | Enum | Values |
 |------|--------|
-| `AccountStatus` | `CHO_XAC_THUC`, `HOAT_DONG`, `TAM_KHOA`, `KHOA_VINH_VIEN`, `NGUNG_SU_DUNG` |
+| `AccountStatus` | `HOAT_DONG`, `TAM_KHOA`, `KHOA_VINH_VIEN` |
 | `ProfileVisibility` | `CON_HOAT_DONG`, `BI_AN`, `BI_KHOA`, `NGUNG_SU_DUNG` |
 | `VerificationStatus` | `CHUA_XAC_THUC`, `CHO_DUYET`, `DA_XAC_THUC`, `TU_CHOI` |
 | `InteractionKind` | `THICH`, `BO_QUA` |
 | `MatchStatus` | `DA_GHEP_DOI`, `DANG_HOAT_DONG`, `DA_HUY` |
 | `ConversationStatus` | `HOAT_DONG`, `KHONG_HOAT_DONG` |
 | `MessageStatus` | `DA_GUI`, `DA_XOA` |
-| `NotificationType` | `GHEP_DOI`, `HUY_GHEP_DOI`, `TIN_NHAN_MOI`, `XAC_THUC_CHO_DUYET`, `XAC_THUC_DUYET`, `XAC_THUC_TU_CHOI`, `BAO_CAO_TIEP_NHAN`, `BAO_CAO_CAP_NHAT`, `TAI_KHOAN_BI_KHOA`, `QUYEN_DA_THAY_DOI`, `HO_SO_BI_KIEM_DUYET` |
+| `NotificationType` | `GHEP_DOI`, `HUY_GHEP_DOI`, `TIN_NHAN_MOI`, `XAC_THUC_DUYET`, `XAC_THUC_TU_CHOI` |
 | `NotificationStatus` | `CHUA_DOC`, `DA_DOC` |
 | `UserRole` | `USER`, `MODERATOR`, `ADMIN` |
 | `ReportReasonCategory` | `QUAY_ROI`, `NOI_DUNG_KHONG_PHU_HOP`, `LUA_DAO`, `GIAO_MAO`, `SPAM`, `KHAC` |
 | `ReportStatus` | `CHO_DUYET`, `DANG_XU_LY`, `DA_XU_LY`, `BAC_BO` |
+
+
+## Account, moderation and administration additions (December 2026)
+
+All responses use `{status:"success",data:...}`. Role checks use the database, including during privileged mutations; JWT role claims alone never authorize a request.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/account/status` | Confirmed identity session: enrollment, role, trusted identity, deactivation, eligibility to reactivate |
+| `POST /api/account/enroll` | `{studentNumber}`; exact confirmed email/roster match, persistent unique identity |
+| `POST /api/account/deactivate` | Hide from eligibility and disconnect sockets; preserve history |
+| `POST /api/account/reactivate` | Empty body; password reauthentication within five minutes verified against JWT AMR and Auth; sanctions cannot be bypassed |
+| `POST /api/account/identity-requests` | `{changes,reason}`; only allowed identity correction fields, one pending request |
+| `GET /api/interactions/blocks` | `{items:[{id,fullName,blockedAt}],nextCursor}`; own blocks only |
+| `DELETE /api/chat/:id` / `POST /api/chat/:id/restore` | Hide/restore for caller only; history remains readable |
+| `GET /api/chat/hidden` | Same `{conversations,nextCursor}` shape; cursor invalidated on hide/restore |
+| `POST /api/media/finalize` | `{assetId}`; validate uploaded image ownership, signature and size before use |
+| `GET /api/media/:id` | Authorized signed read URL, 60 seconds; owner/public approved/assigned reviewer rules |
+| `GET /api/moderation/profiles?scope=unassigned|mine&status=PENDING` | Unassigned queue redacts bio/avatar; metadata only |
+| `POST /api/moderation/profiles/:id/claim` | Atomic reviewer claim; no self-review |
+| `GET /api/moderation/profiles/:id` | Full submitted content only for assigned reviewer |
+| `POST /api/moderation/profiles/:id/review` | `{version,decision:"APPROVED"|"REJECTED",reason}`; stale version returns409 |
+| `POST /api/reports/:id/claim` | Claim before full report/evidence access |
+| `PATCH /api/reports/:id/status` | `version` is exact previous `updatedAt` ISO value; resolved report needs action WARN/HIDE_CONTENT/SUSPEND/BAN/CLOSE; SUSPEND needs future `endsAt` |
+| `GET /api/admin/accounts` | Admin-only account list; role changes via `PUT /:id/role {role,reason}` |
+| `POST /api/admin/accounts/:id/restore` | Revoke active sanctions with audit; self-deactivation remains separate |
+| `POST /api/admin/accounts/:id/restore-profile` | Remove moderation hide with reason/audit |
+| `GET /api/admin/roster` / `POST /api/admin/roster/import` | CSV `{csv,dryRun}`; max5000 rows, row errors, linked identity cannot be overwritten |
+| `GET/POST/PATCH /api/admin/interests` | Catalog CRUD/activation; groups via `/interest-groups` |
+| `GET/PUT /api/admin/settings` | Versioned signup/email-domain/community rules settings |
+| `GET/POST /api/admin/semesters` | Semester dates; end must follow start |
+| `GET /api/admin/identity-requests` / `POST /:id/review` | Audited trusted identity corrections |
+| `POST /api/admin/reports/:id/assign` / `POST /api/admin/profiles/:id/assign` | Explicit reviewer assignment `{reviewerId,reason}` |
+| `GET /api/admin/analytics` / `GET /api/admin/analytics/export` | Ten reports; CSV safe against formula injection |
+
+Discovery criteria also accept `preferredCohort` and `interestIds` (max20 unique UUIDs). Chat detail includes `otherLastReadAt`, null when communication is inactive. All public names come from the public projection, never the legal roster name. New messages or reconnection reveal hidden conversations. Read receipts, sends and recalls cannot notify an inactive/blocked relationship.
+
+Analytics filters: `from`, `to` (inclusive calendar dates in Asia/Ho_Chi_Minh), `faculty`, `className`, `cohort`, `accountStatus`, `semesterId`. Response includes `coverageStart`, `asOf`, definitions, summary and ten report groups. Immutable events preserve likes/matches after unmatch; rematches are distinct. Historical metrics before `coverageStart` are unavailable. Profile/interest reports describe current state of accounts registered in the selected period.

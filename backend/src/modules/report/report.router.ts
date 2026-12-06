@@ -8,13 +8,20 @@ const router = Router();
 
 router.use(authenticate);
 router.post('/', ReportController.createReport);
-// C6 / Constraint-08 / SEQ-26: chỉ MODERATOR xem bằng chứng và xử lý báo cáo; ADMIN chỉ
-// nhận số liệu tổng hợp (Dashboard).
-router.get('/', requireRole(UserRole.MODERATOR), ReportController.listReports);
-router.get('/:reportId', requireRole(UserRole.MODERATOR), ReportController.getReport);
+router.get(
+  '/',
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  ReportController.listReports
+);
+router.get(
+  '/:reportId',
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  ReportController.getReport
+);
+router.post('/:reportId/claim', requireRole(UserRole.MODERATOR, UserRole.ADMIN), ReportController.claimReport);
 router.patch(
   '/:reportId/status',
-  requireRole(UserRole.MODERATOR),
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
   ReportController.reviewReport
 );
 

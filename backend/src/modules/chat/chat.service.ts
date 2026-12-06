@@ -82,14 +82,7 @@ export function createChatService(
         throw new AppError(404, 'Conversation not found.');
       }
       if (result.kind === 'inactive') {
-        throw new AppError(409, 'Cannot send messages to an inactive conversation.', 'CONVERSATION_INACTIVE');
-      }
-      if (result.kind === 'participant-unavailable') {
-        throw new AppError(
-          409,
-          'Cannot send messages because a participant account is not active.',
-          'PARTICIPANT_UNAVAILABLE'
-        );
+        throw new AppError(409, 'Cannot send messages to an inactive conversation.');
       }
       logger.info('[Chat Service] Send message success', {
         action: 'chat.message.sent',
@@ -125,6 +118,9 @@ export function createChatService(
       }
       if (result.kind === 'forbidden') {
         throw new AppError(403, 'You can only delete your own messages.');
+      }
+      if (result.kind === 'inactive') {
+        throw new AppError(409, 'Cannot delete messages from a read-only conversation.');
       }
       if (result.kind === 'deleted') {
         try {
@@ -162,14 +158,16 @@ export function createChatService(
         throw new AppError(404, 'Conversation not found.');
       }
       try {
-        publisher.publishToUsers([marker.recipientId], {
-          name: 'chat.conversation.read',
-          payload: {
-            conversationId: marker.conversationId,
-            readerId: marker.studentId,
-            lastReadAt: marker.lastReadAt.toISOString(),
-          },
-        });
+        if (marker.recipientId) {
+          publisher.publishToUsers([marker.recipientId], {
+            name: 'chat.conversation.read',
+            payload: {
+              conversationId: marker.conversationId,
+              readerId: marker.studentId,
+              lastReadAt: marker.lastReadAt.toISOString(),
+            },
+          });
+        }
       } catch (error) {
         logger.error('[Chat Service] Realtime read receipt delivery failed', {
           action: 'chat.conversation.read_delivery.failed',

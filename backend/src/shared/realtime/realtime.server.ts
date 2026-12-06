@@ -2,17 +2,10 @@ import type { Server as HttpServer } from 'node:http';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { Server, type Server as SocketServer } from 'socket.io';
 import { z } from 'zod';
+import { resolvePilotAccount } from '../middleware/pilot-account.js';
 import { logger } from '../logger/logger.js';
+import { supabaseAdmin } from '../../supabase/supabase.js';
 import { connectRedisClients } from '../../redis/redis.client.js';
-import { AppError } from '../errors/AppError.js';
-import {
-  verifySupabaseAccessToken,
-  type AccessTokenVerifier,
-} from '../auth/access-token.js';
-import {
-  assertAccountUsable,
-  getAccountAccess,
-} from '../auth/account-access.service.js';
 import type { RealtimeEvent, RealtimePublisher } from './realtime.events.js';
 
 const SocketAuthSchema = z.object({
@@ -40,19 +33,7 @@ type RealtimeSocketServer = SocketServer<
   SocketData
 >;
 
-export type { AccessTokenVerifier };
-
-/** C1: ném AppError nếu tài khoản không được dùng realtime (khóa, chờ xác nhận email...). */
-export type SocketAccountGuard = (userId: string) => Promise<void>;
-
-export async function assertSocketAccountUsable(userId: string): Promise<void> {
-  assertAccountUsable(await getAccountAccess(userId));
-}
-
-function socketError(message: string, code: string): Error {
-  // Socket.IO gửi err.data kèm connect_error cho client.
-  return Object.assign(new Error(message), { data: { code } });
-}
+export type AccessTokenVerifier = (token: string) => Promise<string | null>;
 
 export interface RealtimeRuntime {
   readonly publisher: RealtimePublisher;
@@ -63,80 +44,79 @@ function userRoom(userId: string): string {
   return `user:${userId}`;
 }
 
+export async function verifySupabaseAccessToken(token: string): Promise<string | null> {
+  const { data, error } = await supabaseAdmin.auth.getClaims(token);
+  if (error || typeof data?.claims?.sub !== 'string') {
+    return null;
+  }
+  const userId = z.string().uuid().safeParse(data.claims.sub);
+  return userId.success && await resolvePilotAccount(userId.data) ? userId.data : null;
+}
+
 export function registerRealtimeHandlers(
   io: RealtimeSocketServer,
   verifyAccessToken: AccessTokenVerifier,
-  guardAccount: SocketAccountGuard
+  isEligible?: (studentId: string) => Promise<boolean>
 ): RealtimePublisher {
   io.use(async (socket, next) => {
     const auth = SocketAuthSchema.safeParse(socket.handshake.auth);
     if (!auth.success) {
-      next(socketError('Unauthorized', 'AUTH_TOKEN_MISSING'));
-      return;
-    }
-
-    let userId: string | null;
-    try {
-      userId = await verifyAccessToken(auth.data.accessToken);
-    } catch {
-      next(socketError('Unauthorized', 'AUTH_TOKEN_INVALID'));
-      return;
-    }
-    if (!userId || !z.string().uuid().safeParse(userId).success) {
-      next(socketError('Unauthorized', 'AUTH_TOKEN_INVALID'));
+      next(new Error('Unauthorized'));
       return;
     }
 
     try {
-      await guardAccount(userId);
-    } catch (error: unknown) {
-      if (error instanceof AppError && error.statusCode === 403) {
-        next(socketError('Forbidden', error.code ?? 'FORBIDDEN'));
+      const userId = await verifyAccessToken(auth.data.accessToken);
+      if (!userId || !z.string().uuid().safeParse(userId).success) {
+        next(new Error('Unauthorized'));
         return;
       }
-      logger.error('[Realtime] Account check failed', {
-        userId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      next(socketError('Service unavailable', 'ACCOUNT_CHECK_FAILED'));
-      return;
+      socket.data.userId = userId;
+      next();
+    } catch {
+      next(new Error('Unauthorized'));
     }
-
-    socket.data.userId = userId;
-    next();
   });
 
   io.on('connection', (socket) => {
-    void Promise.resolve(socket.join(userRoom(socket.data.userId))).catch((error: unknown) => {
-      logger.error('[Realtime] Failed to join authenticated user room', {
-        userId: socket.data.userId,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    void Promise.resolve(socket.join(userRoom(socket.data.userId))).catch(() => {
+      logger.error('[Realtime] Failed to join authenticated user room');
       socket.disconnect(true);
     });
   });
 
+  function publish(userIds: readonly string[], event: RealtimeEvent): void {
+    if (userIds.length === 0) return;
+    const destination = io.to(userIds.map(userRoom));
+    switch (event.name) {
+      case 'chat.message.created':
+        destination.emit(event.name, event.payload);
+        break;
+      case 'chat.message.deleted':
+        destination.emit(event.name, event.payload);
+        break;
+      case 'chat.conversation.read':
+        destination.emit(event.name, event.payload);
+        break;
+      case 'matching.match.created':
+        destination.emit(event.name, event.payload);
+        break;
+      case 'matching.match.cancelled':
+        destination.emit(event.name, event.payload);
+        break;
+    }
+  }
+
   return {
+    disconnectUser(userId) {
+      io.in(userRoom(userId)).disconnectSockets(true);
+    },
     publishToUsers(userIds, event) {
-      if (userIds.length === 0) return;
-      const destination = io.to(userIds.map(userRoom));
-      switch (event.name) {
-        case 'chat.message.created':
-          destination.emit(event.name, event.payload);
-          break;
-        case 'chat.message.deleted':
-          destination.emit(event.name, event.payload);
-          break;
-        case 'chat.conversation.read':
-          destination.emit(event.name, event.payload);
-          break;
-        case 'matching.match.created':
-          destination.emit(event.name, event.payload);
-          break;
-        case 'matching.match.cancelled':
-          destination.emit(event.name, event.payload);
-          break;
-      }
+      if (!userIds.length) return;
+      if (!isEligible) return publish(userIds, event);
+      void Promise.all(userIds.map(async (id) => (await isEligible(id) ? id : null)))
+        .then((eligible) => publish(eligible.filter((id): id is string => id !== null), event))
+        .catch(() => logger.error('[Realtime] Failed to verify event recipients'));
     },
   };
 }
@@ -144,17 +124,20 @@ export function registerRealtimeHandlers(
 export async function createRealtimeRuntime(
   httpServer: HttpServer,
   redisUrl: string,
-  verifyAccessToken: AccessTokenVerifier = verifySupabaseAccessToken,
-  guardAccount: SocketAccountGuard = assertSocketAccountUsable
+  verifyAccessToken: AccessTokenVerifier = verifySupabaseAccessToken
 ): Promise<RealtimeRuntime> {
   const redisClients = await connectRedisClients(redisUrl);
 
   const io: RealtimeSocketServer = new Server(httpServer, {
-    cors: { origin: '*' },
+    cors: { origin: process.env.PILOT_WEB_ORIGIN || '*' },
+    allowRequest: (request, callback) => {
+      const origin = process.env.PILOT_WEB_ORIGIN;
+      callback(null, !origin || request.headers.origin === origin);
+    },
     maxHttpBufferSize: 16 * 1024,
   });
   io.adapter(createAdapter(redisClients.publisher, redisClients.subscriber));
-  const publisher = registerRealtimeHandlers(io, verifyAccessToken, guardAccount);
+  const publisher = registerRealtimeHandlers(io, verifyAccessToken, async (id) => Boolean(await resolvePilotAccount(id)));
 
   return {
     publisher,
@@ -172,12 +155,11 @@ export async function createRealtimeRuntime(
 
 export function createRealtimeTestServer(
   httpServer: HttpServer,
-  verifyAccessToken: AccessTokenVerifier,
-  guardAccount: SocketAccountGuard
+  verifyAccessToken: AccessTokenVerifier
 ): { readonly io: RealtimeSocketServer; readonly publisher: RealtimePublisher } {
   const io: RealtimeSocketServer = new Server(httpServer, {
     cors: { origin: '*' },
     maxHttpBufferSize: 16 * 1024,
   });
-  return { io, publisher: registerRealtimeHandlers(io, verifyAccessToken, guardAccount) };
+  return { io, publisher: registerRealtimeHandlers(io, verifyAccessToken) };
 }
