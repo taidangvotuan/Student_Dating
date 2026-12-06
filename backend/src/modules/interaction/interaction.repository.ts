@@ -5,6 +5,7 @@ import {
   type PrismaClient,
 } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
+import { lockStudentPair } from '../../shared/database/lock-student-pair.js';
 
 export type BlockResult =
   | { readonly kind: 'target-not-found' }
@@ -67,6 +68,8 @@ export function createInteractionRepository(
 
     async blockStudent(blockerId, blockedId) {
       return client.$transaction(async (transaction) => {
+        await lockStudentPair(transaction, blockerId, blockedId);
+
         const target = await transaction.profile.findUnique({
           where: { studentId: blockedId },
           select: { studentId: true },

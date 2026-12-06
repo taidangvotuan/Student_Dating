@@ -1,13 +1,30 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { authenticate } from '../../shared/middleware/authenticate.js';
+import { requireVerifiedStudent } from '../../shared/middleware/require-verified-student.js';
 import * as DiscoveryController from './discovery.controller.js';
 
-const router = Router();
+type DiscoveryHandlers = Pick<
+  typeof DiscoveryController,
+  'getSearchCriteria' | 'updateSearchCriteria' | 'getDiscoveryFeed'
+>;
 
-router.use(authenticate);
-router.get('/criteria', DiscoveryController.getSearchCriteria);
-router.put('/criteria', DiscoveryController.updateSearchCriteria);
+export function createDiscoveryRouter(dependencies: {
+  authenticate?: RequestHandler;
+  requireVerifiedStudent?: RequestHandler;
+  handlers?: DiscoveryHandlers;
+} = {}) {
+  const router = Router();
+  const authenticateMiddleware = dependencies.authenticate ?? authenticate;
+  const verifiedStudentMiddleware =
+    dependencies.requireVerifiedStudent ?? requireVerifiedStudent;
+  const handlers = dependencies.handlers ?? DiscoveryController;
 
-router.get('/', DiscoveryController.getDiscoveryFeed);
+  router.use(authenticateMiddleware);
+  router.get('/criteria', handlers.getSearchCriteria);
+  router.put('/criteria', handlers.updateSearchCriteria);
+  router.get('/', verifiedStudentMiddleware, handlers.getDiscoveryFeed);
 
-export default router;
+  return router;
+}
+
+export default createDiscoveryRouter();

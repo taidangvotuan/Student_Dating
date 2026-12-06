@@ -1,9 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import express, { type RequestHandler } from 'express';
+import { UserRole, VerificationStatus } from '@prisma/client';
 import {
   buildDiscoveryFeedQuery,
   type DiscoverySearchCriteria,
 } from '../src/modules/discovery/discovery.queries.js';
+import { createDiscoveryRouter } from '../src/modules/discovery/discovery.router.js';
 import {
   DiscoveryQuerySchema,
   UpdateDiscoveryCriteriaSchema,
@@ -12,6 +15,7 @@ import { createDiscoveryService } from '../src/modules/discovery/discovery.servi
 import type { DiscoveryRepository } from '../src/modules/discovery/discovery.repository.js';
 import type { DiscoveryFeedRow } from '../src/modules/discovery/discovery.queries.js';
 import { AppError } from '../src/shared/errors/AppError.js';
+import { requireVerifiedStudent } from '../src/shared/middleware/require-verified-student.js';
 import { captureInfoLogs } from './helpers/capture-logger.js';
 
 function createDiscoveryRepository(
@@ -274,6 +278,88 @@ describe('DiscoveryService', () => {
     assert.equal(requestedLimit, 2);
     assert.deepEqual(receivedCriteria, defaultCriteria);
     assert.deepEqual(result, { items: [rows[0]], hasMore: true });
+  });
+});
+
+describe('Discovery route authorization', () => {
+  async function requestRoute(
+    verificationStatus: VerificationStatus,
+    path: string
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    const app = express();
+    const authenticate: RequestHandler = (req, _res, next) => {
+      req.user = { id: 'viewer-id' };
+      req.account = {
+        userId: 'viewer-id',
+        accountStatus: 'HOAT_DONG',
+        role: UserRole.USER,
+        verificationStatus,
+      };
+      next();
+    };
+    app.use(createDiscoveryRouter({
+      authenticate,
+      requireVerifiedStudent,
+      handlers: {
+        getSearchCriteria: (_req, res) => {
+          res.status(200).json({ status: 'success', data: defaultCriteria });
+        },
+        updateSearchCriteria: (_req, res) => {
+          res.status(200).json({ status: 'success', data: defaultCriteria });
+        },
+        getDiscoveryFeed: (_req, res) => {
+          res.status(200).json({ status: 'success', data: [] });
+        },
+      },
+    }));
+    app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (error instanceof AppError) {
+        res.status(error.statusCode).json({ status: 'fail', error: error.message, code: error.code });
+        return;
+      }
+      next(error);
+    });
+
+    const server = app.listen(0);
+    await new Promise<void>((resolve, reject) => {
+      server.once('listening', resolve);
+      server.once('error', reject);
+    });
+
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('Expected the test server to bind to a TCP port.');
+      }
+      const response = await fetch(`http://127.0.0.1:${address.port}${path}`);
+      return {
+        status: response.status,
+        body: await response.json() as Record<string, unknown>,
+      };
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  }
+
+  it('requires a verified student for the feed but leaves criteria available', async () => {
+    const feedResponse = await requestRoute(VerificationStatus.CHO_DUYET, '/');
+    const criteriaResponse = await requestRoute(
+      VerificationStatus.CHO_DUYET,
+      '/criteria'
+    );
+
+    assert.equal(feedResponse.status, 403);
+    assert.equal(feedResponse.body.code, 'VERIFICATION_REQUIRED');
+    assert.equal(criteriaResponse.status, 200);
+  });
+
+  it('allows a verified student to access the feed', async () => {
+    const response = await requestRoute(VerificationStatus.DA_XAC_THUC, '/');
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, { status: 'success', data: [] });
   });
 });
 

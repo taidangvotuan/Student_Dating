@@ -3,7 +3,6 @@ import { AppError } from '../../shared/errors/AppError.js';
 import { logger } from '../../shared/logger/logger.js';
 import {
   IDENTITY_FIELDS,
-  isAtLeastAge,
   type IdentityField,
   type UpdateProfileBody,
   type UpdateInterestsBody,
@@ -14,14 +13,6 @@ import {
   type ProfileIdentityState,
   type ProfileRepository,
 } from './profile.repository.js';
-import {
-  getMinimumAge,
-  type SystemConfigService,
-} from '../system-config/system-config.service.js';
-
-function toIsoDate(value: Date): string {
-  return value.toISOString().slice(0, 10);
-}
 
 /** C5: chỉ coi là "sửa" khi giá trị gửi lên khác giá trị đang lưu. */
 function changedIdentityFields(
@@ -31,15 +22,11 @@ function changedIdentityFields(
   return IDENTITY_FIELDS.filter((field) => {
     const next = body[field];
     if (next === undefined) return false;
-    if (field === 'birthDate') return next !== toIsoDate(current.birthDate);
     return next !== current[field];
   });
 }
 
-export function createProfileService(
-  repository: ProfileRepository,
-  config: Pick<SystemConfigService, 'getMinimumAge'> = { getMinimumAge }
-) {
+export function createProfileService(repository: ProfileRepository) {
   async function getProfile(studentId: string) {
     const profile = await repository.findProfile(studentId);
 
@@ -54,7 +41,7 @@ export function createProfileService(
     return profile;
   }
 
-  // SEQ-16: C5 khóa định danh khi đã xác thực, C8 kiểm tuổi tối thiểu, State-HoSoHenHo
+  // C5 khóa các trường định danh còn có thể sửa sau xác thực; State-HoSoHenHo
   // chỉ cho chuyển CON_HOAT_DONG <-> BI_AN.
   async function updateProfile(studentId: string, body: UpdateProfileBody) {
     const identity = await repository.findIdentityState(studentId);
@@ -74,20 +61,7 @@ export function createProfileService(
       );
     }
 
-    if (body.birthDate !== undefined && changedIdentity.includes('birthDate')) {
-      const minimumAge = await config.getMinimumAge();
-      if (!isAtLeastAge(body.birthDate, minimumAge)) {
-        throw new AppError(
-          422,
-          `You must be at least ${minimumAge} years old.`,
-          'UNDERAGE'
-        );
-      }
-    }
-
     const updateData: Parameters<ProfileRepository['updateProfile']>[1] = {
-      ...(body.fullName !== undefined && { fullName: body.fullName }),
-      ...(body.birthDate !== undefined && { birthDate: new Date(body.birthDate) }),
       ...(body.gender !== undefined && { gender: body.gender }),
       ...(body.bio !== undefined && { bio: body.bio }),
       ...(body.faculty !== undefined && { faculty: body.faculty }),

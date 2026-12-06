@@ -8,7 +8,6 @@ import logger from './shared/logger/logger.js';
 import { createRealtimeRuntime, RealtimeRuntime } from './shared/realtime/realtime.server.js';
 import { prisma } from './database/prisma.js';
 import { configureRealtimePublisher } from './shared/realtime/realtime.publisher.js';
-import { initializeMatchingModule } from './modules/matching/matching.listener.js';
 import { initializeNotificationModule } from './modules/notification/notification.listener.js';
 
 const isTestEnvironment =
@@ -49,7 +48,6 @@ export async function startApplication(exitOnError = true): Promise<void> {
     configureAccountAccessCache(createRedisAccountAccessCache(accountAccessCacheClient));
     logger.info('Connected to Redis for account access cache.');
 
-    initializeMatchingModule();
     initializeNotificationModule();
 
     await new Promise<void>((resolve, reject) => {

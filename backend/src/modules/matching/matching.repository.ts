@@ -1,20 +1,29 @@
 import {
   AccountStatus,
+  ConversationStatus,
   InteractionKind,
   MatchStatus,
   VerificationStatus,
   type PrismaClient,
 } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
+import { lockStudentPair } from '../../shared/database/lock-student-pair.js';
+
+export type CreateLikeAndMatchResult =
+  | { readonly kind: 'blocked' }
+  | { readonly kind: 'saved' }
+  | { readonly kind: 'ineligible' }
+  | {
+      readonly kind: 'matched';
+      readonly matchId: string;
+      readonly announce: boolean;
+    };
 
 export interface MatchingRepository {
-  /**
-   * C2 / Constraint-02 / SEQ-21: cả hai phải HOAT_DONG và đã được duyệt thẻ SV (DA_XAC_THUC).
-   */
-  areEligibleForMatching(firstStudentId: string, secondStudentId: string): Promise<boolean>;
-  hasBlockBetween(firstStudentId: string, secondStudentId: string): Promise<boolean>;
-  hasReciprocalLike(firstStudentId: string, secondStudentId: string): Promise<boolean>;
-  createOrReactivateMatch(firstStudentId: string, secondStudentId: string): Promise<string>;
+  createLikeAndMatch(
+    actorId: string,
+    targetId: string
+  ): Promise<CreateLikeAndMatchResult>;
   cancelMatch(firstStudentId: string, secondStudentId: string): Promise<readonly string[]>;
 }
 
@@ -25,51 +34,75 @@ function orderedPair(firstStudentId: string, secondStudentId: string) {
 
 export function createMatchingRepository(client: PrismaClient = prisma): MatchingRepository {
   return {
-    async areEligibleForMatching(firstStudentId, secondStudentId) {
-      const eligibleCount = await client.student.count({
-        where: {
-          id: { in: [firstStudentId, secondStudentId] },
-          accountStatus: AccountStatus.HOAT_DONG,
-          verification: { is: { status: VerificationStatus.DA_XAC_THUC } },
-        },
-      });
-      return firstStudentId !== secondStudentId && eligibleCount === 2;
-    },
+    async createLikeAndMatch(actorId, targetId) {
+      if (actorId === targetId) {
+        return { kind: 'ineligible' };
+      }
 
-    async hasBlockBetween(firstStudentId, secondStudentId) {
-      const block = await client.block.findFirst({
-        where: {
-          OR: [
-            { blockerId: firstStudentId, blockedId: secondStudentId },
-            { blockerId: secondStudentId, blockedId: firstStudentId },
-          ],
-        },
-        select: { blockerId: true },
-      });
-      return block !== null;
-    },
+      return client.$transaction(async (transaction) => {
+        await lockStudentPair(transaction, actorId, targetId);
 
-    async hasReciprocalLike(firstStudentId, secondStudentId) {
-      const interaction = await client.interaction.findUnique({
-        where: {
-          actorId_targetId: {
-            actorId: secondStudentId,
-            targetId: firstStudentId,
+        const block = await transaction.block.findFirst({
+          where: {
+            OR: [
+              { blockerId: actorId, blockedId: targetId },
+              { blockerId: targetId, blockedId: actorId },
+            ],
           },
-        },
-        select: { kind: true },
-      });
-      return interaction?.kind === InteractionKind.THICH;
-    },
+          select: { blockerId: true },
+        });
+        if (block) return { kind: 'blocked' } as const;
 
-    async createOrReactivateMatch(firstStudentId, secondStudentId) {
-      const match = await client.match.upsert({
-        where: { studentAId_studentBId: orderedPair(firstStudentId, secondStudentId) },
-        create: { ...orderedPair(firstStudentId, secondStudentId) },
-        update: { status: MatchStatus.DA_GHEP_DOI },
-        select: { id: true },
+        await transaction.interaction.upsert({
+          where: { actorId_targetId: { actorId, targetId } },
+          create: { actorId, targetId, kind: InteractionKind.THICH },
+          update: { kind: InteractionKind.THICH },
+        });
+
+        const reciprocalLike = await transaction.interaction.findUnique({
+          where: { actorId_targetId: { actorId: targetId, targetId: actorId } },
+          select: { kind: true },
+        });
+        if (reciprocalLike?.kind !== InteractionKind.THICH) {
+          return { kind: 'saved' } as const;
+        }
+
+        const eligibleCount = await transaction.student.count({
+          where: {
+            id: { in: [actorId, targetId] },
+            accountStatus: AccountStatus.HOAT_DONG,
+            verification: { is: { status: VerificationStatus.DA_XAC_THUC } },
+          },
+        });
+        if (eligibleCount !== 2) {
+          return { kind: 'ineligible' } as const;
+        }
+
+        const pair = orderedPair(actorId, targetId);
+        const existingMatch = await transaction.match.findUnique({
+          where: { studentAId_studentBId: pair },
+          select: { id: true, status: true },
+        });
+        const match = await transaction.match.upsert({
+          where: { studentAId_studentBId: pair },
+          create: pair,
+          update: { status: MatchStatus.DA_GHEP_DOI },
+          select: { id: true },
+        });
+
+        await transaction.conversation.upsert({
+          where: { matchId: match.id },
+          create: { matchId: match.id },
+          update: { status: ConversationStatus.HOAT_DONG },
+        });
+
+        return {
+          kind: 'matched',
+          matchId: match.id,
+          announce:
+            existingMatch === null || existingMatch.status === MatchStatus.DA_HUY,
+        } as const;
       });
-      return match.id;
     },
 
     async cancelMatch(firstStudentId, secondStudentId) {
