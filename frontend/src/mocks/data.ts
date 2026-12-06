@@ -24,12 +24,50 @@ export const faculties = [
   "Thiết kế",
   "Ngoại ngữ",
 ];
+export const COHORTS = ["2022", "2023", "2024", "2025"] as const;
+export const GPS_DISTANCE_STEPS = [5, 10, 20] as const;
+export const INTEREST_FILTER_GROUPS: ReadonlyArray<{
+  label: string;
+  tags: readonly string[];
+}> = [
+  {
+    label: "Âm nhạc",
+    tags: ["Âm nhạc", "Indie", "Nhạc Việt", "Guitar", "K-pop"],
+  },
+  {
+    label: "Thể thao",
+    tags: ["Cầu lông", "Chạy bộ", "Bơi lội", "Bóng rổ"],
+  },
+  {
+    label: "Học tập",
+    tags: ["Lập trình", "Ngoại ngữ", "Nghiên cứu", "Công nghệ", "Thiết kế"],
+  },
+  {
+    label: "Phim ảnh",
+    tags: ["Điện ảnh", "Anime", "Phim Hàn", "Tài liệu"],
+  },
+  {
+    label: "Đọc sách",
+    tags: ["Đọc sách", "Tiểu thuyết", "Sách kỹ năng", "Cà phê"],
+  },
+  {
+    label: "Du lịch",
+    tags: ["Du lịch", "Khám phá", "Cắm trại", "Nhiếp ảnh"],
+  },
+  {
+    label: "Trò chơi",
+    tags: ["Board game", "Trò chơi điện tử", "Nấu ăn"],
+  },
+];
 export const defaultPreferences: Preferences = {
   minAge: 18,
   maxAge: 26,
   preferredGender: "",
   preferredFaculty: "",
   verifiedOnly: false,
+  preferredCohort: "",
+  preferredInterests: [],
+  maxDistanceKm: 10,
 };
 export const avatars = [
   "/images/minh.jpg",

@@ -1,52 +1,99 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { LogOut, RotateCcw } from "lucide-react";
+import { ShieldCheck, UserCog, UserRound } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useDemo } from "../app/DemoProvider";
-import { createInitialState } from "../mocks/data";
-import { Button, Modal } from "./ui";
+import "./DemoControls.css";
 
-export default function DemoControls() {
-  const { update } = useDemo();
+export type DemoControlsProps = {
+  variant?: "header" | "sidebar" | "compact";
+  className?: string;
+};
+
+type RoleKey = "student" | "moderator" | "admin";
+
+export default function DemoControls({
+  variant = "header",
+  className = "",
+}: DemoControlsProps) {
+  const { state, update } = useDemo();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
-  const [reset, setReset] = useState(false);
+
+  const currentRole: RoleKey = pathname.startsWith("/admin")
+    ? "admin"
+    : pathname.startsWith("/moderator")
+      ? "moderator"
+      : "student";
+
+  const handleSelectRole = (role: RoleKey) => {
+    if (role === "student") {
+      if (!state.session) {
+        update((prev) => ({ ...prev, session: true }));
+      }
+      navigate("/discover");
+      return;
+    }
+    if (role === "moderator") {
+      navigate("/moderator/verify");
+      return;
+    }
+    navigate("/admin/dashboard");
+  };
+
+  const roles: ReadonlyArray<{
+    key: RoleKey;
+    label: string;
+    shortLabel: string;
+    Icon: typeof UserRound;
+  }> = [
+    { key: "student", label: "Sinh viên", shortLabel: "SV", Icon: UserRound },
+    {
+      key: "moderator",
+      label: "Kiểm duyệt viên",
+      shortLabel: "Mod",
+      Icon: ShieldCheck,
+    },
+    {
+      key: "admin",
+      label: "Quản trị viên",
+      shortLabel: "Admin",
+      Icon: UserCog,
+    },
+  ];
+
   return (
-    <section className="panel mobile-demo-controls">
-      <h2>Trải nghiệm demo</h2>
-      <p>Dữ liệu chỉ được lưu trên trình duyệt này.</p>
-      <div className="demo-control-buttons">
-        <Button variant="secondary" onClick={() => setReset(true)}>
-          <RotateCcw size={16} />
-          Đặt lại demo
-        </Button>
-        <Button
-          variant="ghost"
-          onClick={() => {
-            update((s) => ({ ...s, session: false }));
-            navigate("/login");
-          }}
-        >
-          <LogOut size={16} />
-          Thoát trải nghiệm
-        </Button>
-      </div>
-      {reset && (
-        <Modal title="Bắt đầu lại trải nghiệm?" onClose={() => setReset(false)}>
-          <p>Hồ sơ đã sửa, tin nhắn và lượt tương tác demo sẽ được đặt lại.</p>
-          <div className="modal-actions">
-            <Button variant="secondary" onClick={() => setReset(false)}>
-              Giữ tiến độ
-            </Button>
-            <Button
-              onClick={() => {
-                update(() => ({ ...createInitialState(), session: true }));
-                navigate("/discover");
-              }}
-            >
-              Đặt lại demo
-            </Button>
-          </div>
-        </Modal>
+    <div
+      className={`demo-controls demo-controls-${variant} ${className}`.trim()}
+    >
+      {variant === "sidebar" && (
+        <span className="demo-controls-title">Vai trò nhanh</span>
       )}
-    </section>
+      <div
+        className="demo-controls-track"
+        role="group"
+        aria-label="Chuyển nhanh vai trò"
+      >
+        {roles.map(({ key, label, shortLabel, Icon }) => {
+          const isActive = currentRole === key;
+          const activeClass = isActive
+            ? key === "student"
+              ? "active-student"
+              : "active-staff"
+            : "";
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={isActive}
+              aria-label={label}
+              className={`demo-role-btn ${activeClass}`.trim()}
+              onClick={() => handleSelectRole(key)}
+            >
+              <Icon size={14} aria-hidden="true" />
+              <span>{variant === "compact" ? shortLabel : label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

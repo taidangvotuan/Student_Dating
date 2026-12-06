@@ -1,0 +1,107 @@
+/* ==========================================================================
+   Màn 3 — Kiểm duyệt nội dung (/moderator/content)
+   ========================================================================== */
+
+.mod-content-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.mod-content-card {
+  background: var(--bg-surface);
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.mod-content-media-frame {
+  position: relative;
+  border-radius: var(--radius-md);
+  border: var(--border-width-default) solid var(--border-default);
+  background: var(--bg-subtle);
+  overflow: hidden;
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mod-content-image {
+  width: 100%;
+  max-height: 360px;
+  object-fit: cover;
+  transition: filter 0.2s ease;
+}
+
+.mod-content-blurred {
+  filter: blur(var(--effect-blur-photo));
+  transform: scale(1.04);
+}
+
+.mod-content-blur-pill {
+  position: absolute;
+  bottom: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--overlay-photo-strong);
+  color: var(--text-inverse);
+  font-size: var(--font-size-xs);
+  line-height: var(--font-line-height-xs);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.mod-ai-score-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-sm);
+}
+
+.mod-ai-meter {
+  width: 100%;
+  height: var(--size-8);
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.mod-ai-meter-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--brand-admin);
+}
+
+.mod-ai-bio-snippet {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: var(--border-width-default) solid var(--border-default);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-sm);
+  color: var(--text-primary);
+}
+
+.mod-content-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+@media (max-width: 960px) {
+  .mod-content-grid {
+    grid-template-columns: 1fr;
+  }
+}
