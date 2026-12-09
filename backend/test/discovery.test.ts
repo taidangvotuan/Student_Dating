@@ -23,7 +23,6 @@ function createDiscoveryRepository(
       maxAge: 100,
       preferredGender: null,
       preferredFaculty: null,
-      maxDistanceKm: null,
       verifiedOnly: true,
     }),
     updateSearchCriteria: async (_studentId, criteria) => ({
@@ -31,7 +30,6 @@ function createDiscoveryRepository(
       maxAge: 100,
       preferredGender: null,
       preferredFaculty: null,
-      maxDistanceKm: null,
       verifiedOnly: true,
       ...criteria,
     }),
@@ -88,7 +86,8 @@ describe("Discovery feed query", () => {
     );
     assert.match(query.sql, /candidate\.gender = candidate\.preferred_gender/);
     assert.doesNotMatch(query.sql, /profile_locations/);
-    assert.match(query.sql, /true AS verified/);
+    assert.match(query.sql, /student_private\.student_identities[\s\S]*student_private\.student_roster[\s\S]*AS verified/);
+    assert.doesNotMatch(query.sql, /true AS verified/);
     assert.doesNotMatch(query.sql, /AS "distanceKm"/);
     assert.doesNotMatch(query.sql, /search_preferences/);
     assert.match(query.sql, /candidate\.ranking_score DESC/);
@@ -223,10 +222,13 @@ describe("DiscoveryService", () => {
   });
 
   it("rejects distance and unverified profile preferences in pilot", () => {
-    assert.equal(
-      UpdateDiscoveryCriteriaSchema.safeParse({ maxDistanceKm: 20 }).success,
-      false,
-    );
+    for (const maxDistanceKm of [null, 20]) {
+      assert.equal(
+        UpdateDiscoveryCriteriaSchema.safeParse({ minAge: 18, maxDistanceKm })
+          .success,
+        false,
+      );
+    }
     assert.equal(
       UpdateDiscoveryCriteriaSchema.safeParse({ verifiedOnly: false }).success,
       false,
@@ -283,6 +285,5 @@ const defaultCriteria: DiscoverySearchCriteria = {
   maxAge: 100,
   preferredGender: null,
   preferredFaculty: null,
-  maxDistanceKm: null,
   verifiedOnly: true,
 };

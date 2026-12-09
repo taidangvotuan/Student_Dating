@@ -56,7 +56,7 @@ export default function LikesPage() {
                       <BadgeCheck
                         size={17}
                         role="img"
-                        aria-label="Đã xác minh"
+                        aria-label="Đã xác minh MSSV"
                       />
                     )}
                   </div>
@@ -134,7 +134,7 @@ export default function LikesPage() {
           />
           <p className="liked-detail-subline">
             {selected.person.faculty} · Khóa {selected.person.cohort}
-            {selected.person.verified ? " · Đã xác minh email sinh viên" : ""}
+            {selected.person.verified ? " · Đã xác minh MSSV" : ""}
           </p>
           <p className="liked-detail-bio">{selected.person.bio}</p>
           <dl className="liked-detail-meta">

@@ -107,7 +107,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
           else
             setError(
               signup
-                ? "Chưa thể tạo tài khoản. Kiểm tra lại lời mời, email và mật khẩu."
+                ? "Chưa thể tạo tài khoản. Kiểm tra lại danh sách tham gia, email và mật khẩu."
                 : "Email hoặc mật khẩu chưa đúng.",
             );
         } else if (signup && !result.data.session) {
@@ -171,7 +171,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
       {!pending && (
         <p className="coastal-form-intro">
           {signup
-            ? "Dành cho sinh viên UIT từ 18 tuổi có lời mời tham gia."
+            ? "Dành cho sinh viên UIT từ 18 tuổi có trong danh sách tham gia."
             : "Sử dụng tài khoản sinh viên UIT của bạn."}
         </p>
       )}

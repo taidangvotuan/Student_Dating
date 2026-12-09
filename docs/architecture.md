@@ -4,7 +4,7 @@
 
 ### `modules/account` and private identity records
 
-Supabase Auth owns passwords/email OTP. The account module enrolls an exact trusted roster mapping after confirmation, keeps one persistent student identity and supports deactivate/reactivate. Reactivation requires fresh password AMR verified against Auth. Profile bio/avatar revisions are immutable, publication requires approval, privacy is applied in `student_private.public_profile`; legal identity never becomes a public display name automatically.
+Supabase Auth owns passwords and email OTP. After email confirmation, the account module verifies the MSSV against the matching active row in `student_private.student_roster` and persists the link in `student_private.student_identities`. Deactivation preserves that link. Reactivation requires fresh password AMR verified against Auth. Profile bio and avatar revisions are immutable and require approval before publication. `student_private.public_profile` applies privacy and uses the chosen display name.
 
 ### `modules/admin`
 
@@ -25,7 +25,7 @@ Responsible for reading and updating the authenticated user's profile, interests
 
 ### `modules/discovery`
 
-Responsible for retrieving eligible profiles for the authenticated user, applying configured search preferences and excluding profiles that should not appear (for example, interacted, blocked, or already matched profiles).
+Returns eligible, published profiles and excludes prior interactions, blocks and existing matches. Discovery and outgoing likes derive the `verified` badge from active roster enrollment. CR-08 removes GPS storage and distance criteria. Discovery uses age, gender, faculty, cohort and selected interests.
 
 ### `modules/interaction`
 
@@ -51,7 +51,7 @@ Provides endpoints to list notifications with cursor pagination, fetch unread ba
 
 ### `modules/user`
 
-Returns participant identity and role. Admins can assign roles and restore temporarily suspended accounts. Email verification comes from Supabase Auth. The pilot does not accept verification documents.
+Returns participant ID, role and Supabase Auth email confirmation. Admins can assign roles and restore temporarily suspended accounts. The account module owns student verification through MSSV enrollment. Moderation reviews profile revisions and reports.
 
 ### `modules/report`
 
@@ -69,7 +69,7 @@ The REST API remains the only message-write path. After a successful message tra
 
 ### Module activity logging
 
-Service action log messages use a source prefix and a concise operation plus outcome, for example `[Matching Worker] Match created` or `[Interaction Service] Like created success`. Failure messages use `failed`; structured metadata records the action and relevant actor/resource IDs, reason, and result counts. Logs exclude message bodies, verification rejection reasons, and profile field values.
+Service action log messages use a source prefix and a concise operation plus outcome, for example `[Matching Worker] Match created` or `[Interaction Service] Like created success`. Failure messages use `failed`; structured metadata records the action and relevant actor/resource IDs, reason, and result counts. Logs exclude message bodies, MSSV and profile field values.
 
 ## CI/CD and container delivery
 
@@ -91,7 +91,7 @@ Protected requests require a valid Supabase JWT in the `Authorization` header:
 Authorization: Bearer <supabase_access_token>
 ```
 
-The middleware verifies Supabase claims, then checks confirmed UIT email, invitation, age and active account status in PostgreSQL. It attaches the verified student ID and DB-derived role to the request. Socket.IO uses the same eligibility check for admission and event recipients.
+The middleware verifies Supabase claims, then checks confirmed UIT email and active account status in PostgreSQL. Student access requires an enrolled identity linked to an active roster record with the same email and an age of at least 18. Staff access can use a staff role and a pilot invitation. The middleware attaches the account ID and database role to the request. Socket.IO uses the same eligibility check for admission and event recipients.
 
 ### Token lifecycle
 

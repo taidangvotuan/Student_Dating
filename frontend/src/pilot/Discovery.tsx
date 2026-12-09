@@ -300,7 +300,7 @@ export function Discovery({
             interests={current.interests}
             hasNext={remaining.length > 1}
             verified={current.verified}
-            verificationLabel="Đã xác minh email UIT"
+            verificationLabel="Đã xác minh sinh viên UIT"
             busy={busy}
             onSkip={() => act(current, "skip")}
             onLike={() => act(current, "like")}
@@ -355,7 +355,7 @@ export function Discovery({
                 <BadgeCheck
                   size={18}
                   role="img"
-                  aria-label="Đã xác minh email UIT"
+                  aria-label="Đã xác minh sinh viên UIT"
                 />
               )}
             </div>

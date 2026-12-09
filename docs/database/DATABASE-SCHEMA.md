@@ -4,8 +4,8 @@
 
 - **Engine:** PostgreSQL managed by Supabase. The supplied host identifies the intended project; no credentials are stored here.
 - **Authentication:** Supabase Auth (`auth.users`) owns email, password and email OTP. Do not add a second password or OTP table.
-- **Query layer:** The backend uses the Prisma singleton in [`src/database/prisma.ts`](../../src/database/prisma.ts). The profile module reads and updates profiles, interests and search preferences through Prisma. See [`DATABASE-INSTRUCTION.md`](DATABASE-INSTRUCTION.md) for query examples and connection setup.
-- **Migrations:** [`20261031000000_initial_student_dating.sql`](../../supabase/migrations/20261031000000_initial_student_dating.sql) defines the initial tables and access policies. [`20261102000000_auth_profile_triggers.sql`](../../supabase/migrations/20261102000000_auth_profile_triggers.sql) adds signup validation and provisioning triggers. [`20261105000000_move_verifications_to_public.sql`](../../supabase/migrations/20261105000000_move_verifications_to_public.sql) moves verification records to `public` to match Prisma and the signup trigger. Check the remaining schema differences below before applying migrations to an existing database.
+- **Query layer:** The backend uses the Prisma singleton in [`src/database/prisma.ts`](../../backend/src/database/prisma.ts). The profile module reads and updates profiles, interests and search preferences through Prisma. See [`DATABASE-INSTRUCTION.md`](DATABASE-INSTRUCTION.md) for query examples and connection setup.
+- **Migrations:** [Supabase SQL migrations](../../backend/supabase/migrations) define the physical schema. `20261203000100_core_identity_profiles.sql` adds the roster and identity linkage. The CR-08/CR-10 target includes `20261209000000_remove_gps_and_legacy_card_verification.sql`. See the [migration order](DATABASE-INSTRUCTION.md#2-migrations).
 - **Names:** plural `snake_case` tables/columns, UUID keys aligned with `auth.users.id`, `timestamptz` for instants.
 
 The schema covers student verification, dating profiles, discovery preferences, interactions, matches and chat.
@@ -15,9 +15,9 @@ The schema covers student verification, dating profiles, discovery preferences, 
 ```mermaid
 erDiagram
     AUTH_USERS ||--|| STUDENTS : account
-    STUDENTS ||--o| VERIFICATIONS : proves_identity
+    STUDENTS ||--o| STUDENT_IDENTITIES : enrolls
+    STUDENT_ROSTER ||--o| STUDENT_IDENTITIES : verifies
     STUDENTS ||--o| PROFILES : owns
-    PROFILES ||--o| PROFILE_LOCATIONS : locates_privately
     PROFILES ||--o| SEARCH_PREFERENCES : filters
     PROFILES ||--o{ PROFILE_INTERESTS : has
     INTERESTS ||--o{ PROFILE_INTERESTS : selected
@@ -30,24 +30,23 @@ erDiagram
 
     STUDENTS {
         uuid id PK
-        text account_status
+        AccountStatus account_status
     }
-    VERIFICATIONS {
+    STUDENT_ROSTER {
+        text student_number PK
+        text email UK
+        boolean active
+    }
+    STUDENT_IDENTITIES {
         uuid student_id PK, FK
-        text student_number
-        text card_storage_path
-        text status
+        text student_number FK, UK
+        timestamptz verified_at
     }
     PROFILES {
         uuid student_id PK, FK
         text full_name
         date birth_date
-        text visibility
-    }
-    PROFILE_LOCATIONS {
-        uuid student_id PK, FK
-        double latitude
-        double longitude
+        ProfileVisibility visibility
     }
     INTERESTS {
         uuid id PK
@@ -65,7 +64,7 @@ erDiagram
     INTERACTIONS {
         uuid actor_id PK, FK
         uuid target_id PK, FK
-        text kind
+        InteractionKind kind
     }
     BLOCKS {
         uuid blocker_id PK, FK
@@ -75,7 +74,7 @@ erDiagram
         uuid id PK
         uuid student_a_id FK
         uuid student_b_id FK
-        text status
+        MatchStatus status
     }
     CONVERSATIONS {
         uuid id PK
@@ -92,24 +91,21 @@ erDiagram
     }
 ```
 
-`AUTH_USERS` is Supabase managed. After applying the migrations in order, `VERIFICATIONS` and `STUDENTS` are in `public`; only `PROFILE_LOCATIONS` remains in `student_private`. `STUDENTS` has been in `public` since the initial migration. A table's schema name does not grant client access: verification records remain restricted to the backend.
+`AUTH_USERS` is Supabase managed. `STUDENT_ROSTER` and `STUDENT_IDENTITIES` are in `student_private`. The other entities shown are in `public`.
 
 ## 3. Physical schema and domain mapping
 
-The SQL migrations define the physical DDL documented here. The current [`prisma/schema.prisma`](../../prisma/schema.prisma) maps the same application table and column names, but two differences need reconciliation:
+The target schema after CR-08/CR-10 has 39 application tables across `public` (17) and `student_private` (22), excluding Supabase-managed tables. This is the 41 application tables defined through `20261203000300` minus `public.verifications` and `student_private.profile_locations`. The target also drops `public.search_preferences.max_distance_km`. The live database layout has not been verified for this update.
 
-- `Verification` and the signup trigger both target `public.verifications`; migration `20261105000000` brings the SQL layout into alignment. `ProfileLocation` still targets `public`, while SQL creates `student_private.profile_locations`; this remaining difference needs reconciliation separately.
-- SQL status columns are `text` with `CHECK` constraints; Prisma declares native enum types. Do not assume that a Prisma enum is already present in the deployed database.
-
-These are differences between repository files; the current live database layout has not been verified for this documentation update.
+SQL migrations own the schema. The backend uses [Prisma](../../backend/prisma/schema.prisma) for mapped models and queries the private roster and identity tables through authorized server-side SQL. Migration `20261129000100` converts the core status and interaction columns to native PostgreSQL enums.
 
 The original domain classes, now kept in `gg/`, map to tables as follows. The current profile API uses Prisma models instead of those in-memory classes.
 
 | Code | Database | Note |
 | --- | --- | --- |
 | `StudentAccountManager` | `auth.users`, `students`, `profiles` | `email` stays in Auth; `fullName` is `profiles.full_name`. |
-| `CampusVerification` | `auth.users`, `public.verifications` | Supabase Auth handles email OTP; card/CCCD path and review decision require backend access. |
-| `SinhVien`, `HoSoHenHo` | `students`, `profiles`, `student_private.profile_locations` | Exact GPS coordinates are never exposed through the Data API. |
+| `CampusVerification` | `auth.users`, `student_private.student_roster`, `student_private.student_identities` | Supabase Auth confirms the email. MSSV enrollment links the account to the matching active roster record. |
+| `SinhVien`, `HoSoHenHo` | `students`, `profiles` | The backend applies profile privacy through `student_private.public_profile`. |
 | `SoThich`, `TieuChiTimKiem` | `interests`, `profile_interests`, `search_preferences` | Many-to-many interests use an explicit join table. |
 | `LuotThich`, `ChanNguoiDung` | `interactions`, `blocks` | One interaction per ordered pair; blocking is directional. |
 | `KetNoi`, `CuocTroChuyen`, `TinNhan` | `matches`, `conversations`, `messages`, `conversation_reads` | One conversation per match; read state is per participant. |
@@ -118,19 +114,18 @@ The original domain classes, now kept in `gg/`, map to tables as follows. The cu
 
 ### 3.1. Table and column descriptions
 
-Mô tả dưới đây gồm đủ 13 bảng ứng dụng sau khi áp dụng các migration theo thứ tự. Tên cột và kiểu dữ liệu lấy từ migration ban đầu; vị trí `verifications` được cập nhật theo migration `20261105000000`. `auth.users` do Supabase Auth quản lý riêng: các bảng ứng dụng tham chiếu `auth.users.id`, còn email và thông tin xác thực không được lưu lặp trong `profiles`.
+Các mục dưới đây mô tả 13 bảng lõi trong sơ đồ. `auth.users` do Supabase Auth quản lý riêng. Email đăng nhập và thông tin xác thực do Auth quản lý. Roster riêng tư lưu email UIT dùng để đối chiếu khi xác minh MSSV.
 
 Ký hiệu: **PK** = khóa chính, **FK** = khóa ngoại, **NULL: Có** = cột cho phép để trống. Khóa chính ghép được ghi dưới bảng tương ứng. Kiểu dữ liệu ở đây là kiểu PostgreSQL, không phải tên kiểu TypeScript/Prisma.
 
 | Kiểu | Ý nghĩa |
 | --- | --- |
 | `uuid` | Mã định danh UUID. |
-| `text` | Chuỗi văn bản; trạng thái được giới hạn bằng `CHECK` trong SQL. |
+| `text` | Chuỗi văn bản. |
 | `date` | Ngày, không chứa giờ. |
 | `timestamptz` | Thời điểm có thông tin múi giờ. |
 | `boolean` | Giá trị `true` hoặc `false`. |
 | `smallint`, `integer` | Số nguyên. |
-| `double precision` | Số thực, dùng cho tọa độ. |
 
 #### public.students
 
@@ -139,29 +134,36 @@ Lưu trạng thái tài khoản sinh viên, liên kết một-một với tài k
 | Cột | Kiểu PostgreSQL | NULL | Ý nghĩa / ràng buộc |
 | --- | --- | --- | --- |
 | `id` | `uuid` | Không | PK, FK → `auth.users.id`; dùng chung UUID với tài khoản Auth. |
-| `account_status` | `text` | Không | `HOAT_DONG`, `TAM_KHOA`, `KHOA_VINH_VIEN`; mặc định `HOAT_DONG`. |
+| `account_status` | `AccountStatus` | Không | `HOAT_DONG`, `TAM_KHOA`, `KHOA_VINH_VIEN`; mặc định `HOAT_DONG`. |
 | `created_at` | `timestamptz` | Không | Thời điểm tạo; mặc định `now()`. |
 | `updated_at` | `timestamptz` | Không | Lần cập nhật gần nhất; mặc định `now()`. |
 
-#### public.verifications
+#### student_private.student_roster
 
-Lưu hồ sơ xác minh sinh viên và kết quả xét duyệt. `card_storage_path` là đường dẫn đối tượng Storage, không phải nội dung ảnh hay URL công khai. Bảng nằm ở `public` để backend dùng Prisma và trigger đăng ký; `anon` và `authenticated` không được truy cập trực tiếp.
+Danh sách chính thức do quản trị viên nhập. Bản ghi đang hoạt động được dùng để đối chiếu MSSV và email UIT đã xác nhận.
 
 | Cột | Kiểu PostgreSQL | NULL | Ý nghĩa / ràng buộc |
 | --- | --- | --- | --- |
-| `student_id` | `uuid` | Không | PK, FK → `public.students.id`; mỗi sinh viên có tối đa một hồ sơ xác minh. |
-| `student_number` | `text` | Có | Mã số sinh viên. |
-| `university_name` | `text` | Có | Tên trường đại học. |
-| `card_storage_path` | `text` | Có | Đường dẫn ảnh giấy tờ trong Storage riêng tư. |
-| `status` | `text` | Không | `CHUA_XAC_THUC`, `CHO_DUYET`, `DA_XAC_THUC`, `TU_CHOI`; mặc định `CHUA_XAC_THUC`. |
-| `reviewer_id` | `uuid` | Có | FK → `auth.users.id`; tài khoản người xét duyệt. |
-| `rejection_reason` | `text` | Có | Lý do từ chối hồ sơ. |
-| `submitted_at` | `timestamptz` | Có | Thời điểm nộp hồ sơ. |
-| `reviewed_at` | `timestamptz` | Có | Thời điểm xét duyệt. |
-| `created_at` | `timestamptz` | Không | Thời điểm tạo; mặc định `now()`. |
-| `updated_at` | `timestamptz` | Không | Lần cập nhật gần nhất; mặc định `now()`. |
+| `student_number` | `text` | Không | PK, mã số sinh viên, 3–30 ký tự chữ, số, gạch dưới hoặc gạch nối. |
+| `email` | `text` | Không | Email UIT duy nhất, chuẩn hóa chữ thường và loại khoảng trắng đầu/cuối. |
+| `full_name` | `text` | Không | Họ tên chính thức, 2–200 ký tự. |
+| `birth_date` | `date` | Không | Ngày sinh dùng để kiểm tra điều kiện 18+. |
+| `faculty` | `text` | Không | Khoa theo roster. |
+| `class_name` | `text` | Không | Lớp theo roster. |
+| `cohort` | `text` | Không | Khóa theo roster. |
+| `active` | `boolean` | Không | Bản ghi đang hoạt động, mặc định `true`. |
+| `created_at` | `timestamptz` | Không | Thời điểm tạo, mặc định `now()`. |
+| `updated_at` | `timestamptz` | Không | Thời điểm cập nhật, mặc định `now()`. |
 
-Cặp `(university_name, student_number)` là duy nhất khi cả hai có giá trị. Khi trạng thái khác `CHUA_XAC_THUC`, phải có mã sinh viên, tên trường, đường dẫn ảnh và thời điểm nộp. Trạng thái đã duyệt/từ chối cần người duyệt và thời điểm duyệt; `TU_CHOI` cần thêm lý do không rỗng.
+#### student_private.student_identities
+
+Liên kết được tạo sau khi xác minh MSSV. Mỗi tài khoản liên kết với tối đa một MSSV và mỗi MSSV chỉ được liên kết với một tài khoản.
+
+| Cột | Kiểu PostgreSQL | NULL | Ý nghĩa / ràng buộc |
+| --- | --- | --- | --- |
+| `student_id` | `uuid` | Không | PK, FK → `public.students.id`, xóa bị chặn khi còn liên kết. |
+| `student_number` | `text` | Không | Duy nhất, FK → `student_private.student_roster.student_number`, xóa bị chặn khi còn liên kết. |
+| `verified_at` | `timestamptz` | Không | Thời điểm tạo liên kết, mặc định `now()`. |
 
 #### public.profiles
 
@@ -177,20 +179,9 @@ Lưu hồ sơ hẹn hò của sinh viên: thông tin cá nhân hiển thị, gi�
 | `faculty` | `text` | Có | Khoa/ngành học. |
 | `cohort` | `text` | Có | Khóa học. |
 | `connection_goal` | `text` | Có | Mục tiêu kết nối/hẹn hò. |
-| `visibility` | `text` | Không | `CON_HOAT_DONG`, `BI_AN`, `BI_KHOA`, `NGUNG_SU_DUNG`; mặc định `BI_AN`. |
+| `visibility` | `ProfileVisibility` | Không | `CON_HOAT_DONG`, `BI_AN`, `BI_KHOA`, `NGUNG_SU_DUNG`; mặc định `BI_AN`. |
 | `created_at` | `timestamptz` | Không | Thời điểm tạo; mặc định `now()`. |
 | `updated_at` | `timestamptz` | Không | Lần cập nhật gần nhất; mặc định `now()`. |
-
-#### student_private.profile_locations
-
-Lưu tọa độ chính xác gần nhất của hồ sơ để backend tính khoảng cách. Dữ liệu này nằm trong schema riêng tư theo migration ban đầu.
-
-| Cột | Kiểu PostgreSQL | NULL | Ý nghĩa / ràng buộc |
-| --- | --- | --- | --- |
-| `student_id` | `uuid` | Không | PK, FK → `public.profiles.student_id`. |
-| `latitude` | `double precision` | Không | Vĩ độ, từ -90 đến 90. |
-| `longitude` | `double precision` | Không | Kinh độ, từ -180 đến 180. |
-| `updated_at` | `timestamptz` | Không | Thời điểm cập nhật vị trí; mặc định `now()`. |
 
 #### public.interests
 
@@ -219,7 +210,7 @@ PK ghép `(student_id, interest_id)` ngăn một hồ sơ chọn trùng cùng s�
 
 #### public.search_preferences
 
-Lưu bộ lọc tìm kiếm/đề xuất của từng hồ sơ: độ tuổi, giới tính, khoa, khoảng cách và yêu cầu xác minh.
+Lưu bộ lọc độ tuổi, giới tính, khoa và yêu cầu xác minh của từng hồ sơ. Khóa học và sở thích được lưu trong `student_private.discovery_preferences`.
 
 | Cột | Kiểu PostgreSQL | NULL | Ý nghĩa / ràng buộc |
 | --- | --- | --- | --- |
@@ -228,8 +219,7 @@ Lưu bộ lọc tìm kiếm/đề xuất của từng hồ sơ: độ tuổi, gi
 | `max_age` | `smallint` | Không | Tuổi tối đa, từ 18 đến 100; mặc định 100. |
 | `preferred_gender` | `text` | Có | Giới tính mong muốn. |
 | `preferred_faculty` | `text` | Có | Khoa/ngành mong muốn. |
-| `max_distance_km` | `integer` | Có | Khoảng cách tối đa tính bằng km, từ 1 đến 1.000. |
-| `verified_only` | `boolean` | Không | Chỉ đề xuất hồ sơ đã xác minh; mặc định `true`. |
+| `verified_only` | `boolean` | Không | Chỉ đề xuất hồ sơ đã xác minh MSSV, mặc định `true`. |
 | `created_at` | `timestamptz` | Không | Thời điểm tạo; mặc định `now()`. |
 | `updated_at` | `timestamptz` | Không | Lần cập nhật gần nhất; mặc định `now()`. |
 
@@ -243,7 +233,7 @@ Lưu lựa chọn thích hoặc bỏ qua từ một hồ sơ tới hồ sơ khá
 | --- | --- | --- | --- |
 | `actor_id` | `uuid` | Không | Thành phần PK, FK → `public.profiles.student_id`; người thực hiện. |
 | `target_id` | `uuid` | Không | Thành phần PK, FK → `public.profiles.student_id`; người được tương tác. |
-| `kind` | `text` | Không | `THICH` hoặc `BO_QUA`. |
+| `kind` | `InteractionKind` | Không | `THICH` hoặc `BO_QUA`. |
 | `created_at` | `timestamptz` | Không | Thời điểm tạo tương tác; mặc định `now()`. |
 
 PK ghép `(actor_id, target_id)` giới hạn một dòng cho mỗi cặp có hướng; `actor_id` phải khác `target_id`.
@@ -269,7 +259,7 @@ Lưu cặp hồ sơ đã ghép đôi và trạng thái kết nối giữa hai si
 | `id` | `uuid` | Không | PK; mặc định `gen_random_uuid()`. |
 | `student_a_id` | `uuid` | Không | FK → `public.profiles.student_id`; UUID nhỏ hơn trong cặp. |
 | `student_b_id` | `uuid` | Không | FK → `public.profiles.student_id`; UUID lớn hơn trong cặp. |
-| `status` | `text` | Không | `DA_GHEP_DOI`, `DANG_HOAT_DONG`, `DA_HUY`; mặc định `DA_GHEP_DOI`. |
+| `status` | `MatchStatus` | Không | `DA_GHEP_DOI`, `DANG_HOAT_DONG`, `DA_HUY`; mặc định `DA_GHEP_DOI`. |
 | `created_at` | `timestamptz` | Không | Thời điểm ghép đôi; mặc định `now()`. |
 | `updated_at` | `timestamptz` | Không | Lần cập nhật gần nhất; mặc định `now()`. |
 
@@ -283,7 +273,7 @@ Lưu cuộc trò chuyện của một cặp đã ghép đôi; mỗi match có t�
 | --- | --- | --- | --- |
 | `id` | `uuid` | Không | PK; mặc định `gen_random_uuid()`. |
 | `match_id` | `uuid` | Không | FK → `public.matches.id`; duy nhất. |
-| `status` | `text` | Không | `HOAT_DONG` hoặc `KHONG_HOAT_DONG`; mặc định `HOAT_DONG`. |
+| `status` | `ConversationStatus` | Không | `HOAT_DONG` hoặc `KHONG_HOAT_DONG`; mặc định `HOAT_DONG`. |
 | `created_at` | `timestamptz` | Không | Thời điểm tạo; mặc định `now()`. |
 | `updated_at` | `timestamptz` | Không | Lần cập nhật gần nhất; mặc định `now()`. |
 
@@ -297,7 +287,7 @@ Lưu tin nhắn trong cuộc trò chuyện, người gửi và trạng thái xó
 | `conversation_id` | `uuid` | Không | FK → `public.conversations.id`; cuộc trò chuyện chứa tin nhắn. |
 | `sender_id` | `uuid` | Không | FK → `public.profiles.student_id`; người gửi. |
 | `body` | `text` | Có | Nội dung; phải có khi `DA_GUI`, phải là `NULL` khi `DA_XOA`. |
-| `status` | `text` | Không | `DA_GUI` hoặc `DA_XOA`; mặc định `DA_GUI`. |
+| `status` | `MessageStatus` | Không | `DA_GUI` hoặc `DA_XOA`; mặc định `DA_GUI`. |
 | `sent_at` | `timestamptz` | Không | Thời điểm gửi; mặc định `now()`. |
 | `deleted_at` | `timestamptz` | Có | Thời điểm xóa mềm. |
 
@@ -317,23 +307,20 @@ PK ghép `(conversation_id, student_id)` giữ một mốc đọc cho mỗi ngư
 
 ## 4. Security and access
 
-- Every application table has RLS enabled. `student_private.profile_locations` remains inaccessible to API roles. Migration `20261105000000` preserves RLS on `public.verifications` and revokes all table privileges from `PUBLIC`, `anon` and `authenticated`; moving the table does not expose verification documents or review details through the Data API.
-- A signed-in user can read their own account, profile, preferences, interactions and blocks; matched users can read each other's visible profile and chat history. `anon` has no table grants.
-- Clients can edit their own profile, interest selections and search preferences. They cannot write verification decisions, interactions, blocks, matches or chat records directly. The trusted backend must implement these commands, verify the caller, and use a privileged PostgreSQL connection for `student_private` data.
-- `students.account_status` and `profiles.visibility` are distinct. Only the backend may lock an account or set `BI_KHOA`/`NGUNG_SU_DUNG`.
-- Profile discovery is a backend query because unmatched profiles are not readable through the Data API. That backend must filter verification status, age, visibility, blocks, prior interactions and location criteria. Do not expose exact coordinates or card image URLs.
-- Store card/CCCD files in a private Supabase Storage bucket with separate Storage policies; the database keeps only an object path. The migration does not create that bucket.
+- Application tables have RLS enabled. The pilot admission migration revokes direct application-table privileges for API roles. The roster and identity tables also explicitly revoke access from `PUBLIC`, `anon` and `authenticated` and are read or written through the backend.
+- The backend checks membership, role and ownership for profile, match and chat operations. `students.account_status` controls account access and `profiles.visibility` controls profile visibility.
+- Access for students requires confirmed UIT email, an active roster record linked through `student_identities`, and an eligible account. Staff invitations authorize eligible moderator or admin accounts independently of MSSV enrollment.
+- Discovery checks publication, eligibility, privacy, filters, blocks and prior interactions. It returns the public projection and the roster-based `verified` flag. Roster email, MSSV and legal identity stay outside the public projection.
+- Profile avatars use the private `media-content` bucket with server-authorized URLs and revision review.
 
 ## 5. Indexing and migration strategy
 
 Foreign keys not covered by a leading primary/unique key have indexes. `matches` has partial indexes for active pair lookups; `messages` has a conversation/time index for chronological paging. Check query plans after real data exists before adding more indexes.
 
-This is an initial schema: no rollback script or data backfill is included because the repository has no prior database schema. If this project already has tables or users, review and adapt the migration before applying it. Future breaking changes should use the repository's expand/backfill/switch/contract workflow.
-
-Migration `20261105000000` uses `ALTER TABLE ... SET SCHEMA` in a transaction, retaining verification rows, indexes and constraints. It also accepts an already-moved table. If both schemas contain a `verifications` table, or neither does, it stops without merging or dropping data. Inspect and reconcile duplicate tables before retrying. The migration has been checked locally; it has not been applied to the live Supabase project as part of this review fix.
+Apply the SQL migrations in timestamp order. The CR-08/CR-10 cleanup follows the roster, admin and discovery preference migrations. It must remove legacy verification provisioning from the Auth signup trigger along with the card verification table and GPS storage. Historical notification types remain readable for existing rows.
 
 **Deployment record (2026-10-31):** Applied migration `20261031000000` to Supabase project `qsnwyxjqrpskochuvtod` with Supabase CLI 2.122.0. A read-only check afterward found 13 application tables, RLS enabled on all 13, 19 policies and a matching migration-history entry. The private schema was inaccessible to `anon` and `authenticated` in the privilege check.
 
-## 6. Integration work still required
+## 6. Integration notes
 
-The profile API now persists data through Prisma, and signup provisioning is implemented in the auth trigger migration. Apply the verification schema migration and reconcile the remaining `ProfileLocation` schema and status-type differences listed in section 3 before relying on them together. Matching, blocking and chat commands must enforce the authorization and transaction rules described above; private Storage policies and integration tests for RLS using two distinct user identities are also required. Prisma's `@updatedAt` updates timestamps for Prisma writes; raw SQL writes must set `updated_at` explicitly because the SQL migrations do not define an automatic timestamp trigger.
+Use the [database instructions](DATABASE-INSTRUCTION.md#2-migrations) to run the roster schema checks on a disposable database. Prisma's `@updatedAt` updates timestamps for Prisma writes. Set `updated_at` explicitly on raw SQL writes where the table has no automatic timestamp trigger.

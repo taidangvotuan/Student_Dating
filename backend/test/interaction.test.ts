@@ -38,6 +38,8 @@ describe('Outgoing liked profiles', () => {
     assert.match(query.sql, /student\.account_status = 'HOAT_DONG'/);
     assert.match(query.sql, /student_private\.is_pilot_member\(candidate\.student_id\)/);
     assert.match(query.sql, /student_private\.is_profile_published\(candidate\.student_id\)/);
+    assert.match(query.sql, /student_private\.student_identities[\s\S]*student_private\.student_roster[\s\S]*AS verified/);
+    assert.doesNotMatch(query.sql, /true AS verified/);
     assert.match(query.sql, /block\.blocker_id = interaction\.actor_id AND block\.blocked_id = candidate\.student_id/);
     assert.match(query.sql, /block\.blocker_id = candidate\.student_id AND block\.blocked_id = interaction\.actor_id/);
     assert.match(query.sql, /interaction\.target_id > \?::uuid/);

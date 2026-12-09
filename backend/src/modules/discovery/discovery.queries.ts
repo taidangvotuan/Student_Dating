@@ -5,7 +5,6 @@ export interface DiscoverySearchCriteria {
   readonly maxAge: number;
   readonly preferredGender: string | null;
   readonly preferredFaculty: string | null;
-  readonly maxDistanceKm: number | null;
   readonly verifiedOnly: boolean;
   readonly preferredCohort?: string | null;
   readonly interestIds?: readonly string[];
@@ -24,6 +23,19 @@ export interface DiscoveryFeedRow {
   readonly interests: string[];
   readonly verified: boolean;
 }
+
+/** SQL expression checking whether `candidate.student_id` has an active, confirmed, 18+ UIT roster verification. */
+export const ACTIVE_STUDENT_VERIFIED_SQL = Prisma.sql`EXISTS (
+  SELECT 1
+  FROM student_private.student_identities i
+  JOIN student_private.student_roster r USING (student_number)
+  JOIN auth.users u ON u.id = i.student_id
+  WHERE i.student_id = candidate.student_id
+    AND u.email_confirmed_at IS NOT NULL
+    AND r.active
+    AND r.email = lower(btrim(u.email))
+    AND r.birth_date <= ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - interval '18 years')::date
+)`;
 
 export function buildDiscoveryFeedQuery(
   studentId: string,
@@ -84,7 +96,7 @@ export function buildDiscoveryFeedQuery(
       candidate.public_data->>'connectionGoal' AS "connectionGoal",
       candidate.public_data->>'avatarAssetId' AS "avatarAssetId",
       ARRAY(SELECT shown->>'name' FROM jsonb_array_elements(coalesce(candidate.public_data->'interests', '[]'::jsonb)) shown) AS interests,
-      true AS verified
+      ${ACTIVE_STUDENT_VERIFIED_SQL} AS verified
     FROM ranked_candidates candidate ORDER BY candidate.ranking_score DESC, candidate.student_id ASC
     LIMIT ${limit} OFFSET ${offset}
   `;

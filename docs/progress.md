@@ -1,6 +1,6 @@
 # Project Progress
 
-_Last updated: 2026-11-15_
+_Last updated: 2026-12-09_
 
 ---
 
@@ -14,7 +14,8 @@ _Last updated: 2026-11-15_
 | Matching (`src/modules/matching/`) | ✅ Complete | Match lifecycle and conversation coordination |
 | Chat (`src/modules/chat/`) | ✅ Complete | Conversations, messages, and realtime events |
 | Notification (`src/modules/notification/`) | ✅ Complete | Notification inbox and event-driven notifications |
-| User (`src/modules/user/`) | ✅ Complete | Student document verification, review queue, and role assignment |
+| Account (`src/modules/account/`) | ✅ Complete | MSSV enrollment, account lifecycle, and identity correction requests |
+| User (`src/modules/user/`) | ✅ Complete | Participant information, staff role assignment, and account restoration |
 | Report (`src/modules/report/`) | ✅ Complete | Report tickets, evidence, moderation workflow, and processing history |
 | CI/CD (`.github/workflows/`) | ✅ Complete | Backend quality gates, GHCR image publishing, and Render deployment hook |
 
@@ -25,9 +26,9 @@ _Last updated: 2026-11-15_
 ### JWT Middleware (`src/shared/middleware/authenticate.ts`)
 - **Status: ✅ Complete**
 - Extracts Bearer token from `Authorization` header.
-- Verifies token server-side via `supabaseAdmin.auth.getUser(token)` (service role key, never client-facing).
-- Attaches the resolved user to `res.locals.user` for downstream handlers.
-- Returns `AppError(401)` on missing, invalid, or expired tokens.
+- Verifies Supabase JWT claims and checks current pilot eligibility in PostgreSQL.
+- Attaches the account ID and database role to `req.user` and `req.userRole`.
+- Returns `401` on missing, invalid or expired tokens and `403` for ineligible accounts.
 - Covered by `test/authenticate.test.ts` — valid token, missing header, invalid token, malformed header.
 
 ### Supabase Admin Client (`src/supabase/supabase.ts`)
@@ -53,7 +54,7 @@ _Last updated: 2026-11-15_
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api/profile` | Get own profile + interests + preferences + verification |
+| `GET` | `/api/profile` | Get own profile, identity, interests and preferences |
 | `PATCH` | `/api/profile` | Update own profile fields |
 | `PUT` | `/api/profile/interests` | Replace own interest selections |
 | `PUT` | `/api/profile/preferences` | Upsert own search preferences |
@@ -65,7 +66,7 @@ _Last updated: 2026-11-15_
 
 ### Implementation (`src/modules/discovery/`)
 - **Status: ✅ Complete**
-- Returns eligible profiles according to the authenticated user's search criteria.
+- Returns eligible, published profiles with the roster-based MSSV verification badge. The CR-08 criteria use age, gender, faculty, cohort and interests.
 - Excludes profiles that are unavailable, already interacted with, blocked, or already matched.
 - Uses bounded pagination and a single feed query for the discovery results.
 
@@ -87,24 +88,21 @@ _Last updated: 2026-11-15_
 
 ---
 
-## User & RBAC Module
+## Account, User & RBAC Modules
 
 ### Implementation (`src/modules/user/`)
 - **Status: ✅ Complete**
 - Assigns ADMIN/MODERATOR roles behind authenticated ADMIN-only authorization.
-- Allows students to submit HTTPS student card/CCCD image URLs and resubmit rejected verifications.
-- Allows MODERATORs and ADMINs to inspect the verification queue and approve or reject pending submissions; review outcomes publish `user.verification-reviewed` for notification handling.
-- Validates user IDs and request bodies with Zod; rejects missing users/verifications and attempts to review non-pending verifications.
+- Supabase Auth confirms ownership of the UIT email via OTP. Account enrollment matches the confirmed email and MSSV against an active roster record, then persists the linked student identity.
+- Staff use their own role and invitation rules. Student verification is sourced from the roster and linked identity.
 
 | Method | Path | Authorization | Description |
 |--------|------|---------------|-------------|
-| `GET` | `/api/users/verification` | Authenticated | Get own verification |
-| `POST` | `/api/users/verification` | Authenticated | Submit HTTPS student card/CCCD URL |
-| `GET` | `/api/users/verification/pending` | MODERATOR, ADMIN | List pending verifications |
-| `GET` | `/api/users/:userId/verification` | MODERATOR, ADMIN | Inspect a user's verification |
+| `GET` | `/api/account/status` | Authenticated identity | Get MSSV enrollment, trusted identity and lifecycle state |
+| `POST` | `/api/account/enroll` | Confirmed eligible UIT account with matching MSSV | Enroll against the roster |
+| `GET` | `/api/users/me`, `/api/users/verification` | Eligible pilot account | Get own ID, role and Auth email confirmation |
 | `PUT` | `/api/users/:userId/role` | ADMIN | Assign ADMIN or MODERATOR role |
-| `PUT` | `/api/users/:userId/verification/approve` | MODERATOR, ADMIN | Approve a pending student verification |
-| `PUT` | `/api/users/:userId/verification/reject` | MODERATOR, ADMIN | Reject a pending verification with a reason |
+| `POST` | `/api/users/:userId/restore-account` | ADMIN | Restore a temporarily suspended account |
 
 ---
 
@@ -115,7 +113,7 @@ _Last updated: 2026-11-15_
 - Handles `interaction.like-created` asynchronously through a listener initialized at application startup.
 - Creates or reactivates a match only when both accounts are active, there is no block in either direction, and a reciprocal like exists.
 - Owns match cancellation; Chat owns associated conversation lifecycle changes.
-- Conversation creation/reactivation and deactivation are idempotent single writes in Chat, separate from match persistence; Notification handles match and verification alerts.
+- The durable matching worker persists the match, conversation and notification recipients together.
 
 ---
 
@@ -131,7 +129,7 @@ _Last updated: 2026-11-15_
 ## Notification Module (`src/modules/notification/`)
 - **Status: ✅ Complete**
 - Provides an authenticated, paginated notification inbox with unread counts, single/all read updates, deletion, and Vietnamese/English message formatting.
-- Creates notifications for match creation and verification decisions through application event listeners; supports match, verification, and new-message notification types.
+- Supports match and message notification types. Legacy card-verification types are readable for historical inbox records.
 
 | Method | Path | Description |
 |--------|------|-------------|

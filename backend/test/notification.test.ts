@@ -5,7 +5,10 @@ import {
   NotificationStatus,
   type PrismaClient,
 } from "@prisma/client";
-import { formatNotificationText } from "../src/modules/notification/notification.types.js";
+import {
+  formatNotificationText,
+  type CreateNotificationInput,
+} from "../src/modules/notification/notification.types.js";
 import {
   NotificationPageQuerySchema,
   NotificationParamsSchema,
@@ -20,7 +23,10 @@ import {
   mapRecipientRecordToInboxItem,
 } from "../src/modules/notification/notification.service.js";
 import { createNotificationController } from "../src/modules/notification/notification.controller.js";
+import { registerReportNotificationListener } from "../src/modules/notification/notification.listener.js";
 import { AppError } from "../src/shared/errors/AppError.js";
+import { EventBus } from "../src/shared/events/event-bus.js";
+import type { ReportEvents } from "../src/shared/events/report.events.js";
 
 const studentId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
 const otherStudentId = "b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22";
@@ -99,13 +105,30 @@ describe("Notification Module & Schema Contracts", () => {
     );
     assert.equal(viMsg.title, "Tin nhắn mới");
     assert.match(viMsg.body, /Le Thi C/);
+  });
 
-    const viVerify = formatNotificationText(
-      NotificationType.XAC_THUC_DUYET,
-      undefined,
-      "vi",
-    );
-    assert.equal(viVerify.title, "Xác thực thành công");
+  it("renders historical verification events in both inbox locales", () => {
+    const history = [
+      [NotificationType.XAC_THUC_CHO_DUYET, "được tiếp nhận", "was received"],
+      [NotificationType.XAC_THUC_DUYET, "được duyệt", "was approved"],
+      [NotificationType.XAC_THUC_TU_CHOI, "bị từ chối", "was rejected"],
+    ] as const;
+
+    for (const [type, viOutcome, enOutcome] of history) {
+      const record = createMockRecipientRecord();
+      record.notification.type = type;
+      const vi = mapRecipientRecordToInboxItem(record, "vi");
+      const en = mapRecipientRecordToInboxItem(record, "en");
+
+      assert.equal(vi.type, type);
+      assert.equal(en.type, type);
+      assert.match(vi.title, /trước đây/);
+      assert.match(en.title, /Past/);
+      assert.ok(vi.body.includes(viOutcome));
+      assert.ok(en.body.includes(enOutcome));
+      assert.doesNotMatch(vi.body, /thẻ|tải|gửi lại/i);
+      assert.doesNotMatch(en.body, /card|upload|try again/i);
+    }
   });
 
   it("maps recipient record to inbox item correctly", () => {
@@ -358,34 +381,38 @@ describe("Notification Service", () => {
     );
   });
 
-  it("dispatches match and verification notification events", async () => {
-    let lastCreatedInput: any;
+  it("dispatches match and chat notification events", async () => {
+    const created: CreateNotificationInput[] = [];
     const service = createNotificationService({
       ...createRepoStub(),
       createNotification: async (input) => {
-        lastCreatedInput = input;
+        created.push(input);
         return "notif-id";
       },
     });
 
     await service.notifyMatchCreated(mockMatchId, studentId, otherStudentId);
-    assert.equal(lastCreatedInput.type, NotificationType.GHEP_DOI);
-    assert.equal(lastCreatedInput.matchId, mockMatchId);
-    assert.equal(lastCreatedInput.recipientIds.length, 2);
-
     await service.notifyMatchCancelled(mockMatchId, studentId, otherStudentId);
-    assert.equal(lastCreatedInput.type, NotificationType.HUY_GHEP_DOI);
+    await service.notifyNewMessage("conversation-id", studentId, otherStudentId);
 
-    await service.notifyVerificationReviewed(studentId, "DA_XAC_THUC");
-    assert.equal(lastCreatedInput.type, NotificationType.XAC_THUC_DUYET);
-
-    await service.notifyVerificationReviewed(studentId, "TU_CHOI", "Thẻ mờ");
-    assert.equal(lastCreatedInput.type, NotificationType.XAC_THUC_TU_CHOI);
-    assert.equal(lastCreatedInput.metadata.rejectionReason, "Thẻ mờ");
-
-    await service.notifyVerificationSubmitted(studentId);
-    assert.equal(lastCreatedInput.type, NotificationType.XAC_THUC_CHO_DUYET);
-    assert.deepEqual(lastCreatedInput.recipientIds, [studentId]);
+    assert.deepEqual(created, [
+      {
+        type: NotificationType.GHEP_DOI,
+        matchId: mockMatchId,
+        recipientIds: [studentId, otherStudentId],
+      },
+      {
+        type: NotificationType.HUY_GHEP_DOI,
+        matchId: mockMatchId,
+        recipientIds: [studentId, otherStudentId],
+      },
+      {
+        type: NotificationType.TIN_NHAN_MOI,
+        conversationId: "conversation-id",
+        actorId: studentId,
+        recipientIds: [otherStudentId],
+      },
+    ]);
   });
 });
 
@@ -459,39 +486,36 @@ describe("Notification Controller", () => {
 });
 
 describe("NotificationListener (In-memory Event Bus)", () => {
-  it("subscribes to user.verification-reviewed and notifies verification decision asynchronously", async () => {
-    const { EventBus } = await import("../src/shared/events/event-bus.js");
-    const { registerNotificationListener } =
-      await import("../src/modules/notification/notification.listener.js");
-    const userBus = new EventBus<
-      import("../src/shared/events/user.events.js").UserEvents
-    >();
-    let verificationCall: any;
+  it("dispatches report events and unsubscribes both handlers", () => {
+    const reportBus = new EventBus<ReportEvents>();
+    const calls: string[][] = [];
 
-    const unregister = registerNotificationListener(userBus, {
-      notifyVerificationReviewed: async (
-        studentId,
-        status,
-        rejectionReason,
-      ) => {
-        verificationCall = { studentId, status, rejectionReason };
+    const unregister = registerReportNotificationListener(reportBus, {
+      notifyReportSubmitted: async (reporterId) => {
+        calls.push(["submitted", reporterId]);
+        return "notif-id";
+      },
+      notifyReportReviewed: async (reporterId, status) => {
+        calls.push(["reviewed", reporterId, status]);
         return "notif-id";
       },
     });
 
-    userBus.publish("user.verification-reviewed", {
-      userId: studentId,
+    const submitted = { reportId: "report-id", reporterId: studentId };
+    const reviewed = {
+      ...submitted,
       reviewerId: otherStudentId,
-      status: "DA_XAC_THUC",
-    });
-
-    await new Promise<void>((resolve) => setImmediate(resolve));
+      status: "DA_XU_LY",
+    } as const;
+    reportBus.publish("report.submitted", submitted);
+    reportBus.publish("report.reviewed", reviewed);
     unregister();
+    reportBus.publish("report.submitted", submitted);
+    reportBus.publish("report.reviewed", reviewed);
 
-    assert.deepEqual(verificationCall, {
-      studentId,
-      status: "DA_XAC_THUC",
-      rejectionReason: undefined,
-    });
+    assert.deepEqual(calls, [
+      ["submitted", studentId],
+      ["reviewed", studentId, "DA_XU_LY"],
+    ]);
   });
 });

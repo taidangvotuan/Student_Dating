@@ -22,7 +22,6 @@ begin
     'student_private.pilot_invitations',
     'student_private.match_work',
     'student_private.pilot_account_audit',
-    'student_private.profile_locations',
     'public.students',
     'public.user_roles',
     'public.matches',

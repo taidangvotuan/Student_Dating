@@ -83,7 +83,7 @@ export default function Filters({ onClose }: { onClose: () => void }) {
               setDraft({ ...draft, verifiedOnly: e.target.checked })
             }
           />
-          Chỉ hiện hồ sơ đã xác minh email sinh viên
+          Chỉ hiện hồ sơ đã xác minh MSSV
         </label>
         {error && (
           <p role="alert" className="error">

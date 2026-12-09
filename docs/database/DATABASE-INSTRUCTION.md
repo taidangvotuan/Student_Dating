@@ -1,8 +1,8 @@
 # Database Instructions — Prisma Client & Migrations
 
-> Source files: [`prisma/schema.prisma`](../../prisma/schema.prisma) · [`src/database/prisma.ts`](../../src/database/prisma.ts)
+> Source files: [`prisma/schema.prisma`](../../backend/prisma/schema.prisma) · [`src/database/prisma.ts`](../../backend/src/database/prisma.ts)
 
-Tra cứu mục đích của từng bảng, danh sách cột, kiểu PostgreSQL và ràng buộc tại [mô tả bảng và cột](DATABASE-SCHEMA.md#31-table-and-column-descriptions). Tài liệu schema cũng ghi các khác biệt hiện có giữa migration SQL và Prisma cần đối chiếu trước khi thay đổi database.
+Tra cứu các bảng lõi, cột và ràng buộc tại [mô tả bảng và cột](DATABASE-SCHEMA.md#31-table-and-column-descriptions). Migration SQL định nghĩa schema đích của pilot.
 
 ---
 
@@ -30,12 +30,6 @@ The `prisma` export is a lazy proxy — the real client is only initialised on f
 'HOAT_DONG'      // active
 'TAM_KHOA'       // temporarily locked
 'KHOA_VINH_VIEN' // permanently locked
-
-// VerificationStatus
-'CHUA_XAC_THUC'  // unverified (default)
-'CHO_DUYET'      // pending review
-'DA_XAC_THUC'    // approved
-'TU_CHOI'        // rejected
 
 // ProfileVisibility
 'CON_HOAT_DONG'  // discoverable
@@ -177,15 +171,22 @@ process.on('SIGTERM', async () => {
 
 ## 2. Migrations
 
-### Kiểm tra migration chuyển bảng xác minh
+Áp dụng các tệp trong `backend/supabase/migrations/` theo thứ tự timestamp. Đoạn cuối của chuỗi migration cho CR-08/CR-10 gồm:
 
-Sau khi áp dụng các migration trên PostgreSQL kiểm thử, chạy bài kiểm tra SQL bằng `psql`:
+1. `20261203000100_core_identity_profiles.sql`
+2. `20261203000200_admin_operations.sql`
+3. `20261203000300_discovery_conversation_preferences.sql`
+4. `20261209000000_remove_gps_and_legacy_card_verification.sql`
+
+### Kiểm tra schema xác minh MSSV
+
+Sau khi áp dụng đầy đủ migration trên PostgreSQL kiểm thử, chạy từ thư mục `backend`:
 
 ```bash
-psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/verifications_public.sql
+psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/roster_verification_schema.sql
 ```
 
-Bài kiểm tra xác nhận `students` và `verifications` ở `public`, vị trí chính xác vẫn ở `student_private`, khóa ngoại còn nguyên, RLS bật và các vai trò API không có quyền truy cập trực tiếp hồ sơ xác minh. Bài kiểm tra không sửa dữ liệu ứng dụng.
+Suite mới thay `verifications_public.sql`. Kiểm tra schema đích gồm liên kết MSSV qua `student_private.student_identities` và `student_private.student_roster`, RLS và quyền truy cập các bảng riêng tư, cùng việc loại bỏ bảng xác minh thẻ, bảng GPS và cột khoảng cách. Các suite SQL còn lại là `admin_operations.sql`, `core_identity_profiles.sql`, `pilot_admission.sql`, `pilot_operations.sql` và `reports_public.sql`.
 
 ### Scripts
 

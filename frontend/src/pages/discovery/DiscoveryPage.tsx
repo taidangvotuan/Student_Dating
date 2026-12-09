@@ -82,7 +82,7 @@ export default function DiscoveryPage() {
               interests={current.interests}
               hasNext={people.length > 1}
               verified={current.verified}
-              verificationLabel="Đã xác minh email sinh viên"
+              verificationLabel="Đã xác minh MSSV"
               onLike={() => act(current, "THICH")}
               onSkip={() => act(current, "BO_QUA")}
               onDetails={() => setDetails(current)}
@@ -121,7 +121,7 @@ export default function DiscoveryPage() {
                 <BadgeCheck
                   size={18}
                   role="img"
-                  aria-label="Đã xác minh email sinh viên"
+                  aria-label="Đã xác minh MSSV"
                 />
               )}
             </div>

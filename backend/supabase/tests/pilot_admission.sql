@@ -61,12 +61,16 @@ begin
     'An unconfirmed user cannot access the pilot.';
   assert (select role = 'USER' from public.user_roles where user_id = invited_user),
     'A fresh signup must receive the default role.';
-  assert (select student_number is null from public.verifications where student_id = invited_user),
-    'Email addresses must not be recorded as verified student numbers.';
+  assert (select full_name = 'Pilot Test' and birth_date = threshold from public.profiles where student_id = invited_user),
+    'Signup must provision a profile from validated metadata.';
+  assert not exists (select 1 from student_private.student_identities where student_id in (invited_user, second_user)),
+    'Signup must not create a verified roster identity.';
 
   update auth.users set email_confirmed_at = now() where id in (invited_user, second_user);
   assert not student_private.is_pilot_member(invited_user),
     'A confirmed account must still complete trusted roster enrollment.';
+  assert not exists (select 1 from student_private.student_identities where student_id in (invited_user, second_user)),
+    'Email confirmation must not create a verified roster identity.';
   insert into student_private.student_identities(student_id,student_number)
     values(invited_user,'PILOT_TEST_ONE'),(second_user,'PILOT_TEST_TWO');
   assert student_private.is_pilot_member(invited_user),
