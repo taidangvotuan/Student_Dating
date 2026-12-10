@@ -10,7 +10,7 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { ArrowLeft } from "lucide-react";
 import { Button, EmptyState, Modal } from "../components/ui";
-import { dateLabel, timeLabel } from "../services/chat";
+import { dateLabel, timeLabel, validateMessageBody } from "../services/chat";
 import {
   acknowledgement,
   conversationsResponse,
@@ -243,12 +243,21 @@ function Thread({ conversation }: { conversation: Conversation }) {
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft.trim() || !active) return;
+    let body: string;
+    try {
+      body = validateMessageBody(draft);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Nội dung tin nhắn không hợp lệ.",
+      );
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const message = await request(`/chat/${id}/messages`, messageResponse, {
         method: "POST",
-        body: { body: draft },
+        body: { body },
       });
       setOutgoingIds((items) => [...items, message.id]);
       setDraft("");
@@ -674,7 +683,6 @@ function Thread({ conversation }: { conversation: Conversation }) {
             <textarea
               id="pilot-message"
               rows={1}
-              maxLength={5000}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               placeholder="Viết tin nhắn…"

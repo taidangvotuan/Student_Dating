@@ -113,6 +113,7 @@ const revisionSchema = z.object({
   version: z.number(),
   bio: nullableString,
   avatarAssetId: z.string().nullable(),
+  avatarModerationHidden: z.boolean().default(false),
   status: z.string(),
   reason: nullableString,
 });

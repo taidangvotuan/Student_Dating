@@ -199,8 +199,8 @@ describe('Report service', () => {
 });
 
 describe('Report repository moderation', () => {
-  it('applies the suspension and writes history in the review transaction', async () => {
-    const report = createRecord();
+  it('applies report sanctions and writes history in the review transaction', async () => {
+    let report = createRecord();
     const writes: unknown[] = [];
     const transaction = {
       async $queryRaw(parts:TemplateStringsArray) {
@@ -210,7 +210,14 @@ describe('Report repository moderation', () => {
         if(sql.includes('public.students'))return [{role:'USER',account_status:'HOAT_DONG'}];
         return [{id:report.id}];
       },
-      async $executeRaw(parts:TemplateStringsArray) { if(parts.join('?').includes('account_sanctions'))writes.push('sanction'); if(parts.join('?').includes('audit_events'))writes.push('audit');return 1; },
+      async $executeRaw(parts: TemplateStringsArray, ...values: unknown[]) {
+        const sql = parts.join('?');
+        if (sql.includes('account_sanctions')) writes.push('sanction');
+        if (sql.includes('audit_events')) writes.push('audit');
+        if (sql.includes('UPDATE student_private.media_assets')) writes.push(['image', ...values]);
+        if (sql.includes('UPDATE student_private.profile_settings')) writes.push(['profile', ...values]);
+        return 1;
+      },
       report: {
         async findUnique() { return report; },
         async update() { return report; },
@@ -240,6 +247,30 @@ describe('Report repository moderation', () => {
     });
 
     assert.deepEqual(writes, [AccountStatus.TAM_KHOA, 'notification', 'sanction', 'SUSPEND', 'audit']);
+
+    const assetId = '00000000-0000-4000-8000-000000000007';
+    const hide = {
+      status: ReportStatus.DA_XU_LY,
+      moderationAction: 'HIDE_CONTENT',
+      decision: 'Confirmed violation.',
+      version: now.toISOString(),
+    } as const;
+    const reviewer = '00000000-0000-4000-8000-000000000006';
+    writes.length = 0;
+    report = createRecord({ context: { type: 'IMAGE', id: assetId } });
+    await repository.reviewReport(report.id, reviewer, hide);
+    assert.deepEqual(writes, [
+      ['image', assetId, report.reportedStudentId],
+      'notification', 'sanction', 'HIDE_CONTENT', 'audit',
+    ]);
+
+    writes.length = 0;
+    report = createRecord({ context: { type: 'PROFILE' } });
+    await repository.reviewReport(report.id, reviewer, hide);
+    assert.deepEqual(writes, [
+      ['profile', report.reportedStudentId],
+      'notification', 'sanction', 'HIDE_CONTENT', 'audit',
+    ]);
   });
 });
 

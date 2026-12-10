@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { createInitialState } from "../mocks/data";
 import { interact } from "./discovery";
+import { stateSchema } from "./models";
 import {
   markConversationRead,
   openNotification,
@@ -25,6 +26,18 @@ it("sends a trimmed message only to the selected active conversation", () => {
       "hello",
     ),
   ).toThrow();
+});
+it("accepts 1,000 characters in new messages and keeps longer saved messages readable", () => {
+  const state = interact(createInitialState(), "an", "THICH").state;
+  const thread = state.conversations[0];
+  thread.messages[0].body = "x".repeat(2000);
+  const loaded = stateSchema.parse(state);
+  expect(loaded.conversations[0].messages[0].body).toHaveLength(2000);
+
+  const text = "😀".repeat(1000);
+  const sent = sendMessage(loaded, thread.id, ` ${text} `);
+  expect(sent.conversations[0].messages.at(-1)?.body).toBe(text);
+  expect(() => sendMessage(loaded, thread.id, `${text}x`)).toThrow("1.000");
 });
 it("opening chat clears message unread count independently of notification read state", () => {
   const state = interact(createInitialState(), "an", "THICH").state;

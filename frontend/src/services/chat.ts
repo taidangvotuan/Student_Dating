@@ -1,5 +1,14 @@
 import type { DemoState } from "./models";
 
+const MAX_MESSAGE_CHARACTERS = 1000;
+
+export function validateMessageBody(text: string): string {
+  const body = text.trim();
+  if (!body || Array.from(body).length > MAX_MESSAGE_CHARACTERS)
+    throw new Error("Tin nhắn cần từ 1 đến 1.000 ký tự.");
+  return body;
+}
+
 export function sendMessage(
   state: DemoState,
   conversationId: string,
@@ -8,7 +17,6 @@ export function sendMessage(
   const conversation = state.conversations.find(
     (item) => item.id === conversationId,
   );
-  const body = text.trim();
   if (
     !conversation?.active ||
     state.interactions[conversation.participantId] === "CHAN"
@@ -16,8 +24,7 @@ export function sendMessage(
     throw new Error(
       "Hội thoại không còn hoạt động. Bạn không thể gửi tin nhắn.",
     );
-  if (!body || body.length > 2000)
-    throw new Error("Tin nhắn cần từ 1 đến 2.000 ký tự.");
+  const body = validateMessageBody(text);
   const message = {
     id: crypto.randomUUID(),
     senderId: state.profile.id,

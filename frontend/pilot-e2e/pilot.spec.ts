@@ -1454,6 +1454,11 @@ test("chat marks incoming read, loads history, retries send, reports a message a
 
   const composer = page.getByLabel("Tin nhắn mới");
   const send = page.getByRole("button", { name: "Gửi", exact: true });
+  const oversized = "😀".repeat(1001);
+  await composer.fill(oversized);
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("1.000 ký tự");
+  await expect(composer).toHaveValue(oversized);
   await composer.fill("Chào lại bạn!");
   await send.click();
   await expect(page.getByRole("alert")).toContainText("Vui lòng thử lại");
@@ -2317,6 +2322,26 @@ test("profile finalizes uploaded image before submitting a private revision", as
   await mockApi(page, { role: "USER" });
   const steps: string[] = [];
   const assetId = "77777777-7777-4777-8777-777777777777";
+  await page.route("https://api.pilot.test/api/profile", (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return reply(
+      route,
+      success({
+        fullName: "Nguyễn Văn A",
+        birthDate: "2000-01-01",
+        visibility: "CON_HOAT_DONG",
+        profileInterests: [],
+        approvedRevision: {
+          id: "reviewed-revision",
+          version: 1,
+          bio: "",
+          avatarAssetId: "88888888-8888-4888-8888-888888888888",
+          avatarModerationHidden: true,
+          status: "APPROVED",
+        },
+      }),
+    );
+  });
   await page.route("https://api.pilot.test/api/media/**", (route) => {
     if (route.request().method() === "OPTIONS") return reply(route, {});
     const path = new URL(route.request().url()).pathname;
@@ -2368,6 +2393,10 @@ test("profile finalizes uploaded image before submitting a private revision", as
   );
   await signIn(page);
   await page.getByRole("link", { name: "Hồ sơ", exact: true }).click();
+  await expect(
+    page.getByText(/Kiểm duyệt viên đã ẩn ảnh đại diện/),
+  ).toBeVisible();
+  await expect(page.getByAltText("Ảnh đại diện đã duyệt")).toHaveCount(0);
   await page.getByLabel("Ảnh đại diện mới").setInputFiles({
     name: "avatar.png",
     mimeType: "image/png",

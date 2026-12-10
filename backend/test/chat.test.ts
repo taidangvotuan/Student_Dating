@@ -104,11 +104,13 @@ describe('Chat request validation', () => {
     assert.equal(MarkChatReadSchema.safeParse({ messageId: 'bad' }).success, false);
   });
 
-  it('accepts trimmed message bodies up to the database limit', () => {
-    assert.equal(ChatMessageSchema.safeParse({ body: ' Hello ' }).success, true);
-    assert.equal(ChatMessageSchema.safeParse({ body: 'x'.repeat(5000) }).success, true);
+  it('accepts 1–1000 Unicode characters after trimming new messages', () => {
+    assert.equal(ChatMessageSchema.parse({ body: ' Hello ' }).body, 'Hello');
+    assert.equal(ChatMessageSchema.safeParse({ body: ` ${'x'.repeat(1000)} ` }).success, true);
+    assert.equal(ChatMessageSchema.safeParse({ body: '🙂'.repeat(1000) }).success, true);
     assert.equal(ChatMessageSchema.safeParse({ body: ' '.repeat(2) }).success, false);
-    assert.equal(ChatMessageSchema.safeParse({ body: 'x'.repeat(5001) }).success, false);
+    assert.equal(ChatMessageSchema.safeParse({ body: 'x'.repeat(1001) }).success, false);
+    assert.equal(ChatMessageSchema.safeParse({ body: '🙂'.repeat(1001) }).success, false);
   });
 
   it('bounds pagination sizes and validates cursors', () => {

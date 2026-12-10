@@ -376,7 +376,6 @@ export default function ChatThread({
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             rows={1}
-            maxLength={2000}
             disabled={!conversation.active}
             placeholder={
               conversation.active

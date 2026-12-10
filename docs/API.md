@@ -153,7 +153,7 @@ Retrieve the authenticated user's profile. The response contains profile fields 
 
 ### `PATCH /api/profile`
 
-Update the authenticated user's own profile. All fields are optional. Bio/avatar submissions create immutable pending revisions; the approved revision remains public until replacement is approved. The response includes `displayName`, `phone`, `privacy`, trusted `identity`, `approvedRevision` and latest `pendingRevision` (which may be rejected). A visible profile also needs an approved revision and no moderation hide.
+Update the authenticated user's own profile. All fields are optional. Bio/avatar submissions create immutable pending revisions for manual review. The approved revision remains public until a replacement is approved or staff hide its content. The response includes `displayName`, `phone`, `privacy`, trusted `identity`, `approvedRevision` and latest `pendingRevision` (which may be rejected). A revision's `avatarModerationHidden` field indicates that staff hid the associated image.
 
 **Request Body:**
 ```json
@@ -545,8 +545,8 @@ participant.
 ### `POST /api/chat/:conversationId/messages`
 
 Send a text message to an active conversation. The sender is taken from the
-authenticated JWT. The body must contain non-whitespace text of at most 5,000
-characters, matching the database constraint.
+authenticated JWT. A new message must contain 1–1,000 Unicode code points after
+trimming. Existing longer messages remain in conversation history.
 
 **Request:**
 ```json
@@ -861,6 +861,8 @@ Requires the `MODERATOR` or `ADMIN` role and assignment to this report. Returns 
 ### `PATCH /api/reports/:reportId/status`
 
 Assigned moderator/admin only. Supply the previous `updatedAt` ISO string as `version`. Resolve with `status: "DA_XU_LY"`, nonempty `decision`, and action `WARN`, `HIDE_CONTENT`, `SUSPEND`, `BAN` or `CLOSE`. `SUSPEND` needs a future `endsAt`. Decision, sanction, audit and subject notice commit atomically. `BAC_BO` rejects without an action; stale or concurrent decisions return409.
+
+For an image report, `HIDE_CONTENT` removes the reported asset from public projections and prevents issuing new viewer URLs for it. The profile and any separately approved replacement image remain eligible for publication. Previously issued signed URLs expire after 60 seconds. The assigned reviewer can still inspect the stored evidence.
 
 ## Enum Reference
 

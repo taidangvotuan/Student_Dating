@@ -300,12 +300,20 @@ function ProfileForm({
                 alignItems: "center",
               }}
             >
-              <AssetImage
-                id={profile.approvedRevision?.avatarAssetId}
-                alt="Ảnh đại diện đã duyệt"
-              />
+              {profile.approvedRevision?.avatarModerationHidden ? (
+                <p role="status" className="muted">
+                  Kiểm duyệt viên đã ẩn ảnh đại diện. Bạn có thể gửi ảnh mới để
+                  được duyệt.
+                </p>
+              ) : (
+                <AssetImage
+                  id={profile.approvedRevision?.avatarAssetId}
+                  alt="Ảnh đại diện đã duyệt"
+                />
+              )}
               {assetId && <AssetImage id={assetId} alt="Ảnh vừa tải lên" />}
               {profile.pendingRevision?.avatarAssetId &&
+                !profile.pendingRevision.avatarModerationHidden &&
                 assetId === undefined && (
                   <AssetImage
                     id={profile.pendingRevision.avatarAssetId}
