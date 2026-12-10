@@ -177,11 +177,12 @@ function ProfileForm({
     try {
       const { bio, ...fields } = draft;
       const previous = profile.pendingRevision ?? profile.approvedRevision;
+      const submitBio = !previous || bio !== previous.bio;
       await request("/profile", acknowledgement, {
         method: "PATCH",
         body: {
           ...fields,
-          ...(!previous || bio !== previous.bio ? { bio } : {}),
+          ...(submitBio ? { bio } : {}),
           ...(assetId !== undefined ? { avatarAssetId: assetId } : {}),
         },
       });
@@ -203,7 +204,9 @@ function ProfileForm({
         return;
       }
       setNotice(
-        "Đã lưu hồ sơ. Nội dung giới thiệu và ảnh mới chờ kiểm duyệt trước khi công khai.",
+        submitBio || assetId !== undefined
+          ? "Đã lưu hồ sơ. Nội dung mới đang chờ kiểm duyệt viên xem xét."
+          : "Đã lưu hồ sơ.",
       );
       onSaved();
     } catch (err) {
@@ -273,8 +276,8 @@ function ProfileForm({
               className="muted"
               style={{ margin: "4px 0 0", fontSize: "13px" }}
             >
-              Ảnh đại diện và phần giới thiệu mới sẽ qua bước duyệt ngắn trước
-              khi hiển thị công khai.
+              Kiểm duyệt viên sẽ xem xét ảnh đại diện và phần giới thiệu mới
+              trước khi công khai.
             </p>
           </div>
 

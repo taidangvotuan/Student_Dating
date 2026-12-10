@@ -22,6 +22,10 @@ export const ChatMessageSchema = z.object({
   body: z.string().trim().min(1).max(5000),
 });
 
+export const MarkChatReadSchema = z.object({
+  messageId: z.string().uuid(),
+});
+
 export type ConversationPageQuery = z.infer<typeof ConversationPageQuerySchema>;
 export type MessagePageQuery = z.infer<typeof MessagePageQuerySchema>;
 export type ChatMessageBody = z.infer<typeof ChatMessageSchema>;

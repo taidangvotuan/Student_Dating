@@ -301,7 +301,8 @@ Lưu mốc đọc gần nhất của từng sinh viên trong từng cuộc trò 
 | --- | --- | --- | --- |
 | `conversation_id` | `uuid` | Không | Thành phần PK, FK → `public.conversations.id`. |
 | `student_id` | `uuid` | Không | Thành phần PK, FK → `public.profiles.student_id`; người đọc. |
-| `last_read_at` | `timestamptz` | Không | Mốc đọc gần nhất; mặc định `now()`. |
+| `last_read_at` | `timestamptz` | Không | Thời điểm gửi của tin nhắn đã xem gần nhất. |
+| `last_read_message_id` | `uuid` | Có | FK → `public.messages.id`, dùng để phân định các tin nhắn trùng thời điểm gửi. |
 
 PK ghép `(conversation_id, student_id)` giữ một mốc đọc cho mỗi người trong một cuộc trò chuyện. Backend phải kiểm tra người đọc là thành viên của cuộc trò chuyện.
 

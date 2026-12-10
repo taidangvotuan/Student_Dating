@@ -28,7 +28,7 @@ export function sendMessage(
     ...state,
     conversations: state.conversations.map((item) =>
       item.id === conversationId
-        ? { ...item, messages: [...item.messages, message] }
+        ? { ...item, hidden: false, messages: [...item.messages, message] }
         : item,
     ),
   };
@@ -36,14 +36,74 @@ export function sendMessage(
 export function markConversationRead(
   state: DemoState,
   conversationId: string,
+  messageId: string,
+): DemoState {
+  const conversation = state.conversations.find(
+    (item) => item.id === conversationId,
+  );
+  if (!conversation?.unreadCount) return state;
+  const index = conversation.messages.findIndex(
+    (item) => item.id === messageId && item.senderId !== state.profile.id,
+  );
+  if (index < 0) return state;
+  const remaining = conversation.messages
+    .slice(index + 1)
+    .filter(
+      (item) => item.senderId !== state.profile.id && item.body !== null,
+    ).length;
+  const unreadCount = Math.min(conversation.unreadCount, remaining);
+  if (unreadCount === conversation.unreadCount) return state;
+  return {
+    ...state,
+    conversations: state.conversations.map((item) =>
+      item.id === conversationId ? { ...item, unreadCount } : item,
+    ),
+  };
+}
+
+export function recallMessage(
+  state: DemoState,
+  conversationId: string,
+  messageId: string,
+): DemoState {
+  const conversation = state.conversations.find(
+    (item) => item.id === conversationId,
+  );
+  if (
+    !conversation?.active ||
+    state.interactions[conversation.participantId] === "CHAN"
+  )
+    return state;
+  return {
+    ...state,
+    conversations: state.conversations.map((item) =>
+      item.id === conversationId
+        ? {
+            ...item,
+            messages: item.messages.map((message) =>
+              message.id === messageId && message.senderId === state.profile.id
+                ? { ...message, body: null }
+                : message,
+            ),
+          }
+        : item,
+    ),
+  };
+}
+
+export function setConversationHidden(
+  state: DemoState,
+  conversationId: string,
+  hidden: boolean,
 ): DemoState {
   return {
     ...state,
     conversations: state.conversations.map((item) =>
-      item.id === conversationId ? { ...item, unreadCount: 0 } : item,
+      item.id === conversationId ? { ...item, hidden } : item,
     ),
   };
 }
+
 export function openNotification(
   state: DemoState,
   id: string,

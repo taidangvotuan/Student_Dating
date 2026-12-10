@@ -11,6 +11,7 @@ import { logger } from '../src/shared/logger/logger.js';
 import {
   ChatMessageSchema,
   MessagePageQuerySchema,
+  MarkChatReadSchema,
 } from '../src/modules/chat/chat.schemas.js';
 import {
   createChatService,
@@ -54,7 +55,9 @@ function createRepositoryStub(
       isBlockedByMe: false,
       participants: [],
       lastReadAt: null,
+      lastReadMessageId: null,
       otherLastReadAt: null,
+      otherLastReadMessageId: null,
       latestMessage: null,
       unreadCount: 0,
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -83,10 +86,11 @@ function createRepositoryStub(
       sentAt: new Date('2026-01-01T00:00:00.000Z'),
       deletedAt: new Date('2026-01-02T00:00:00.000Z'),
     }, recipientId }),
-    markRead: async (studentId, id) => ({
+    markRead: async (studentId, id, lastReadMessageId) => ({
       conversationId: id,
       studentId,
       lastReadAt: new Date('2026-01-02T00:00:00.000Z'),
+      lastReadMessageId,
       recipientId,
     }),
     ...overrides,
@@ -94,6 +98,12 @@ function createRepositoryStub(
 }
 
 describe('Chat request validation', () => {
+  it('requires the ID of the incoming message actually read', () => {
+    assert.equal(MarkChatReadSchema.safeParse({ messageId }).success, true);
+    assert.equal(MarkChatReadSchema.safeParse({}).success, false);
+    assert.equal(MarkChatReadSchema.safeParse({ messageId: 'bad' }).success, false);
+  });
+
   it('accepts trimmed message bodies up to the database limit', () => {
     assert.equal(ChatMessageSchema.safeParse({ body: ' Hello ' }).success, true);
     assert.equal(ChatMessageSchema.safeParse({ body: 'x'.repeat(5000) }).success, true);
@@ -218,12 +228,13 @@ describe('Chat service', () => {
       })
     );
 
-    const marker = await service.markRead(userId, conversationId);
+    const marker = await service.markRead(userId, conversationId, messageId);
 
     assert.deepEqual(marker, {
       conversationId,
       studentId: userId,
       lastReadAt: new Date('2026-01-02T00:00:00.000Z'),
+      lastReadMessageId: messageId,
     });
     assert.deepEqual(delivery, {
       userIds: [recipientId],
@@ -233,6 +244,7 @@ describe('Chat service', () => {
           conversationId,
           readerId: userId,
           lastReadAt: '2026-01-02T00:00:00.000Z',
+          lastReadMessageId: messageId,
         },
       },
     });
@@ -307,7 +319,7 @@ describe('Chat service', () => {
     );
 
     await assert.rejects(
-      service.markRead(userId, conversationId),
+      service.markRead(userId, conversationId, messageId),
       (error: unknown) => error instanceof AppError && error.statusCode === 404
     );
   });
@@ -374,12 +386,16 @@ describe('Chat service', () => {
       const oldMessage = { id: messageId, body: 'Earlier message', senderId: recipientId };
       const repository = createChatRepository({
         $queryRaw: async (query: { sql: string; values: readonly unknown[] }) => {
+          if (query.sql.includes('count(*)')) return [];
           assert.match(query.sql, /own_like\.actor_id = \?::uuid/);
           assert.ok(query.values.includes(userId));
           assert.match(query.sql, /student_a\.account_status = 'HOAT_DONG'/);
           assert.match(query.sql, /student_private\.is_pilot_member/);
           assert.match(query.sql, /NOT EXISTS[\s\S]*public\.blocks/);
-          return [{ matchId: 'match-id', canReconnect: true, hasLiked: false, isBlockedByMe: false }];
+          return [{
+            matchId: 'match-id', canReconnect: true, hasLiked: false, isBlockedByMe: false,
+            otherLastReadAt: new Date('2026-01-01T00:00:00.000Z'), otherLastReadMessageId: messageId,
+          }];
         },
         conversation: {
           findFirst: async () => ({
@@ -395,13 +411,15 @@ describe('Chat service', () => {
             updatedAt: new Date('2026-01-02T00:00:00.000Z'),
           }),
         },
-        message: { count: async () => 0, findMany: async () => [oldMessage] },
+        message: { findMany: async () => [oldMessage] },
       } as unknown as PrismaClient);
       const conversation = await repository.getConversation(userId, conversationId);
       assert.equal(conversation?.status, ConversationStatus.KHONG_HOAT_DONG);
       assert.equal(conversation?.canReconnect, true);
       assert.equal(conversation?.hasLiked, false);
       assert.equal(conversation?.isBlockedByMe, false);
+      assert.equal(conversation?.otherLastReadAt, null);
+      assert.equal(conversation?.otherLastReadMessageId, null);
       assert.deepEqual((await repository.listMessages(userId, conversationId, 20))?.messages, [oldMessage]);
     });
 
@@ -443,7 +461,11 @@ describe('Chat service', () => {
       it(`updates only the private read marker for ${blocked ? 'blocked' : 'unmatched'} history`, async () => {
         let reads = 0;
         const transaction = {
-          $queryRaw: async () => [],
+          $queryRaw: async (query: TemplateStringsArray) => {
+            if (!query.join('').includes('INSERT INTO public.conversation_reads')) return [];
+            reads++;
+            return [{ lastReadAt: new Date('2026-01-01T00:00:00.000Z'), lastReadMessageId: messageId, advanced: true }];
+          },
           block: { findFirst: async () => blocked ? { blockerId: recipientId } : null },
           conversation: {
             findFirst: async () => ({
@@ -452,7 +474,6 @@ describe('Chat service', () => {
               match: { studentAId: userId, studentBId: recipientId, status: blocked ? 'DA_GHEP_DOI' : 'DA_HUY' },
             }),
           },
-          conversationRead: { upsert: async () => { reads++; } },
         };
         const repository = createChatRepository({
           $transaction: (operation: (tx: typeof transaction) => Promise<unknown>) => operation(transaction),
@@ -460,7 +481,7 @@ describe('Chat service', () => {
         const service = createChatService(repository, {
           publishToUsers: () => assert.fail('Read-only history must not send read receipts'),
         });
-        assert.equal((await service.markRead(userId, conversationId)).studentId, userId);
+        assert.equal((await service.markRead(userId, conversationId, messageId)).studentId, userId);
         assert.equal(reads, 1);
       });
     }
@@ -524,14 +545,20 @@ describe('Chat service', () => {
             aggregate: () => Promise<{ _max: { updatedAt: Date } }>;
             findMany: (args: unknown) => Promise<unknown[]>;
           };
-          message: { groupBy: () => Promise<unknown[]> };
-          $queryRaw: () => Promise<unknown[]>;
+          $queryRaw: (sql: { sql?: string }) => Promise<unknown[]>;
         }) => Promise<unknown>) => operation({
-          $queryRaw: async (sql: { sql?: string }) => sql.sql ? [{
-            publicNameA: "Alias A", publicNameB: "Alias B",
-            matchId: 'd0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44',
-            canReconnect: false, hasLiked: true, isBlockedByMe: false,
-          }] : [],
+          $queryRaw: async ({ sql }) => {
+            if (!sql) return [];
+            if (sql.includes('count(*)')) {
+              assert.match(sql, /message.id > receipt.last_read_message_id/);
+              return [{ conversationId, count: 2n }];
+            }
+            return [{
+              publicNameA: "Alias A", publicNameB: "Alias B",
+              matchId: 'd0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44',
+              canReconnect: false, hasLiked: true, isBlockedByMe: false,
+            }];
+          },
           conversation: {
             aggregate: async () => ({ _max: { updatedAt: new Date('2026-01-02T00:00:00.000Z') } }),
             findMany: async (args: unknown) => {
@@ -551,7 +578,6 @@ describe('Chat service', () => {
               }];
             },
           },
-          message: { groupBy: async () => [{ conversationId, _count: { _all: 2 } }] },
         }),
       } as unknown as PrismaClient);
 
@@ -580,7 +606,7 @@ describe('Chat service', () => {
           },
           reads: {
             where: { studentId: userId },
-            select: { lastReadAt: true },
+            select: { lastReadAt: true, lastReadMessageId: true },
             take: 1,
           },
           messages: {
@@ -639,6 +665,7 @@ describe('Chat service', () => {
         sentAt: new Date('2026-01-01T00:00:00.000Z'),
         deletedAt: null,
       };
+      const previousSentAt = new Date('2999-01-01T00:00:00.000Z');
       const transaction = {
         $queryRaw: async () => [{ role: 'USER' }],
         block: { findFirst: async () => null },
@@ -651,10 +678,16 @@ describe('Chat service', () => {
               studentAId: userId,
               studentBId: recipientId,
             },
+            messages: [{ sentAt: previousSentAt }],
           }),
           updateMany: async () => ({ count: 1 }),
         },
-        message: { create: async () => message },
+        message: {
+          create: async ({ data }: { data: { sentAt: Date } }) => {
+            assert.ok(data.sentAt > previousSentAt);
+            return message;
+          },
+        },
       };
       const repository = createChatRepository({
         $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) =>
@@ -732,7 +765,7 @@ describe('Chat service', () => {
           },
           reads: {
             where: { studentId: userId },
-            select: { lastReadAt: true },
+            select: { lastReadAt: true, lastReadMessageId: true },
             take: 1,
           },
           messages: {
@@ -812,10 +845,22 @@ describe('Chat service', () => {
       assert.ok(result.message.deletedAt instanceof Date);
     });
 
-    it('upserts the read marker for the authenticated participant only', async () => {
-      let upsertArgs: unknown;
+    it('anchors reads to an incoming message and preserves the most advanced marker on retries', async () => {
+      const lastReadAt = new Date('2026-01-02T00:00:00.000Z');
+      const olderMessageId = 'e0eebc99-9c0b-4ef8-bb6d-6bb9bd380a55';
+      let valid = true;
       const transaction = {
-        $queryRaw: async () => [{ role: 'USER' }],
+        $queryRaw: async (query: TemplateStringsArray, ...values: unknown[]) => {
+          const sql = query.join('');
+          if (!sql.includes('INSERT INTO public.conversation_reads')) return [{ role: 'USER' }];
+          const [targetId, targetConversationId, targetSenderId, readerId] = values;
+          assert.match(sql, /sender_id =/);
+          assert.match(sql, /receipt.last_read_message_id < excluded.last_read_message_id/);
+          assert.equal(targetConversationId, conversationId);
+          assert.equal(targetSenderId, recipientId);
+          assert.equal(readerId, userId);
+          return valid ? [{ lastReadAt, lastReadMessageId: messageId, advanced: targetId === messageId }] : [];
+        },
         block: { findFirst: async () => null },
         conversation: {
           findFirst: async () => ({
@@ -824,32 +869,28 @@ describe('Chat service', () => {
             match: { studentAId: userId, studentBId: recipientId, status: 'DA_GHEP_DOI' },
           }),
         },
-        conversationRead: {
-          upsert: async (args: unknown) => {
-            upsertArgs = args;
-          },
-        },
       };
       const repository = createChatRepository({
         $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) =>
           operation(transaction),
       } as unknown as PrismaClient);
 
-      const marker = await repository.markRead(userId, conversationId);
+      const marker = await repository.markRead(userId, conversationId, messageId);
 
-      assert.deepEqual(upsertArgs, {
-        where: {
-          conversationId_studentId: { conversationId, studentId: userId },
-        },
-        create: {
-          conversationId,
-          studentId: userId,
-          lastReadAt: marker?.lastReadAt,
-        },
-        update: { lastReadAt: marker?.lastReadAt },
+      assert.deepEqual(marker, {
+        conversationId,
+        studentId: userId,
+        lastReadAt,
+        lastReadMessageId: messageId,
+        recipientId,
       });
-      assert.equal(marker?.studentId, userId);
-      assert.equal(marker?.recipientId, recipientId);
+      assert.deepEqual(await repository.markRead(userId, conversationId, olderMessageId), {
+        ...marker,
+        recipientId: null,
+      });
+      valid = false;
+      await assert.rejects(repository.markRead(userId, conversationId, olderMessageId),
+        (error: unknown) => error instanceof AppError && error.statusCode === 422);
     });
 
     it('returns a snapshot cursor containing activity time and rejects stale pages', async () => {

@@ -29,6 +29,20 @@ it("filters age, gender, faculty and verification and excludes interacted profil
   expect(discover(state).map((item) => item.id)).toEqual(["an"]);
   expect(discover(interact(state, "an", "BO_QUA").state)).toEqual([]);
 });
+it("ranks eligible profiles by shared interests and keeps a stable order for ties", () => {
+  const state = createInitialState();
+  state.profile.interests = ["Du lịch", "Nấu ăn", "Điện ảnh"];
+
+  expect(discover(state).map((item) => item.id)).toEqual([
+    "mai",
+    "linh",
+    "an",
+    "nam",
+  ]);
+
+  state.profile.preferences.verifiedOnly = true;
+  expect(discover(state).map((item) => item.id)).toEqual(["linh", "an", "nam"]);
+});
 it("keeps blocked profiles excluded and deactivates a matched conversation", () => {
   const matched = interact(createInitialState(), "an", "THICH").state;
   const blocked = interact(matched, "an", "CHAN").state;

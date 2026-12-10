@@ -88,7 +88,9 @@ export interface ConversationDetails extends ConversationRelationship {
   readonly status: ConversationStatus;
   readonly participants: readonly ChatParticipant[];
   readonly lastReadAt: Date | null;
+  readonly lastReadMessageId: string | null;
   readonly otherLastReadAt: Date | null;
+  readonly otherLastReadMessageId: string | null;
   readonly latestMessage: Pick<ChatMessage, 'id' | 'senderId' | 'body' | 'sentAt'> | null;
   readonly unreadCount: number;
   readonly createdAt: Date;
@@ -127,6 +129,7 @@ export interface ReadMarker {
   readonly conversationId: string;
   readonly studentId: string;
   readonly lastReadAt: Date;
+  readonly lastReadMessageId: string | null;
 }
 
 export interface ReadMarkerResult extends ReadMarker {
@@ -155,7 +158,7 @@ export interface ChatRepository {
     conversationId: string,
     messageId: string
   ): Promise<DeleteMessageResult>;
-  markRead(studentId: string, conversationId: string): Promise<ReadMarkerResult | null>;
+  markRead(studentId: string, conversationId: string, messageId: string): Promise<ReadMarkerResult | null>;
 }
 
 interface ConversationCursor {
@@ -193,7 +196,7 @@ function conversationSelect(studentId: string) {
     },
     reads: {
       where: { studentId },
-      select: { lastReadAt: true },
+      select: { lastReadAt: true, lastReadMessageId: true },
       take: 1,
     },
     messages: {
@@ -222,6 +225,7 @@ interface RelationshipRecord extends ConversationRelationship {
   readonly publicNameA?: string;
   readonly publicNameB?: string;
   readonly otherLastReadAt?: Date | null;
+  readonly otherLastReadMessageId?: string | null;
   readonly canMessage?: boolean;
 }
 function publicRelationship(row?: RelationshipRecord): ConversationRelationship {
@@ -243,9 +247,8 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
       SELECT pairing.id AS "matchId",
         student_private.public_profile(pairing.student_a_id)->>'fullName' AS "publicNameA",
         student_private.public_profile(pairing.student_b_id)->>'fullName' AS "publicNameB",
-        (SELECT receipt.last_read_at FROM public.conversation_reads receipt
-          JOIN public.conversations conversation ON conversation.id = receipt.conversation_id
-          WHERE conversation.match_id = pairing.id AND receipt.student_id <> ${studentId}::uuid LIMIT 1) AS "otherLastReadAt",
+        peer_receipt.last_read_at AS "otherLastReadAt",
+        peer_receipt.last_read_message_id AS "otherLastReadMessageId",
         (pairing.status <> 'DA_HUY' AND student_a.account_status = 'HOAT_DONG' AND student_b.account_status = 'HOAT_DONG'
           AND student_private.is_pilot_member(student_a.id) AND student_private.is_pilot_member(student_b.id)
           AND NOT EXISTS (SELECT 1 FROM public.blocks b WHERE
@@ -278,6 +281,10 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
       JOIN public.students AS student_b ON student_b.id = pairing.student_b_id
       JOIN public.profiles AS profile_a ON profile_a.student_id = pairing.student_a_id
       JOIN public.profiles AS profile_b ON profile_b.student_id = pairing.student_b_id
+      JOIN public.conversations AS conversation ON conversation.match_id = pairing.id
+      LEFT JOIN public.conversation_reads AS peer_receipt ON peer_receipt.conversation_id = conversation.id
+        AND peer_receipt.student_id = CASE WHEN pairing.student_a_id = ${studentId}::uuid
+          THEN pairing.student_b_id ELSE pairing.student_a_id END
       WHERE pairing.id IN (${Prisma.join(conversations.map((record) => Prisma.sql`${record.matchId}::uuid`))})
         AND (pairing.student_a_id = ${studentId}::uuid OR pairing.student_b_id = ${studentId}::uuid)
     `);
@@ -291,24 +298,19 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
   ): Promise<Map<string, number>> {
     if (conversations.length === 0) return new Map();
 
-    const unreadFilters = conversations.map((conversation) => {
-      const lastReadAt = conversation.reads[0]?.lastReadAt;
-      return {
-        conversationId: conversation.id,
-        ...(lastReadAt && { sentAt: { gt: lastReadAt } }),
-      };
-    });
-    const counts = await client.message.groupBy({
-      by: ['conversationId'],
-      where: {
-        senderId: { not: studentId },
-        status: MessageStatus.DA_GUI,
-        OR: unreadFilters,
-      },
-      _count: { _all: true },
-    });
-
-    return new Map(counts.map((entry) => [entry.conversationId, entry._count._all]));
+    const counts = await client.$queryRaw<{ conversationId: string; count: bigint }[]>(Prisma.sql`
+      SELECT message.conversation_id AS "conversationId", count(*) AS count
+      FROM public.messages AS message
+      LEFT JOIN public.conversation_reads AS receipt ON receipt.conversation_id = message.conversation_id
+        AND receipt.student_id = ${studentId}::uuid
+      WHERE message.conversation_id IN (${Prisma.join(conversations.map(({ id }) => Prisma.sql`${id}::uuid`))})
+        AND message.sender_id <> ${studentId}::uuid
+        AND message.status = 'DA_GUI'
+        AND (receipt.last_read_at IS NULL OR message.sent_at > receipt.last_read_at
+          OR (message.sent_at = receipt.last_read_at AND message.id > receipt.last_read_message_id))
+      GROUP BY message.conversation_id
+    `);
+    return new Map(counts.map(({ conversationId, count }) => [conversationId, Number(count)]));
   }
 
   return {
@@ -438,30 +440,28 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
       });
       if (!record) return null;
 
-      const lastReadAt = record.reads[0]?.lastReadAt;
       const relationships = await getRelationships(client, studentId, [record]);
-      const unreadCount = await client.message.count({
-        where: {
-          conversationId,
-          senderId: { not: studentId },
-          status: MessageStatus.DA_GUI,
-          ...(lastReadAt && { sentAt: { gt: lastReadAt } }),
-        },
-      });
+      const relationship = relationships.get(record.matchId);
+      const status = relationship?.canMessage === false ? ConversationStatus.KHONG_HOAT_DONG : record.status;
+      const showPeerReceipt = status === ConversationStatus.HOAT_DONG;
+      const read = record.reads[0];
+      const unreadCounts = await getUnreadCounts(client, studentId, [record]);
 
       return {
         id: record.id,
         matchId: record.matchId,
-        status: relationships.get(record.matchId)?.canMessage === false ? ConversationStatus.KHONG_HOAT_DONG : record.status,
-        ...publicRelationship(relationships.get(record.matchId)),
+        status,
+        ...publicRelationship(relationship),
         participants: [
-          toParticipant(record.match.studentA, relationships.get(record.matchId)?.publicNameA),
-          toParticipant(record.match.studentB, relationships.get(record.matchId)?.publicNameB),
+          toParticipant(record.match.studentA, relationship?.publicNameA),
+          toParticipant(record.match.studentB, relationship?.publicNameB),
         ],
-        lastReadAt: lastReadAt ?? null,
-        otherLastReadAt: relationships.get(record.matchId)?.canMessage === false ? null : relationships.get(record.matchId)?.otherLastReadAt ?? null,
+        lastReadAt: read?.lastReadAt ?? null,
+        lastReadMessageId: read?.lastReadMessageId ?? null,
+        otherLastReadAt: showPeerReceipt ? relationship?.otherLastReadAt ?? null : null,
+        otherLastReadMessageId: showPeerReceipt ? relationship?.otherLastReadMessageId ?? null : null,
         latestMessage: toLatestMessage(record),
-        unreadCount,
+        unreadCount: unreadCounts.get(conversationId) ?? 0,
         createdAt: record.createdAt,
         activityAt: record.updatedAt,
       };
@@ -533,7 +533,11 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
         await lockInteractionPair(transaction, studentAId, studentBId);
         const current = await transaction.conversation.findFirst({
           where: { id: conversationId },
-          select: { status: true, match: { select: { status: true } } },
+          select: {
+            status: true,
+            match: { select: { status: true } },
+            messages: { orderBy: { sentAt: 'desc' }, take: 1, select: { sentAt: true } },
+          },
         });
         if (!current || current.status !== ConversationStatus.HOAT_DONG || current.match.status === MatchStatus.DA_HUY) {
           return { kind: 'inactive' };
@@ -547,7 +551,8 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
           return { kind: 'inactive' };
         }
 
-        const sentAt = new Date();
+        const previousMessageAt = current.messages[0]?.sentAt.getTime() ?? 0;
+        const sentAt = new Date(Math.max(Date.now(), previousMessageAt + 1));
         const activated = await transaction.conversation.updateMany({
           where: {
             id: conversationId,
@@ -642,7 +647,7 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
       });
     },
 
-    async markRead(studentId, conversationId) {
+    async markRead(studentId, conversationId, messageId) {
       return client.$transaction(async (transaction) => {
         const conversation = await transaction.conversation.findFirst({
           where: {
@@ -664,27 +669,45 @@ export function createChatRepository(client: PrismaClient = prisma): ChatReposit
         const { studentAId, studentBId } = conversation.match;
         const recipientId = studentAId === studentId ? studentBId : studentAId;
         await lockInteractionPair(transaction, studentAId, studentBId);
+
+        const [marker] = await transaction.$queryRaw<(Pick<ReadMarker, 'lastReadAt' | 'lastReadMessageId'> & { advanced: boolean })[]>`
+          WITH target AS (
+            SELECT id, conversation_id, sent_at FROM public.messages
+            WHERE id = ${messageId}::uuid AND conversation_id = ${conversationId}::uuid
+              AND sender_id = ${recipientId}::uuid
+          ), advanced AS (
+            INSERT INTO public.conversation_reads AS receipt (conversation_id, student_id, last_read_at, last_read_message_id)
+            SELECT conversation_id, ${studentId}::uuid, sent_at, id FROM target
+            ON CONFLICT (conversation_id, student_id) DO UPDATE
+            SET last_read_at = excluded.last_read_at, last_read_message_id = excluded.last_read_message_id
+            WHERE receipt.last_read_at < excluded.last_read_at
+              OR (receipt.last_read_at = excluded.last_read_at AND receipt.last_read_message_id < excluded.last_read_message_id)
+            RETURNING last_read_at, last_read_message_id
+          )
+          SELECT last_read_at AS "lastReadAt", last_read_message_id AS "lastReadMessageId", true AS advanced
+          FROM advanced
+          UNION ALL
+          SELECT receipt.last_read_at, receipt.last_read_message_id, false
+          FROM public.conversation_reads AS receipt
+          JOIN target ON target.conversation_id = receipt.conversation_id
+          WHERE receipt.student_id = ${studentId}::uuid AND NOT EXISTS (SELECT 1 FROM advanced)
+        `;
+        if (!marker) throw new AppError(422, 'Read marker must reference an incoming message in this conversation.');
+
         const current = await transaction.conversation.findFirst({
           where: { id: conversationId },
           select: { status: true, match: { select: { status: true } } },
         });
-        const canNotify = current?.status === ConversationStatus.HOAT_DONG &&
+        const canNotify = marker.advanced && current?.status === ConversationStatus.HOAT_DONG &&
           current.match.status !== MatchStatus.DA_HUY &&
           !(await findBlockBetween(transaction, studentId, recipientId)) &&
           Boolean(await resolvePilotAccount(recipientId, transaction, true));
 
-        const lastReadAt = new Date();
-        await transaction.conversationRead.upsert({
-          where: {
-            conversationId_studentId: { conversationId, studentId },
-          },
-          create: { conversationId, studentId, lastReadAt },
-          update: { lastReadAt },
-        });
         return {
           conversationId,
           studentId,
-          lastReadAt,
+          lastReadAt: marker.lastReadAt,
+          lastReadMessageId: marker.lastReadMessageId,
           recipientId: canNotify ? recipientId : null,
         };
       });

@@ -327,8 +327,18 @@ try {
     { bio: 'Core acceptance approved biography', avatarAssetId: assetId },
     'PATCH'
   );
-  const revision = updated.pendingRevision as { id: string; version: number };
+  const revision = updated.pendingRevision as { id: string; status: string; version: number };
   assert.ok(revision?.id);
+  assert.equal(revision.status, 'PENDING');
+  assert.equal(updated.approvedRevision, null);
+  const reviewPath = `/moderation/profiles/${revision.id}/review`;
+  const decision = {
+    version: revision.version,
+    decision: 'APPROVED',
+    reason: 'Synthetic acceptance review',
+  };
+  await api(a.token, reviewPath, 403, decision);
+  await api(reviewer.token, reviewPath, 403, decision);
   await api(reviewer.token, `/media/${assetId}`, 404);
   await api(
     reviewer.token,
@@ -338,11 +348,15 @@ try {
   );
   await api(reviewer.token, `/media/${assetId}`, 200);
   await api(b.token, `/media/${assetId}`, 404);
-  await api(reviewer.token, `/moderation/profiles/${revision.id}/review`, 200, {
-    version: revision.version,
-    decision: 'APPROVED',
-    reason: 'Synthetic acceptance review',
-  });
+  const repeated = await api(
+    a.token,
+    '/profile',
+    200,
+    { bio: 'Core acceptance approved biography', avatarAssetId: assetId },
+    'PATCH'
+  );
+  assert.deepEqual(repeated.pendingRevision, updated.pendingRevision);
+  await api(reviewer.token, reviewPath, 200, decision);
   await api(b.token, `/media/${assetId}`, 404);
   await api(a.token, '/profile', 200, { visibility: 'CON_HOAT_DONG' }, 'PATCH');
   await api(b.token, `/media/${assetId}`, 200);

@@ -6,7 +6,7 @@ import {
   UpdateInterestsSchema,
 } from '../src/modules/profile/profile.schemas.js';
 import { createProfileService } from '../src/modules/profile/profile.service.js';
-import type { ProfileRepository } from '../src/modules/profile/profile.repository.js';
+import type { EditorialProfile, ProfileRepository } from '../src/modules/profile/profile.repository.js';
 import { AppError } from '../src/shared/errors/AppError.js';
 import { captureInfoLogs } from './helpers/capture-logger.js';
 import { createProfileRepository as createDatabaseProfileRepository } from '../src/modules/profile/profile.repository.js';
@@ -173,10 +173,10 @@ describe('Profile Module', () => {
   });
 
   describe('ProfileService', () => {
-    it('submits a new bio revision without overwriting the approved public profile', async () => {
+    it('submits a pending revision without replacing approved content or an identical pending submission', async () => {
       const profileUpdates: unknown[] = [];
       const statements: string[] = [];
-      const editorial = {
+      const editorial: EditorialProfile = {
         displayName: 'Nickname',
         phone: null,
         privacy: {},
@@ -235,6 +235,22 @@ describe('Profile Module', () => {
         statements.some((sql) => sql.includes('approved_revision_id=')),
         false
       );
+
+      editorial.pendingRevision = {
+        id: 'pending',
+        bio: 'Pending revised bio',
+        avatarAssetId: null,
+        version: 2,
+        status: 'PENDING',
+        reason: null,
+      };
+      statements.length = 0;
+      const retried = await repo.updateProfile('student-id', {
+        bio: 'Pending revised bio',
+        avatarAssetId: null,
+      });
+      assert.equal(retried.pendingRevision?.id, 'pending');
+      assert.ok(!statements.some((sql) => sql.includes('profile_revisions')));
     });
     it('logs profile updates with changed field names, not profile contents', async () => {
       const service = createProfileService(

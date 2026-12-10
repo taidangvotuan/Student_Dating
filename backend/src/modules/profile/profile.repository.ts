@@ -152,7 +152,15 @@ export function createProfileRepository(
             phone=${data.phone === undefined ? editorial.phone : data.phone},
             privacy=${JSON.stringify(data.privacy ?? editorial.privacy)}::jsonb WHERE student_id=${studentId}::uuid`;
         }
-        if (data.bio !== undefined || data.avatarAssetId !== undefined) {
+        const pending = editorial.pendingRevision;
+        const repeatsPending =
+          pending?.status === 'PENDING' &&
+          (data.bio === undefined || data.bio === pending.bio) &&
+          (data.avatarAssetId === undefined || data.avatarAssetId === pending.avatarAssetId);
+        if (
+          !repeatsPending &&
+          (data.bio !== undefined || data.avatarAssetId !== undefined)
+        ) {
           if (data.avatarAssetId) {
             const [asset] = await tx.$queryRaw<
               { id: string }[]
@@ -164,7 +172,7 @@ export function createProfileRepository(
                 'Avatar must be a finalized image owned by this student.'
               );
           }
-          // Replacing a pending submission creates a new immutable revision; stale reviews conflict.
+          // Only changed content replaces a pending revision and invalidates its assignment.
           await tx.$executeRaw`UPDATE student_private.profile_revisions SET status='REJECTED',reason='Superseded by a newer submission.',reviewed_at=now()
             WHERE student_id=${studentId}::uuid AND status='PENDING'`;
           const previous =

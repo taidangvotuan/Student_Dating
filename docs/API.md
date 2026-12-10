@@ -450,8 +450,8 @@ Each item includes the conversation ID and status, match ID, the other
 participant's public profile summary, latest non-deleted message preview (or
 `null`), unread message count for the caller, and creation/activity timestamps. The activity
 timestamp is refreshed when a message is sent. Unread count is the number of
-non-deleted messages from the other participant newer than the caller's
-`lastReadAt`.
+non-deleted messages from the other participant after the caller's saved
+message position, ordered by `sentAt` and then message ID.
 
 Each item also includes `canReconnect`, `hasLiked`, and `isBlockedByMe`.
 `canReconnect` indicates an inactive connection whose participants are eligible
@@ -602,10 +602,10 @@ already deleted message returns its existing tombstone.
 
 ### `PUT /api/chat/:conversationId/read`
 
-Mark all messages received before the request as read for the authenticated
-participant. The server upserts the caller's `ConversationRead` record and sets
-`lastReadAt` using server time. This endpoint does not accept a student ID or
-timestamp from the client.
+Send `{ "messageId": "incoming-message-uuid" }` for the latest incoming message
+displayed in the conversation. The server uses that message's `sentAt` and ID to
+mark all incoming messages through that position as read. A request for an older
+or already acknowledged message returns the current marker without moving it.
 
 **Response `200`:**
 ```json
@@ -614,13 +614,14 @@ timestamp from the client.
   "data": {
     "conversationId": "conversation-uuid",
     "studentId": "authenticated-student-uuid",
-    "lastReadAt": "2026-11-05T08:35:00.000Z"
+    "lastReadAt": "2026-11-05T08:35:00.000Z",
+    "lastReadMessageId": "incoming-message-uuid"
   }
 }
 ```
 
-Returns `404` when the conversation does not exist or the caller is not a
-participant. Calling it repeatedly is safe.
+Returns `404` for an inaccessible conversation and `422` when `messageId` is
+missing, invalid, or does not reference a message received in that conversation.
 Reading inactive history still updates the caller's own read marker, but does
 not send a read receipt to the other participant.
 
@@ -914,6 +915,6 @@ All responses use `{status:"success",data:...}`. Role checks use the database, i
 | `POST /api/admin/reports/:id/assign` / `POST /api/admin/profiles/:id/assign` | Explicit reviewer assignment `{reviewerId,reason}` |
 | `GET /api/admin/analytics` / `GET /api/admin/analytics/export` | Ten reports; CSV safe against formula injection |
 
-Discovery criteria also accept `preferredCohort` and `interestIds` (max20 unique UUIDs). Chat detail includes `otherLastReadAt`, null when communication is inactive. All public names come from the public projection, never the legal roster name. New messages or reconnection reveal hidden conversations. Read receipts, sends and recalls cannot notify an inactive/blocked relationship.
+Discovery criteria also accept `preferredCohort` and `interestIds` (max20 unique UUIDs). Chat detail includes the caller's `lastReadMessageId` and the peer's `otherLastReadAt` and `otherLastReadMessageId`. Both peer fields are null when communication is inactive. All public names come from the public projection, never the legal roster name. New messages or reconnection reveal hidden conversations. Read receipts, sends and recalls cannot notify an inactive/blocked relationship.
 
 Analytics filters: `from`, `to` (inclusive calendar dates in Asia/Ho_Chi_Minh), `faculty`, `className`, `cohort`, `accountStatus`, `semesterId`. Response includes `coverageStart`, `asOf`, definitions, summary and ten report groups. Immutable events preserve likes/matches after unmatch; rematches are distinct. Historical metrics before `coverageStart` are unavailable. Profile/interest reports describe current state of accounts registered in the selected period.

@@ -3,15 +3,24 @@ import { ageAt, type Conversation, type DemoState } from "./models";
 
 export function discover(state: DemoState) {
   const p = state.profile.preferences;
-  return candidates.filter(
-    (item) =>
-      !state.interactions[item.id] &&
-      ageAt(item.birthDate) >= p.minAge &&
-      ageAt(item.birthDate) <= p.maxAge &&
-      (!p.preferredGender || item.gender === p.preferredGender) &&
-      (!p.preferredFaculty || item.faculty === p.preferredFaculty) &&
-      (!p.verifiedOnly || item.verified),
-  );
+  const interests = new Set(state.profile.interests);
+  return candidates
+    .filter(
+      (item) =>
+        !state.interactions[item.id] &&
+        ageAt(item.birthDate) >= p.minAge &&
+        ageAt(item.birthDate) <= p.maxAge &&
+        (!p.preferredGender || item.gender === p.preferredGender) &&
+        (!p.preferredFaculty || item.faculty === p.preferredFaculty) &&
+        (!p.verifiedOnly || item.verified),
+    )
+    .map((item) => ({
+      item,
+      sharedCount: new Set(item.interests.filter((tag) => interests.has(tag)))
+        .size,
+    }))
+    .sort((a, b) => b.sharedCount - a.sharedCount)
+    .map(({ item }) => item);
 }
 
 // Demo adapter only. Real likes return an acknowledgement; matching arrives later
@@ -41,7 +50,7 @@ export function interact(
   if (kind === "THICH" && peerLiked && !existing?.active) {
     const now = new Date().toISOString();
     const match: Conversation = existing
-      ? { ...existing, active: true }
+      ? { ...existing, active: true, hidden: false }
       : {
           id: `conversation-${targetId}`,
           matchId: `match-${targetId}`,
