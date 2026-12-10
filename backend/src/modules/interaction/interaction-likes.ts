@@ -1,6 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
-import type { DiscoveryFeedRow } from '../discovery/discovery.queries.js';
+import {
+  ACTIVE_STUDENT_VERIFIED_SQL,
+  type DiscoveryFeedRow,
+} from '../discovery/discovery.queries.js';
 
 export function buildLikedProfilesQuery(studentId: string, limit: number, cursor?: string): Prisma.Sql {
   return Prisma.sql`
@@ -11,7 +14,7 @@ export function buildLikedProfilesQuery(studentId: string, limit: number, cursor
       shown.profile->>'connectionGoal' AS "connectionGoal",
       shown.profile->>'avatarAssetId' AS "avatarAssetId",
       ARRAY(SELECT interest->>'name' FROM jsonb_array_elements(coalesce(shown.profile->'interests', '[]'::jsonb)) interest) AS interests,
-      true AS verified
+      ${ACTIVE_STUDENT_VERIFIED_SQL} AS verified
     FROM public.interactions interaction
     JOIN public.profiles candidate ON candidate.student_id = interaction.target_id
     JOIN public.students student ON student.id = candidate.student_id

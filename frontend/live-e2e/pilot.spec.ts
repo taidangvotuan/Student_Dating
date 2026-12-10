@@ -323,12 +323,19 @@ test("UIT pilot journey on real auth, API, database and realtime", async ({
       await expect(
         b.getByRole("heading", { name: new RegExp(nameA) }),
       ).toBeVisible();
-      await expect(a.getByText("Đã xác minh email UIT")).toBeVisible();
-      await expect(b.getByRole("button", { name: "Thích" })).toBeInViewport();
-      await Promise.all([
-        a.getByRole("button", { name: "Thích", exact: true }).click(),
-        b.getByRole("button", { name: "Thích", exact: true }).click(),
-      ]);
+      await expect(
+        a.getByRole("img", { name: "Đã xác minh sinh viên UIT", exact: true }),
+      ).toBeVisible();
+      const likeB = a.getByRole("button", {
+        name: `Thích ${nameB}`,
+        exact: true,
+      });
+      const likeA = b.getByRole("button", {
+        name: `Thích ${nameA}`,
+        exact: true,
+      });
+      await expect(likeA).toBeInViewport();
+      await Promise.all([likeB.click(), likeA.click()]);
 
       for (const [page, account] of [
         [a, userA],

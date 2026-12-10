@@ -17,7 +17,6 @@ export const UpdateDiscoveryCriteriaSchema = z
       .max(20)
       .refine((ids) => new Set(ids).size === ids.length, "Duplicate interests.")
       .optional(),
-    maxDistanceKm: z.null().optional(),
     verifiedOnly: z.literal(true).optional(),
   })
   .strict()

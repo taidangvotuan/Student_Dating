@@ -166,6 +166,9 @@ try {
   const initial = await api(a.token, '/account/status', 200);
   assert.equal(initial.enrolled, false);
   await api(a.token, '/profile', 403);
+  for (const path of ['/users/me', '/users/verification']) {
+    await api(a.token, path, 403);
+  }
   await api(a.token, '/account/enroll', 403, {
     studentNumber: b.studentNumber,
   });
@@ -180,6 +183,45 @@ try {
   await api(a.token, '/account/enroll', 200, {
     studentNumber: a.studentNumber,
   });
+  for (const path of ['/users/me', '/users/verification']) {
+    assert.deepEqual(await api(a.token, path, 200), {
+      id: a.id,
+      role: 'USER',
+      emailVerified: true,
+    });
+  }
+  await api(a.token, '/users/verification', 404, {
+    cardUrl: 'https://example.com/card.jpg',
+  });
+  for (const path of ['/profile/preferences', '/discovery/criteria']) {
+    await api(a.token, path, 422, { minAge: 18, maxDistanceKm: null }, 'PUT');
+    const criteria = await api(
+      a.token,
+      path,
+      200,
+      {
+        minAge: 19,
+        preferredGender: 'Nu',
+        preferredFaculty: 'FIT',
+        preferredCohort: '2022',
+        verifiedOnly: true,
+      },
+      'PUT'
+    );
+    assert.equal(criteria.minAge, 19);
+    assert.equal(criteria.preferredGender, 'Nu');
+    assert.equal(criteria.preferredFaculty, 'FIT');
+    assert.equal(criteria.preferredCohort, '2022');
+    assert.equal(criteria.verifiedOnly, true);
+    assert.equal(Object.hasOwn(criteria, 'maxDistanceKm'), false);
+  }
+  const criteria = await api(a.token, '/discovery/criteria', 200);
+  assert.equal(Object.hasOwn(criteria, 'maxDistanceKm'), false);
+  const profile = await api(a.token, '/profile', 200);
+  assert.ok(
+    profile.searchPreference && typeof profile.searchPreference === 'object'
+  );
+  assert.equal(Object.hasOwn(profile.searchPreference, 'maxDistanceKm'), false);
   await api(
     a.token,
     '/profile',

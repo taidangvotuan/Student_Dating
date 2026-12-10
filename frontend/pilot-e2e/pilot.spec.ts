@@ -1305,6 +1305,9 @@ test("discovery validates and persists criteria, lets a user skip or block, and 
   await expect(
     page.getByRole("heading", { name: /^Bạn An[ ,]+22/ }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: "Đã xác minh sinh viên UIT", exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Bộ lọc", exact: true }).click();
   const filters = page.getByRole("dialog");
   await filters.getByLabel("Tuổi tối thiểu").fill("25");
@@ -2508,7 +2511,10 @@ for (const role of ["USER", "ADMIN"] as const) {
     await signIn(page);
     if (role === "USER") {
       await expect(
-        page.getByRole("heading", { name: "Xác nhận sinh viên UIT" }),
+        page.getByRole("heading", { name: "Xác minh sinh viên UIT" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Xác minh MSSV", exact: true }),
       ).toBeVisible();
       await expect(
         page.getByRole("link", { name: "Quản trị", exact: true }),
@@ -2519,7 +2525,7 @@ for (const role of ["USER", "ADMIN"] as const) {
         page.getByRole("heading", { name: "Quản trị", exact: true }),
       ).toBeVisible();
       await expect(
-        page.getByRole("heading", { name: "Xác nhận sinh viên UIT" }),
+        page.getByRole("heading", { name: "Xác minh sinh viên UIT" }),
       ).toHaveCount(0);
     }
   });
@@ -2556,6 +2562,9 @@ for (const width of [390, 1440]) {
     await navigation
       .getByRole("link", { name: "Đã thích", exact: true })
       .click();
+    await expect(
+      page.getByRole("img", { name: "Đã xác minh sinh viên UIT", exact: true }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Xem hồ sơ Bạn An" }).click();
     const profile = page.getByRole("dialog", { name: "Hồ sơ đã thích" });
     await expect(profile).toContainText("Mình thích đọc sách");

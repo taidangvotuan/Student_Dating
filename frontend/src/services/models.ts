@@ -30,7 +30,6 @@ export type Profile = z.infer<typeof profileSchema>;
 export type Preferences = z.infer<typeof preferencesSchema>;
 export interface Candidate extends Profile {
   verified: boolean;
-  distanceKm: number;
   likedMe: boolean;
 }
 

@@ -26,7 +26,6 @@ export function createProfileService(repository: ProfileRepository) {
       ...profile,
       searchPreference: profile.searchPreference && {
         ...profile.searchPreference,
-        maxDistanceKm: null,
         verifiedOnly: true,
       },
     };
@@ -90,7 +89,6 @@ export function createProfileService(repository: ProfileRepository) {
 
     const preferences = await repository.upsertPreferences(studentId, {
       ...body,
-      maxDistanceKm: null,
       verifiedOnly: true,
     });
     logger.info('[Profile Service] Upsert preferences success', {

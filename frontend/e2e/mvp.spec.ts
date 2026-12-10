@@ -204,6 +204,9 @@ test("discovery swipe keeps a short drag, likes right and skips left", async ({
 }, info) => {
   await demo(page);
   const card = page.locator(".swipe-card");
+  await expect(
+    card.getByRole("img", { name: "Đã xác minh MSSV", exact: true }),
+  ).toBeVisible();
   const touch = info.project.name === "mobile";
   const first = await card.boundingBox();
   await dragCard(page, 0, touch, 90);
@@ -535,6 +538,12 @@ test("block cancellation, keyboard focus, filtering and exhausted discovery", as
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(details).toBeFocused();
   await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+  await expect(
+    page.getByRole("checkbox", {
+      name: "Chỉ hiện hồ sơ đã xác minh MSSV",
+      exact: true,
+    }),
+  ).toBeVisible();
   await page.getByLabel("Tuổi tối thiểu").fill("24");
   await page.getByLabel("Tuổi tối đa").fill("18");
   await page.getByRole("button", { name: "Áp dụng bộ lọc" }).click();

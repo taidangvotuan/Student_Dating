@@ -90,10 +90,13 @@ describe('Profile Module', () => {
 
   describe('UpdatePreferencesSchema Validation', () => {
     it('rejects a distance limit and disabling verified profiles', () => {
-      assert.equal(
-        UpdatePreferencesSchema.safeParse({ maxDistanceKm: 20 }).success,
-        false
-      );
+      for (const maxDistanceKm of [null, 20]) {
+        assert.equal(
+          UpdatePreferencesSchema.safeParse({ minAge: 18, maxDistanceKm })
+            .success,
+          false
+        );
+      }
       assert.equal(
         UpdatePreferencesSchema.safeParse({ verifiedOnly: false }).success,
         false
@@ -105,7 +108,6 @@ describe('Profile Module', () => {
         minAge: 18,
         maxAge: 25,
         preferredGender: 'Nu',
-        maxDistanceKm: null,
         verifiedOnly: true,
       });
       assert.equal(result.success, true);

@@ -79,7 +79,7 @@ export function Likes() {
                             <BadgeCheck
                               size={17}
                               role="img"
-                              aria-label="Đã xác minh"
+                              aria-label="Đã xác minh sinh viên UIT"
                             />
                           )}
                         </div>
