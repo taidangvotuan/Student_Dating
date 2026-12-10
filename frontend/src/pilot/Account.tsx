@@ -71,7 +71,7 @@ export function AccountGate({ account }: { account: AccountData }) {
           {account.deactivated
             ? "Kích hoạt lại tài khoản"
             : !account.enrolled
-              ? "Xác nhận sinh viên UIT"
+              ? "Xác minh sinh viên UIT"
               : "Tài khoản đang bị hạn chế"}
         </h1>
         <p style={{ margin: 0, color: "var(--ink-soft)", lineHeight: 1.55 }}>
@@ -106,7 +106,7 @@ export function AccountGate({ account }: { account: AccountData }) {
               />
             )}
             <Button type="submit" disabled={busy}>
-              {account.deactivated ? "Kích hoạt lại" : "Xác nhận MSSV"}
+              {account.deactivated ? "Kích hoạt lại" : "Xác minh MSSV"}
             </Button>
           </form>
         )}

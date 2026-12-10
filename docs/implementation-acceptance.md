@@ -19,16 +19,20 @@ Ngày thực hiện: 03/12/2026. Mã nguồn: `student-dating-pilot`; không s�
 | UI/prototype | Ba vai trò, OTP, khôi phục mật khẩu, hồ sơ và ảnh, quản trị và kiểm duyệt, kết nối lại và chặn | 19 unit test frontend, 25 bài browser pilot giả lập, 12 bài browser demo |
 | Staging | Render Blueprint, Supabase config/email template, CI, bootstrap/rollback runbook | Cấu hình chuẩn bị; hosting/SMTP thật chưa xác minh |
 
-## Kết quả đã quan sát
+## Kết quả đã quan sát ngày 03/12/2026
 
 - Backend: `NODE_ENV=test npm test` **180/180 PASS**, build và Prisma schema validation PASS.
 - Frontend lint, typecheck và build PASS. 19 unit test, 25 bài browser pilot giả lập và 12 bài browser demo desktop/mobile PASS.
-- SQL: `admin_operations`, `core_identity_profiles`, `pilot_admission`, `pilot_operations`, `reports_public`, `verifications_public` PASS.
+- SQL ngày 03/12: `admin_operations`, `core_identity_profiles`, `pilot_admission`, `pilot_operations`, `reports_public`, `verifications_public` PASS trên chuỗi migration tại thời điểm đó.
 - Fresh install: cả15 migration PASS. Upgrade: reset tới20261129000300, tạo legacy account/match/chat/message, áp dụng3 migration mới, assertions bảo toàn dữ liệu PASS; bio cũ chuyển pending, không tự public identity.
 - Real core acceptance: Supabase Auth, OTP Mailpit6digits, enrollment, password AMR, Storage và assigned reviewer media PASS.
 - Real admin acceptance:20 kiểm tra PASS, gồm claim/review đồng thời, snapshot sau recall,5000 dòng roster,10 analytics, revoke, expiry/ban, boundary giờ Việt Nam.
 - Real matching acceptance:7 tests PASS; lifecycle-race acceptance PASS với `pg_blocking_pids` xác nhận giao dịch gửi đang chờ khóa trước khi deactivation commit.
 - Browser thật **1/1 PASS** với bốn tài khoản, từ đăng nhập và duyệt hồ sơ đến ghép đôi, thông báo, chat hai chiều, mất mạng và đồng bộ lại, báo cáo, tạm khóa, khôi phục và chặn. Lượt cuối chạy trong 34,8 giây.
+
+## Schema đích sau CR-08 và CR-10
+
+Xác minh sinh viên dựa trên MSSV liên kết với roster UIT đang hoạt động sau khi xác nhận email bằng OTP. Migration `20261209000000_remove_gps_and_legacy_card_verification.sql` loại bỏ dữ liệu GPS, cột khoảng cách và luồng lưu hồ sơ xác minh thẻ. Suite `roster_verification_schema.sql` thay suite xác minh thẻ trong chuỗi kiểm thử hiện hành. Kết quả SQL ngày 03/12 áp dụng cho schema lịch sử. Kết quả chạy suite mới sau migration dọn dẹp chưa được xác minh trong Batch 2.
 
 ## Môi trường và tái chạy
 

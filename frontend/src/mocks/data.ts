@@ -65,7 +65,6 @@ export const candidates: Candidate[] = [
     interests: ["Cà phê", "Nhiếp ảnh", "Du lịch"],
     connectionGoal: "Làm quen, hợp thì tiến xa",
     verified: true,
-    distanceKm: 2,
     likedMe: false,
   },
   {
@@ -81,7 +80,6 @@ export const candidates: Candidate[] = [
     interests: ["Thiết kế", "Âm nhạc", "Cà phê"],
     connectionGoal: "Mối quan hệ nghiêm túc",
     verified: true,
-    distanceKm: 3,
     likedMe: true,
   },
   {
@@ -96,7 +94,6 @@ export const candidates: Candidate[] = [
     interests: ["Chạy bộ", "Đọc sách", "Nhiếp ảnh"],
     connectionGoal: "Tìm người đồng hành lâu dài",
     verified: true,
-    distanceKm: 4,
     likedMe: false,
   },
   {
@@ -112,7 +109,6 @@ export const candidates: Candidate[] = [
     interests: ["Điện ảnh", "Nấu ăn", "Du lịch"],
     connectionGoal: "Bắt đầu từ những buổi trò chuyện tự nhiên",
     verified: false,
-    distanceKm: 6,
     likedMe: true,
   },
 ];

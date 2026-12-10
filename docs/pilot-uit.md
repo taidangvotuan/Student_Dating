@@ -11,7 +11,7 @@ Current deployment and acceptance procedure: [staging runbook](staging-runbook.m
 
 ## Control admissions
 
-Signups start closed. Import trusted MSSV–email records using Admin roster CSV dry-run/import. Student enrollment requires this exact mapping and confirmed email; staff bootstrap invitations use `student_private.pilot_invitations`. Open and pause signup with the following respective statements.
+Signups start closed. Import trusted MSSV–email records into `student_private.student_roster` using Admin roster CSV dry-run/import. Students confirm the six-digit email OTP, then verify their MSSV against the active roster. Successful enrollment creates a link in `student_private.student_identities`. Staff bootstrap invitations use `student_private.pilot_invitations`. Open and pause signup with the following statements.
 
 ```sql
 update student_private.pilot_settings set signups_open = true where singleton;
@@ -22,10 +22,10 @@ Pause keeps existing participants active. Student eligibility requires an active
 
 ## Staging acceptance
 
-- Use two distinct confirmed, roster-enrolled UIT accounts and a moderator. Verify refusal for an unrelated domain, uninvited email, under-18 birth date, and unconfirmed email. Verify that discovery shows only eligible profiles and omits distance.
+- Use two distinct roster-enrolled UIT accounts and a moderator. Verify refusal for an unrelated domain, a student email absent from the active roster, an underage student, an unconfirmed email and a mismatched MSSV. Verify that **Khám phá** and **Đã thích** show the **Đã xác minh sinh viên UIT** badge for eligible profiles. Check that discovery requests and results omit GPS and distance fields.
 - On desktop and mobile, complete profiles, like from both accounts, open the one resulting conversation, exchange messages, and follow a notification. Repeat with parallel likes and after restarting the backend with queued matching work. Disconnect Socket.IO, change state from another client, and check REST synchronization on reconnect.
 - Try reading a conversation with a third account. Block from one participant and check discovery, likes and message sends from both sides. Submit a report without an attachment. Verify ordinary users cannot review it. Apply a suspension, check REST and realtime access, then restore with an admin and check the audit row.
-- Rehearse closing signup and verify a new invited email is rejected while existing accounts remain eligible.
+- Rehearse closing signup and verify a new roster email is rejected while existing enrolled accounts remain eligible.
 
 ## Pilot operations
 

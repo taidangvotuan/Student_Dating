@@ -114,12 +114,6 @@ export interface NotificationService {
     studentAId: string,
     studentBId: string,
   ): Promise<string>;
-  notifyVerificationReviewed(
-    studentId: string,
-    status: "DA_XAC_THUC" | "TU_CHOI",
-    rejectionReason?: string,
-  ): Promise<string>;
-  notifyVerificationSubmitted(studentId: string): Promise<string>;
   notifyReportSubmitted(reporterId: string): Promise<string>;
   notifyReportReviewed(
     reporterId: string,
@@ -257,30 +251,6 @@ export function createNotificationService(
     });
   }
 
-  async function notifyVerificationReviewed(
-    studentId: string,
-    status: "DA_XAC_THUC" | "TU_CHOI",
-    rejectionReason?: string,
-  ): Promise<string> {
-    return createNotification({
-      type:
-        status === "DA_XAC_THUC"
-          ? NotificationType.XAC_THUC_DUYET
-          : NotificationType.XAC_THUC_TU_CHOI,
-      recipientIds: [studentId],
-      ...(rejectionReason ? { metadata: { rejectionReason } } : {}),
-    });
-  }
-
-  async function notifyVerificationSubmitted(
-    studentId: string,
-  ): Promise<string> {
-    return createNotification({
-      type: NotificationType.XAC_THUC_CHO_DUYET,
-      recipientIds: [studentId],
-    });
-  }
-
   async function notifyReportSubmitted(reporterId: string): Promise<string> {
     return createNotification({
       type: NotificationType.BAO_CAO_TIEP_NHAN,
@@ -321,8 +291,6 @@ export function createNotificationService(
     createNotification,
     notifyMatchCreated,
     notifyMatchCancelled,
-    notifyVerificationReviewed,
-    notifyVerificationSubmitted,
     notifyReportSubmitted,
     notifyReportReviewed,
     notifyNewMessage,

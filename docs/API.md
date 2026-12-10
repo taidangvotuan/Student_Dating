@@ -147,7 +147,7 @@ All `/api/profile` endpoints require `Authorization: Bearer <token>`.
 
 ### `GET /api/profile`
 
-Retrieve the authenticated user's profile. The response contains profile fields directly under `data`, including `studentId`, `fullName`, `birthDate`, and `visibility`. Joined interests are in `profileInterests[].interest`, preferences are in `searchPreference` (nullable), and account status is in `student.accountStatus`. Read email verification through `GET /api/users/me`.
+Retrieve the authenticated user's profile. The response contains profile fields directly under `data`, including `studentId`, `fullName`, `birthDate`, and `visibility`. Joined interests are in `profileInterests[].interest`, preferences are in `searchPreference` (nullable), and account status is in `student.accountStatus`. Read MSSV enrollment through `GET /api/account/status`.
 
 ---
 
@@ -229,7 +229,6 @@ Upsert the authenticated user's search preferences.
 | `maxAge` | `number` | ≤ 100 |
 | `preferredGender` | `string \| null` | Free text or null |
 | `preferredFaculty` | `string \| null` | Free text or null |
-| `maxDistanceKm` | `null` | Optional and disabled during the pilot |
 | `verifiedOnly` | `true` | Optional, always enabled |
 
 ```json
@@ -238,7 +237,6 @@ Upsert the authenticated user's search preferences.
   "maxAge": 25,
   "preferredGender": "Nữ",
   "preferredFaculty": null,
-  "maxDistanceKm": null,
   "verifiedOnly": true
 }
 ```
@@ -253,20 +251,21 @@ Upsert the authenticated user's search preferences.
 
 ---
 
-Discovery only returns eligible, email-verified profiles. Age, gender, faculty, cohort and selected interests are strict filters. Every selected interest must be public and active. Ranking counts shared public interests with stable student-ID tie-breaks. Hidden fields are null; hidden ages participate only in the default 18–100 range. Results include `verified`. Distance is disabled during the pilot.
+Discovery returns eligible, published profiles. The `verified` badge reflects the student identity linked by MSSV enrollment to an active roster record matching the confirmed UIT email. The outgoing likes endpoint uses the same public profile projection and verification flag. Age, gender, faculty, cohort and selected interests are strict filters. Every selected interest must be public and active. Ranking counts shared public interests with stable student-ID tie-breaks. Hidden fields are null. Hidden ages participate only in the default 18–100 range.
 
 ### `GET /api/discovery/criteria`
 
 Get the authenticated user's discovery search criteria. If no criteria have
-been saved yet, defaults are returned (`minAge: 18`, `maxAge: 100`,
-`maxDistanceKm: null`, `verifiedOnly: true`).
+been saved yet, the defaults are `minAge: 18`, `maxAge: 100`,
+`preferredGender: null`, `preferredFaculty: null`, `preferredCohort: null`,
+`interestIds: []` and `verifiedOnly: true`.
 
 ### `PUT /api/discovery/criteria`
 
 Update one or more discovery criteria. Omitted fields remain unchanged; nullable
-filters (`preferredGender`, `preferredFaculty`, and `maxDistanceKm`) can be
-cleared by sending `null`. The effective minimum age cannot exceed the maximum
-age.
+filters (`preferredGender`, `preferredFaculty` and `preferredCohort`) can be
+cleared by sending `null`. Send an empty `interestIds` array to clear the interest
+filter. The effective minimum age cannot exceed the maximum age.
 
 **Request Body:**
 ```json
@@ -275,7 +274,6 @@ age.
   "maxAge": 25,
   "preferredGender": "Nữ",
   "preferredFaculty": null,
-  "maxDistanceKm": null,
   "verifiedOnly": true
 }
 ```
@@ -755,7 +753,27 @@ Returns `404` if the notification does not exist or does not belong to the authe
 
 ## User Endpoints
 
-`GET /api/users/me` and `GET /api/users/verification` return the authenticated participant's `id`, `role` and `emailVerified`. Document submission and document review are disabled for the pilot.
+### `GET /api/users/me`
+### `GET /api/users/verification`
+
+Both routes require an eligible pilot account and return the same `200` payload.
+
+```json
+{
+  "status": "success",
+  "data": {
+    "id": "uuid",
+    "role": "USER",
+    "emailVerified": true
+  }
+}
+```
+
+`id` is the caller's student/account UUID, `role` is the database-assigned role
+(`USER`, `MODERATOR` or `ADMIN`), and `emailVerified` reports the Supabase Auth
+email confirmation required for access. For MSSV enrollment, read `enrolled`
+and `identity` from `GET /api/account/status` and submit `studentNumber` to
+`POST /api/account/enroll`.
 
 `GET /api/users/pilot/operations` requires a moderator or admin and returns aggregate counts for pending and retrying match jobs and reports overdue for an initial response.
 
@@ -849,17 +867,19 @@ Assigned moderator/admin only. Supply the previous `updatedAt` ISO string as `ve
 |------|--------|
 | `AccountStatus` | `HOAT_DONG`, `TAM_KHOA`, `KHOA_VINH_VIEN` |
 | `ProfileVisibility` | `CON_HOAT_DONG`, `BI_AN`, `BI_KHOA`, `NGUNG_SU_DUNG` |
-| `VerificationStatus` | `CHUA_XAC_THUC`, `CHO_DUYET`, `DA_XAC_THUC`, `TU_CHOI` |
 | `InteractionKind` | `THICH`, `BO_QUA` |
 | `MatchStatus` | `DA_GHEP_DOI`, `DANG_HOAT_DONG`, `DA_HUY` |
 | `ConversationStatus` | `HOAT_DONG`, `KHONG_HOAT_DONG` |
 | `MessageStatus` | `DA_GUI`, `DA_XOA` |
-| `NotificationType` | `GHEP_DOI`, `HUY_GHEP_DOI`, `TIN_NHAN_MOI`, `XAC_THUC_DUYET`, `XAC_THUC_TU_CHOI` |
+| `NotificationType` | `GHEP_DOI`, `HUY_GHEP_DOI`, `TIN_NHAN_MOI`, `XAC_THUC_CHO_DUYET`, `XAC_THUC_DUYET`, `XAC_THUC_TU_CHOI` |
 | `NotificationStatus` | `CHUA_DOC`, `DA_DOC` |
 | `UserRole` | `USER`, `MODERATOR`, `ADMIN` |
 | `ReportReasonCategory` | `QUAY_ROI`, `NOI_DUNG_KHONG_PHU_HOP`, `LUA_DAO`, `GIAO_MAO`, `SPAM`, `KHAC` |
 | `ReportStatus` | `CHO_DUYET`, `DANG_XU_LY`, `DA_XU_LY`, `BAC_BO` |
 
+`XAC_THUC_CHO_DUYET`, `XAC_THUC_DUYET` and `XAC_THUC_TU_CHOI` are read-only
+types for historical notification records. MSSV enrollment creates no card
+verification notifications.
 
 ## Account, moderation and administration additions (December 2026)
 

@@ -55,7 +55,10 @@ export interface NotificationPageResult {
 }
 
 export interface CreateNotificationInput {
-  readonly type: NotificationType;
+  readonly type: Exclude<
+    NotificationType,
+    'XAC_THUC_CHO_DUYET' | 'XAC_THUC_DUYET' | 'XAC_THUC_TU_CHOI'
+  >;
   readonly recipientIds: readonly string[];
   readonly actorId?: string;
   readonly matchId?: string;
@@ -96,18 +99,18 @@ export function formatNotificationText(
         };
       case 'XAC_THUC_DUYET':
         return {
-          title: 'Student Verification Approved',
-          body: 'Your student verification has been approved.',
+          title: 'Past Verification Approved',
+          body: 'A previous student verification request was approved.',
         };
       case 'XAC_THUC_TU_CHOI':
         return {
-          title: 'Student Verification Rejected',
-          body: 'Your student verification was rejected. Please review requirements and try again.',
+          title: 'Past Verification Rejected',
+          body: 'A previous student verification request was rejected.',
         };
       case 'XAC_THUC_CHO_DUYET':
         return {
-          title: 'Student Verification Submitted',
-          body: 'Your student verification is waiting for moderator review.',
+          title: 'Past Verification Submitted',
+          body: 'A previous student verification request was received for review.',
         };
       case 'BAO_CAO_TIEP_NHAN':
         return {
@@ -145,18 +148,18 @@ export function formatNotificationText(
       };
     case 'XAC_THUC_DUYET':
       return {
-        title: 'Xác thực thành công',
-        body: 'Thẻ sinh viên của bạn đã được phê duyệt thành công.',
+        title: 'Đã duyệt yêu cầu xác thực trước đây',
+        body: 'Một yêu cầu xác thực sinh viên trước đây đã được duyệt.',
       };
     case 'XAC_THUC_TU_CHOI':
       return {
-        title: 'Xác thực bị từ chối',
-        body: 'Yêu cầu xác thực thẻ sinh viên của bạn đã bị từ chối.',
+        title: 'Đã từ chối yêu cầu xác thực trước đây',
+        body: 'Một yêu cầu xác thực sinh viên trước đây đã bị từ chối.',
       };
     case 'XAC_THUC_CHO_DUYET':
       return {
-        title: 'Đã gửi yêu cầu xác thực',
-        body: 'Yêu cầu xác thực thẻ sinh viên của bạn đang chờ kiểm duyệt.',
+        title: 'Đã tiếp nhận yêu cầu xác thực trước đây',
+        body: 'Một yêu cầu xác thực sinh viên trước đây đã được tiếp nhận để xét duyệt.',
       };
     case 'BAO_CAO_TIEP_NHAN':
       return {

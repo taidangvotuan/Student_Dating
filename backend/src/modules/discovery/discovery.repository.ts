@@ -29,7 +29,6 @@ const defaultSearchCriteria: DiscoverySearchCriteria = {
   maxAge: 100,
   preferredGender: null,
   preferredFaculty: null,
-  maxDistanceKm: null,
   verifiedOnly: true,
   preferredCohort: null,
   interestIds: [],
@@ -49,7 +48,6 @@ function toDiscoverySearchCriteria(
         maxAge: preference.maxAge,
         preferredGender: preference.preferredGender,
         preferredFaculty: preference.preferredFaculty,
-        maxDistanceKm: null,
         verifiedOnly: true,
       }
     : defaultSearchCriteria;

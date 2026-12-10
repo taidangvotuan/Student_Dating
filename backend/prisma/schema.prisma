@@ -24,15 +24,6 @@ enum AccountStatus {
   @@schema("public")
 }
 
-enum VerificationStatus {
-  CHUA_XAC_THUC
-  CHO_DUYET
-  DA_XAC_THUC
-  TU_CHOI
-
-  @@schema("public")
-}
-
 enum ReportReasonCategory {
   QUAY_ROI
   NOI_DUNG_KHONG_PHU_HOP
@@ -102,7 +93,6 @@ model Student {
   updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   userRole               UserRoleAssignment?
   profile                Profile?
-  verification           Verification?
   reportsCreated         Report[]               @relation("ReportReporter")
   reportsAgainst         Report[]               @relation("ReportReportedStudent")
   reportReviews          ReportHistory[]        @relation("ReportReviewer")
@@ -122,28 +112,6 @@ model UserRoleAssignment {
   student   Student  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_roles")
-  @@schema("public")
-}
-
-/// Student verification status and documents in public schema.
-model Verification {
-  studentId        String             @id @map("student_id") @db.Uuid
-  studentNumber    String?            @map("student_number")
-  universityName   String?            @map("university_name")
-  cardStoragePath  String?            @map("card_storage_path")
-  status           VerificationStatus @default(CHUA_XAC_THUC)
-  reviewerId       String?            @map("reviewer_id") @db.Uuid
-  rejectionReason  String?            @map("rejection_reason")
-  submittedAt      DateTime?          @map("submitted_at") @db.Timestamptz
-  reviewedAt       DateTime?          @map("reviewed_at") @db.Timestamptz
-  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  student          Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
-
-  @@unique([universityName, studentNumber])
-  @@index([reviewerId], map: "verifications_reviewer_id_idx")
-  @@index([status, submittedAt], map: "verifications_status_submitted_at_idx")
-  @@map("verifications")
   @@schema("public")
 }
 
@@ -220,7 +188,6 @@ model Profile {
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   student               Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  location              ProfileLocation?
   searchPreference      SearchPreference?
   profileInterests      ProfileInterest[]
   initiatedInteractions Interaction[]      @relation("ActorInteractions")
@@ -234,18 +201,6 @@ model Profile {
 
   @@map("profiles")
   @@schema("public")
-}
-
-/// Profile coordinates stay private to server-side services.
-model ProfileLocation {
-  studentId String   @id @map("student_id") @db.Uuid
-  latitude  Float
-  longitude Float
-  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  profile   Profile  @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
-
-  @@map("profile_locations")
-  @@schema("student_private")
 }
 
 /// Global interest tags available for profiles.
@@ -283,7 +238,6 @@ model SearchPreference {
   maxAge           Int      @default(100) @map("max_age") @db.SmallInt
   preferredGender  String?  @map("preferred_gender")
   preferredFaculty String?  @map("preferred_faculty")
-  maxDistanceKm    Int?     @map("max_distance_km")
   verifiedOnly     Boolean  @default(true) @map("verified_only")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz

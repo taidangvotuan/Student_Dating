@@ -27,7 +27,7 @@ export default function ProfileCard({
                   size={17}
                   role="img"
                   className="candidate-verified-icon"
-                  aria-label="Đã xác minh email sinh viên"
+                  aria-label="Đã xác minh MSSV"
                 />
               )}
             </h2>
