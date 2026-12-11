@@ -113,6 +113,7 @@ const revisionSchema = z.object({
   version: z.number(),
   bio: nullableString,
   avatarAssetId: z.string().nullable(),
+  avatarModerationHidden: z.boolean().default(false),
   status: z.string(),
   reason: nullableString,
 });
@@ -206,7 +207,9 @@ export const conversationSchema = z.object({
   participant: z.object({ id: z.string(), fullName: z.string() }),
   latestMessage: messageSchema.nullable(),
   unreadCount: z.number(),
+  lastReadMessageId: z.string().nullable().default(null),
   otherLastReadAt: z.string().nullable().default(null),
+  otherLastReadMessageId: z.string().nullable().default(null),
 });
 export const conversationResponse = payload(conversationSchema);
 export const blocksResponse = payload(

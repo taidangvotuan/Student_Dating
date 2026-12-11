@@ -1,6 +1,8 @@
 begin;
 set local plpgsql.check_asserts=on;
 do $$
+declare
+ violated_constraint text;
 begin
  assert (select count(*)=2 from public.students where id in ('91000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000002')), 'Upgrade must preserve account IDs';
  assert (select count(*)=2 from student_private.profile_revisions where student_id in ('91000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000002') and status='PENDING' and bio='Legacy content awaiting review'), 'Legacy bios must become pending drafts';
@@ -32,6 +34,21 @@ begin
  assert student_private.public_profile('91000000-0000-4000-8000-000000000001')->>'bio' is null, 'Unreviewed legacy bio must remain private';
  assert student_private.public_profile('91000000-0000-4000-8000-000000000001')->>'fullName'='Sinh viên UIT', 'Upgrade must not publish legacy legal names';
  assert (select body='Preserve this synthetic history' from public.messages where id='94000000-0000-4000-8000-000000000001'), 'Messages must survive upgrade';
+ assert (select body=repeat('x',1001) from public.messages where id='94000000-0000-4000-8000-000000000002'), 'Long legacy messages must survive upgrade';
+ insert into public.messages(conversation_id,sender_id,body)
+ values ('93000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000001',repeat('x',1000));
+ begin
+   insert into public.messages(conversation_id,sender_id,body)
+   values ('93000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000001',repeat('x',1001));
+   raise exception 'New messages must be limited to 1000 characters';
+ exception when check_violation then
+   get stacked diagnostics violated_constraint = constraint_name;
+   assert violated_constraint='messages_body_max_1000', 'Expected the new message length constraint';
+ end;
+ update public.messages set body=null,status='DA_XOA',deleted_at=now()
+ where id='94000000-0000-4000-8000-000000000002';
+ assert (select status='DA_XOA' and body is null and deleted_at is not null
+   from public.messages where id='94000000-0000-4000-8000-000000000002'), 'Long legacy messages must remain recallable';
  assert (select match_id='92000000-0000-4000-8000-000000000001' from public.conversations where id='93000000-0000-4000-8000-000000000001'), 'Conversation and match identity must survive upgrade';
  assert not exists(select 1 from student_private.activity_events where kind='MESSAGE' and resource_id='94000000-0000-4000-8000-000000000001'), 'Historical events must not be fabricated by upgrade';
 end $$;

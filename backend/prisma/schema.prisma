@@ -322,6 +322,7 @@ model Message {
   deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz
   conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender         Profile       @relation(fields: [senderId], references: [studentId], onDelete: Cascade)
+  readMarkers    ConversationRead[]
 
   @@index([conversationId, sentAt(sort: Desc), id(sort: Desc)], map: "messages_conversation_sent_idx")
   @@index([senderId], map: "messages_sender_id_idx")
@@ -329,16 +330,19 @@ model Message {
   @@schema("public")
 }
 
-/// Tracks the last read timestamp for each participant in a conversation.
+/// Tracks the last incoming message read by each conversation participant.
 model ConversationRead {
-  conversationId String       @map("conversation_id") @db.Uuid
-  studentId      String       @map("student_id") @db.Uuid
-  lastReadAt     DateTime     @default(now()) @map("last_read_at") @db.Timestamptz
-  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  student        Profile      @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
+  conversationId    String       @map("conversation_id") @db.Uuid
+  studentId         String       @map("student_id") @db.Uuid
+  lastReadAt        DateTime     @default(now()) @map("last_read_at") @db.Timestamptz
+  lastReadMessageId String?      @map("last_read_message_id") @db.Uuid
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  student           Profile      @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
+  lastReadMessage   Message?     @relation(fields: [lastReadMessageId], references: [id], onDelete: SetNull)
 
   @@id([conversationId, studentId])
   @@index([studentId], map: "conversation_reads_student_id_idx")
+  @@index([lastReadMessageId], map: "conversation_reads_last_read_message_id_idx")
   @@map("conversation_reads")
   @@schema("public")
 }

@@ -152,8 +152,8 @@ export function createChatService(
       return result.message;
     },
 
-    async markRead(studentId: string, conversationId: string) {
-      const marker = await repository.markRead(studentId, conversationId);
+    async markRead(studentId: string, conversationId: string, messageId: string) {
+      const marker = await repository.markRead(studentId, conversationId, messageId);
       if (!marker) {
         throw new AppError(404, 'Conversation not found.');
       }
@@ -165,6 +165,7 @@ export function createChatService(
               conversationId: marker.conversationId,
               readerId: marker.studentId,
               lastReadAt: marker.lastReadAt.toISOString(),
+              lastReadMessageId: marker.lastReadMessageId,
             },
           });
         }

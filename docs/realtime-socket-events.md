@@ -52,7 +52,7 @@ there is no additional `{ event, data }` envelope. Timestamp fields are ISO
 |---|---|---|
 | `chat.message.created` | Other conversation participant | A message has been persisted by the send-message REST endpoint. |
 | `chat.message.deleted` | Other conversation participant | A message has been successfully deleted by its author. Repeating a delete does not emit another event. |
-| `chat.conversation.read` | Other conversation participant | A participant's read marker has been saved. This is a conversation-level receipt, not a list of message IDs. |
+| `chat.conversation.read` | Other conversation participant | A participant's read marker advanced to an incoming message. |
 | `matching.match.created` | Both matched participants | The match is created/reactivated and its conversation is activated. |
 | `matching.match.cancelled` | Both participants | One or more matches are cancelled. |
 
@@ -98,14 +98,15 @@ The recipient can replace the matching message with a tombstone (`body: null`,
 
 ### `chat.conversation.read`
 
-This receipt reports the reader and the server timestamp of the updated
-conversation read marker. It does not identify individual messages.
+This receipt reports the reader and the last acknowledged message's send time
+and ID. Compare both fields when two messages share a timestamp.
 
 ```json
 {
   "conversationId": "conversation-uuid",
   "readerId": "student-uuid",
-  "lastReadAt": "2026-11-06T09:10:00.000Z"
+  "lastReadAt": "2026-11-06T09:10:00.000Z",
+  "lastReadMessageId": "message-uuid"
 }
 ```
 

@@ -3,6 +3,7 @@ import {
   ChatMessageSchema,
   ConversationPageQuerySchema,
   ConversationParamsSchema,
+  MarkChatReadSchema,
   MessagePageQuerySchema,
   MessageParamsSchema,
 } from './chat.schemas.js';
@@ -84,7 +85,8 @@ export function createChatController(
     async markRead(req: Request, res: Response, next: NextFunction): Promise<void> {
       try {
         const { conversationId } = ConversationParamsSchema.parse(req.params);
-        const marker = await service.markRead(req.user!.id, conversationId);
+        const { messageId } = MarkChatReadSchema.parse(req.body);
+        const marker = await service.markRead(req.user!.id, conversationId, messageId);
         res.status(200).json({ status: 'success', data: marker });
       } catch (error) {
         next(error);

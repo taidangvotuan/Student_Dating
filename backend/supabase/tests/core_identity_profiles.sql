@@ -12,6 +12,8 @@ declare
   approved uuid;
   pending uuid;
   image_id uuid := gen_random_uuid();
+  shown_image uuid := gen_random_uuid();
+  replacement_image uuid := gen_random_uuid();
   projection jsonb;
   relation_name text;
   role_name text;
@@ -76,6 +78,29 @@ begin
   update student_private.profile_settings set moderation_hidden=true where student_id=student;
   assert not student_private.is_profile_published(student) and student_private.public_profile(student)->>'bio' is null, 'Moderator hide must redact editorial content';
   update student_private.profile_settings set moderation_hidden=false where student_id=student;
+
+  insert into student_private.media_assets(id,owner_id,object_path,content_type,finalized_at,size_bytes)
+    values(shown_image,student,student::text||'/shown.png','image/png',now(),68),
+      (replacement_image,student,student::text||'/replacement.png','image/png',now(),68);
+  update student_private.profile_revisions set status='REJECTED' where id=pending;
+  insert into student_private.profile_revisions(student_id,bio,avatar_asset_id,version)
+    values(student,'Public bio with portrait',shown_image,3) returning id into approved;
+  update student_private.profile_revisions set status='APPROVED' where id=approved;
+  update student_private.profile_settings set approved_revision_id=approved where student_id=student;
+  assert student_private.public_profile(student)->>'avatarAssetId'=shown_image::text, 'Approved portrait is public';
+
+  update student_private.media_assets set moderation_hidden=true where id=shown_image;
+  projection:=student_private.public_profile(student);
+  assert student_private.is_profile_published(student) and projection->>'bio'='Public bio with portrait'
+    and projection->>'avatarAssetId' is null, 'Image-only moderation must preserve profile and bio';
+
+  insert into student_private.profile_revisions(student_id,bio,avatar_asset_id,version)
+    values(student,'Public bio with portrait',replacement_image,4) returning id into pending;
+  assert student_private.public_profile(student)->>'avatarAssetId' is null, 'Replacement portrait must wait for manual approval';
+  update student_private.profile_revisions set status='APPROVED' where id=pending;
+  update student_private.profile_settings set approved_revision_id=pending where student_id=student;
+  assert student_private.public_profile(student)->>'avatarAssetId'=replacement_image::text, 'Approved replacement is public';
+
   insert into student_private.account_controls(student_id,deactivated_at) values(student,now()) on conflict(student_id) do update set deactivated_at=excluded.deactivated_at;
   assert not student_private.is_pilot_member(student) and not student_private.is_profile_published(student), 'Self deactivation removes membership and publication';
   update student_private.account_controls set deactivated_at=null where student_id=student;

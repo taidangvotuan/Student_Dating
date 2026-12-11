@@ -327,8 +327,18 @@ try {
     { bio: 'Core acceptance approved biography', avatarAssetId: assetId },
     'PATCH'
   );
-  const revision = updated.pendingRevision as { id: string; version: number };
+  const revision = updated.pendingRevision as { id: string; status: string; version: number };
   assert.ok(revision?.id);
+  assert.equal(revision.status, 'PENDING');
+  assert.equal(updated.approvedRevision, null);
+  const reviewPath = `/moderation/profiles/${revision.id}/review`;
+  const decision = {
+    version: revision.version,
+    decision: 'APPROVED',
+    reason: 'Synthetic acceptance review',
+  };
+  await api(a.token, reviewPath, 403, decision);
+  await api(reviewer.token, reviewPath, 403, decision);
   await api(reviewer.token, `/media/${assetId}`, 404);
   await api(
     reviewer.token,
@@ -338,17 +348,21 @@ try {
   );
   await api(reviewer.token, `/media/${assetId}`, 200);
   await api(b.token, `/media/${assetId}`, 404);
-  await api(reviewer.token, `/moderation/profiles/${revision.id}/review`, 200, {
-    version: revision.version,
-    decision: 'APPROVED',
-    reason: 'Synthetic acceptance review',
-  });
+  const repeated = await api(
+    a.token,
+    '/profile',
+    200,
+    { bio: 'Core acceptance approved biography', avatarAssetId: assetId },
+    'PATCH'
+  );
+  assert.deepEqual(repeated.pendingRevision, updated.pendingRevision);
+  await api(reviewer.token, reviewPath, 200, decision);
   await api(b.token, `/media/${assetId}`, 404);
   await api(a.token, '/profile', 200, { visibility: 'CON_HOAT_DONG' }, 'PATCH');
   await api(b.token, `/media/${assetId}`, 200);
   pass(step);
 
-  step = 'assigned report evidence survives public hide';
+  step = 'manual image moderation hides only the reported asset and preserves evidence';
   const report = await api(b.token, '/reports', 201, {
     reportedStudentId: a.id,
     reasonCategory: 'NOI_DUNG_KHONG_PHU_HOP',
@@ -358,10 +372,27 @@ try {
   const reportId = String(report.id);
   // Remove revision permission to prove the independent report-assignment path.
   await db.$executeRaw`UPDATE student_private.profile_revisions SET assigned_to=NULL WHERE id=${revision.id}::uuid`;
-  await db.$executeRaw`UPDATE student_private.profile_settings SET moderation_hidden=true WHERE student_id=${a.id}::uuid`;
-  await api(reviewer.token, `/media/${assetId}`, 404);
-  await api(b.token, `/media/${assetId}`, 404);
+  await api(b.token, `/media/${assetId}`, 200);
   await api(reviewer.token, `/reports/${reportId}/claim`, 200, {});
+  await api(reviewer.token, `/reports/${reportId}/status`, 200, {
+    status: 'DA_XU_LY',
+    moderationAction: 'HIDE_CONTENT',
+    decision: 'Confirmed image violation',
+    version: report.updatedAt,
+  }, 'PATCH');
+
+  const ownerProfile = await api(a.token, '/profile', 200);
+  assert.equal((ownerProfile.approvedRevision as { avatarModerationHidden: boolean }).avatarModerationHidden, true);
+  await api(a.token, '/profile', 422, { avatarAssetId: assetId }, 'PATCH');
+  const [publicProfile] = await db.$queryRaw<
+    { published: boolean; bio: string; avatar: string | null }[]
+  >`SELECT student_private.is_profile_published(${a.id}::uuid) published, projection->>'bio' bio, projection->>'avatarAssetId' avatar
+    FROM (SELECT student_private.public_profile(${a.id}::uuid) projection) projected`;
+  assert.deepEqual(publicProfile, {
+    published: true,
+    bio: 'Core acceptance approved biography',
+    avatar: null,
+  });
   await api(reviewer.token, `/media/${assetId}`, 200);
   await api(b.token, `/media/${assetId}`, 404);
   pass(step);

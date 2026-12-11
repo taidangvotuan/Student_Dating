@@ -28,6 +28,7 @@ export type RealtimeEvent =
         readonly conversationId: string;
         readonly readerId: string;
         readonly lastReadAt: string;
+        readonly lastReadMessageId: string | null;
       };
     }
   | {

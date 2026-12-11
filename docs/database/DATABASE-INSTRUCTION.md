@@ -137,13 +137,9 @@ await prisma.message.update({
 });
 ```
 
-**Update last-read timestamp:**
+**Acknowledge the last incoming message displayed in a conversation:**
 ```typescript
-await prisma.conversationRead.upsert({
-  where: { conversationId_studentId: { conversationId, studentId } },
-  create: { conversationId, studentId, lastReadAt: new Date() },
-  update: { lastReadAt: new Date() },
-});
+await chatRepository.markRead(studentId, conversationId, messageId);
 ```
 
 ---

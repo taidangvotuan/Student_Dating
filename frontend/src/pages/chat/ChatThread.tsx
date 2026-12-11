@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, BadgeCheck, Send } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
 import { candidateById } from "../../mocks/data";
-import { dateLabel, sendMessage, timeLabel } from "../../services/chat";
+import {
+  dateLabel,
+  recallMessage,
+  sendMessage,
+  setConversationHidden,
+  timeLabel,
+} from "../../services/chat";
 import { interact, unblock, unmatch } from "../../services/discovery";
 import type { Conversation } from "../../services/models";
 import { Button, Modal } from "../../components/ui";
@@ -14,6 +20,7 @@ export default function ChatThread({
   conversation: Conversation;
 }) {
   const { state, update } = useDemo();
+  const navigate = useNavigate();
   const person = candidateById(conversation.participantId);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
@@ -21,6 +28,7 @@ export default function ChatThread({
     null,
   );
   const [notice, setNotice] = useState("");
+  const [recallId, setRecallId] = useState<string | null>(null);
   const [initialMessageIds] = useState(
     () => new Set(conversation.messages.map((item) => item.id)),
   );
@@ -131,6 +139,21 @@ export default function ChatThread({
             flexWrap: "wrap",
           }}
         >
+          <Button
+            variant="ghost"
+            onClick={() => {
+              update((current) =>
+                setConversationHidden(
+                  current,
+                  conversation.id,
+                  !conversation.hidden,
+                ),
+              );
+              if (!conversation.hidden) navigate("/chat");
+            }}
+          >
+            {conversation.hidden ? "Hiện lại hội thoại" : "Ẩn hội thoại"}
+          </Button>
           {conversation.active && (
             <Button variant="ghost" onClick={() => setConfirmation("unmatch")}>
               Hủy kết nối
@@ -310,7 +333,7 @@ export default function ChatThread({
                         : "none",
                     }}
                   >
-                    {message.body}
+                    {message.body ?? "Tin nhắn đã thu hồi"}
                   </div>
                   <time
                     dateTime={message.sentAt}
@@ -322,6 +345,17 @@ export default function ChatThread({
                   >
                     {timeLabel(message.sentAt)}
                   </time>
+                  {mine &&
+                    message.body !== null &&
+                    conversation.active &&
+                    !blocked && (
+                      <Button
+                        variant="ghost"
+                        onClick={() => setRecallId(message.id)}
+                      >
+                        Thu hồi tin nhắn
+                      </Button>
+                    )}
                 </div>
               </div>
             </div>
@@ -342,7 +376,6 @@ export default function ChatThread({
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             rows={1}
-            maxLength={2000}
             disabled={!conversation.active}
             placeholder={
               conversation.active
@@ -374,6 +407,27 @@ export default function ChatThread({
         <p role="alert" className="error composer-error">
           {error}
         </p>
+      )}
+      {recallId && (
+        <Modal title="Thu hồi tin nhắn?" onClose={() => setRecallId(null)}>
+          <p>Nội dung tin nhắn sẽ bị gỡ khỏi hội thoại.</p>
+          <div className="modal-actions">
+            <Button variant="secondary" onClick={() => setRecallId(null)}>
+              Hủy
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                update((current) =>
+                  recallMessage(current, conversation.id, recallId),
+                );
+                setRecallId(null);
+              }}
+            >
+              Thu hồi
+            </Button>
+          </div>
+        </Modal>
       )}
       {confirmation && (
         <Modal

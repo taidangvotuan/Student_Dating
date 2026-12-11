@@ -31,6 +31,7 @@ insert into public.matches(id,student_a_id,student_b_id) values
 insert into public.conversations(id,match_id) values
  ('93000000-0000-4000-8000-000000000001','92000000-0000-4000-8000-000000000001');
 insert into public.messages(id,conversation_id,sender_id,body) values
- ('94000000-0000-4000-8000-000000000001','93000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000001','Preserve this synthetic history');
+ ('94000000-0000-4000-8000-000000000001','93000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000001','Preserve this synthetic history'),
+ ('94000000-0000-4000-8000-000000000002','93000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000001',repeat('x',1001));
 update student_private.pilot_settings set signups_open=false where singleton;
 commit;

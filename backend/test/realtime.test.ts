@@ -90,6 +90,7 @@ describe('Realtime WebSocket', () => {
           conversationId: 'conversation-id',
           readerId: userA,
           lastReadAt: '2026-01-02T00:00:00.000Z',
+          lastReadMessageId: 'message-id',
         },
       });
       publisher.publishToUsers([userB], {
@@ -107,6 +108,7 @@ describe('Realtime WebSocket', () => {
         conversationId: 'conversation-id',
         readerId: userA,
         lastReadAt: '2026-01-02T00:00:00.000Z',
+        lastReadMessageId: 'message-id',
       });
       assert.deepEqual(await deletion, {
         messageId: 'message-id',

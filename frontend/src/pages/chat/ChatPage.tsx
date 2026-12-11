@@ -8,7 +8,7 @@ import {
   markConversationRead,
   timeLabel,
 } from "../../services/chat";
-import { EmptyState } from "../../components/ui";
+import { Button, EmptyState } from "../../components/ui";
 import ChatThread from "./ChatThread";
 
 const chatStyles = `
@@ -136,21 +136,31 @@ export default function ChatPage() {
   const { state, update } = useDemo();
   const { conversationId } = useParams();
   const [search, setSearch] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
   const selected = state.conversations.find(
     (item) => item.id === conversationId,
   );
   const unread = selected?.unreadCount ?? 0;
-  const totalUnread = state.conversations.reduce(
+  const latestIncomingId = selected?.messages
+    .filter(
+      (message) =>
+        message.senderId !== state.profile.id && message.body !== null,
+    )
+    .at(-1)?.id;
+  const visibleConversations = state.conversations.filter(
+    (item) => Boolean(item.hidden) === showHidden,
+  );
+  const totalUnread = visibleConversations.reduce(
     (sum, item) => sum + item.unreadCount,
     0,
   );
 
   useEffect(() => {
-    if (conversationId && unread)
-      update((s) => markConversationRead(s, conversationId));
-  }, [conversationId, unread, update]);
+    if (conversationId && unread && latestIncomingId)
+      update((s) => markConversationRead(s, conversationId, latestIncomingId));
+  }, [conversationId, latestIncomingId, unread, update]);
 
-  const list = [...state.conversations]
+  const list = visibleConversations
     .sort((a, b) =>
       (b.messages.at(-1)?.sentAt || "").localeCompare(
         a.messages.at(-1)?.sentAt || "",
@@ -202,7 +212,7 @@ export default function ChatPage() {
                   display: "flex",
                   alignItems: "baseline",
                   justifyContent: "space-between",
-                  marginBottom: state.conversations.length > 1 ? "12px" : "0",
+                  marginBottom: visibleConversations.length > 1 ? "12px" : "0",
                 }}
               >
                 <h2
@@ -229,7 +239,16 @@ export default function ChatPage() {
                   </span>
                 )}
               </div>
-              {state.conversations.length > 1 && (
+              {(showHidden ||
+                state.conversations.some((item) => item.hidden)) && (
+                <Button
+                  variant="ghost"
+                  onClick={() => setShowHidden((current) => !current)}
+                >
+                  {showHidden ? "Hội thoại đang hiển thị" : "Hội thoại đã ẩn"}
+                </Button>
+              )}
+              {visibleConversations.length > 1 && (
                 <div className="chat-search">
                   <Search size={15} aria-hidden="true" />
                   <label className="sr-only" htmlFor="chat-search">
@@ -318,7 +337,9 @@ export default function ChatPage() {
                             {!item.active
                               ? "Đã đóng kết nối"
                               : last
-                                ? `${last.senderId === state.profile.id ? "Bạn: " : ""}${last.body}`
+                                ? last.body === null
+                                  ? "Tin nhắn đã thu hồi"
+                                  : `${last.senderId === state.profile.id ? "Bạn: " : ""}${last.body}`
                                 : "Gửi lời chào đầu tiên"}
                           </p>
                           {hasUnread && (

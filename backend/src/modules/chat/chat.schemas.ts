@@ -19,7 +19,13 @@ export const MessagePageQuerySchema = z.object({
 });
 
 export const ChatMessageSchema = z.object({
-  body: z.string().trim().min(1).max(5000),
+  body: z.string().trim().min(1).refine((body) => Array.from(body).length <= 1000, {
+    message: 'Message body must contain at most 1000 characters.',
+  }),
+});
+
+export const MarkChatReadSchema = z.object({
+  messageId: z.string().uuid(),
 });
 
 export type ConversationPageQuery = z.infer<typeof ConversationPageQuerySchema>;
