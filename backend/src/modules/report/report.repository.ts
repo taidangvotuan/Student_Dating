@@ -6,6 +6,7 @@ import {
   type Prisma,
   type PrismaClient,
 } from '@prisma/client';
+import { z } from 'zod';
 import { AppError } from '../../shared/errors/AppError.js';
 import { prisma as defaultPrisma } from '../../database/prisma.js';
 import { assertOperator, audit } from '../admin/admin.repository.js';
@@ -69,9 +70,11 @@ export function createReportRepository(db: PrismaClient = defaultPrisma): Report
           if (!message) throw new AppError(404, 'Report context not found.');
           snapshot = { ...snapshot, message };
         } else if (input.context.type === 'IMAGE') {
+          // Match the review lock order before reading the asset and creating the report.
+          await tx.$queryRaw`SELECT id FROM public.students WHERE id=${input.reportedStudentId}::uuid FOR KEY SHARE`;
           const [asset] = await tx.$queryRaw<
             Record<string, unknown>[]
-          >`SELECT a.id,a.object_path AS "objectPath",a.content_type AS "contentType" FROM student_private.media_assets a JOIN student_private.profile_revisions r ON r.avatar_asset_id=a.id JOIN student_private.profile_settings p ON p.approved_revision_id=r.id WHERE a.id=${input.context.id ?? null}::uuid AND a.owner_id=${input.reportedStudentId}::uuid AND r.status='APPROVED' FOR SHARE OF a,r`;
+          >`SELECT a.id,a.object_path AS "objectPath",a.content_type AS "contentType" FROM student_private.media_assets a JOIN student_private.profile_revisions r ON r.avatar_asset_id=a.id JOIN student_private.profile_settings p ON p.approved_revision_id=r.id WHERE a.id=${input.context.id ?? null}::uuid AND a.owner_id=${input.reportedStudentId}::uuid AND r.status='APPROVED' AND NOT a.moderation_hidden FOR SHARE OF a,r`;
           if (!asset) throw new AppError(404, 'Published image not found.');
           snapshot = { ...snapshot, asset };
         } else if (input.context.type === 'PROFILE' || !input.context.type) {
@@ -233,7 +236,12 @@ export function createReportRepository(db: PrismaClient = defaultPrisma): Report
                 where: { id: context.id, senderId: current.reportedStudentId },
                 data: { body: null, status: 'DA_XOA', deletedAt: new Date() },
               });
-            else if (!context?.type || context.type === 'PROFILE' || context.type === 'IMAGE')
+            else if (context?.type === 'IMAGE') {
+              const assetId = z.uuid().safeParse(context.id);
+              if (!assetId.success) throw new AppError(422, 'The report has no valid image to hide.');
+              const affected = await tx.$executeRaw`UPDATE student_private.media_assets SET moderation_hidden=true WHERE id=${assetId.data}::uuid AND owner_id=${current.reportedStudentId}::uuid`;
+              if (!affected) throw new AppError(422, 'The reported image is no longer available.');
+            } else if (!context?.type || context.type === 'PROFILE')
               await tx.$executeRaw`UPDATE student_private.profile_settings SET moderation_hidden=true WHERE student_id=${current.reportedStudentId}::uuid`;
             else throw new AppError(422, 'This report context has no content that can be hidden.');
           }

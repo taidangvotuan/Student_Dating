@@ -84,7 +84,7 @@ export function createMediaService(
       SELECT a.object_path FROM student_private.media_assets a WHERE a.id=${assetId}::uuid AND a.finalized_at IS NOT NULL AND (
         a.owner_id=${studentId}::uuid
         OR EXISTS(SELECT 1 FROM student_private.profile_revisions rev JOIN student_private.profile_settings ps ON ps.approved_revision_id=rev.id
-          WHERE rev.avatar_asset_id=a.id AND rev.status='APPROVED' AND NOT ps.moderation_hidden
+          WHERE rev.avatar_asset_id=a.id AND rev.status='APPROVED' AND NOT ps.moderation_hidden AND NOT a.moderation_hidden
             AND student_private.is_pilot_member(rev.student_id)
             AND EXISTS(SELECT 1 FROM public.students s WHERE s.id=rev.student_id AND s.account_status='HOAT_DONG')
             AND (student_private.is_profile_published(rev.student_id) OR EXISTS(

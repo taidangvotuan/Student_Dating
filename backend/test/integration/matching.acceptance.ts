@@ -30,6 +30,7 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
   const chat = createChatRepository(db);
   const match = () => processMatchingBatch(db, () => {});
   let conversationId = "";
+  let lastIncomingMessageId = "";
   try {
     await db.$transaction(async (tx) => {
       const [settings] = await tx.$queryRaw<
@@ -192,18 +193,33 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
           (await chat.getConversation(a, conversationId))!.unreadCount,
           1,
         );
-        await chat.markRead(a, conversationId);
-        assert.ok(
-          (await chat.getConversation(b, conversationId))!.otherLastReadAt,
-        );
         if (sent.kind !== "created")
           throw new Error("Message was not persisted.");
+        const loaded = (await chat.listMessages(a, conversationId, 20))!.messages[0];
+        assert.equal(loaded.id, sent.message.id);
+        const later = await chat.sendMessage(b, conversationId, "Arrived after the history was loaded");
+        if (later.kind !== "created") throw new Error("Newer message was not persisted.");
+        lastIncomingMessageId = later.message.id;
+
+        await chat.markRead(a, conversationId, loaded.id);
+        assert.equal((await chat.getConversation(a, conversationId))!.unreadCount, 1);
+        assert.equal((await chat.listConversations(a, 1)).conversations[0].unreadCount, 1);
+        assert.equal((await chat.getConversation(b, conversationId))!.otherLastReadMessageId, loaded.id);
+        assert.equal((await chat.getConversation(b, conversationId))!.otherLastReadAt?.getTime(), loaded.sentAt.getTime());
+        await assert.rejects(() => chat.markRead(b, conversationId, lastIncomingMessageId), /incoming message/);
+
+        await chat.markRead(a, conversationId, lastIncomingMessageId);
+        assert.equal((await chat.getConversation(a, conversationId))!.unreadCount, 0);
+        const retry = await chat.markRead(a, conversationId, loaded.id);
+        assert.equal(retry?.lastReadMessageId, lastIncomingMessageId);
+        assert.equal(retry?.recipientId, null);
+
         assert.equal(
-          (await chat.deleteMessage(a, conversationId, sent.message.id)).kind,
+          (await chat.deleteMessage(a, conversationId, lastIncomingMessageId)).kind,
           "forbidden",
         );
         assert.equal(
-          (await chat.deleteMessage(b, conversationId, sent.message.id)).kind,
+          (await chat.deleteMessage(b, conversationId, lastIncomingMessageId)).kind,
           "deleted",
         );
         assert.equal(
@@ -222,7 +238,7 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
           "inactive",
         );
         assert.equal(
-          (await chat.markRead(a, conversationId))!.recipientId,
+          (await chat.markRead(a, conversationId, lastIncomingMessageId))!.recipientId,
           null,
         );
         await interactions.saveInteraction(a, b, InteractionKind.THICH);

@@ -88,7 +88,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
   const sentMessages: {
     id: string;
     senderId: string;
-    body: string;
+    body: string | null;
     sentAt: string;
   }[] = [];
   let matched = options.chatWithHistory ?? false;
@@ -121,7 +121,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
     body: "Chào từ An",
     sentAt,
   };
-  const olderMessage = {
+  const olderMessage: (typeof sentMessages)[number] = {
     id: "older",
     senderId: otherId,
     body: "Tin nhắn trước đó",
@@ -132,6 +132,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
   let visibility = "BI_AN";
   let announceMatch: (() => void) | undefined;
   let announceCancellation: (() => void) | undefined;
+  let announceRecall: (() => void) | undefined;
   await page.routeWebSocket(
     /^wss:\/\/api\.pilot\.test\/socket\.io\//,
     (socket) => {
@@ -151,6 +152,10 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
         announceCancellation = () =>
           socket.send(
             `42${JSON.stringify(["matching.match.cancelled", { matchIds: [matchId] }])}`,
+          );
+        announceRecall = () =>
+          socket.send(
+            `42${JSON.stringify(["chat.message.deleted", { conversationId, messageId: olderMessage.id, deletedById: otherId, deletedAt: sentAt }])}`,
           );
       });
     },
@@ -394,7 +399,9 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
           ],
           latestMessage: sentMessages.at(-1) ?? null,
           unreadCount: options.chatWithHistory && !chatRead ? 1 : 0,
+          lastReadMessageId: chatRead ? incoming.id : null,
           otherLastReadAt: sentAt,
+          otherLastReadMessageId: "new-message-1",
         }),
       );
     if (path === "/api/chat" || path === "/api/chat/hidden")
@@ -426,9 +433,22 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
         }),
       );
     if (path === `/api/chat/${conversationId}/read`) {
+      expect(request.postDataJSON()).toEqual({ messageId: incoming.id });
       actions.push("chat-read");
       chatRead = true;
       return reply(route, success({}));
+    }
+    if (
+      path.startsWith(`/api/chat/${conversationId}/messages/`) &&
+      method === "DELETE"
+    ) {
+      const message = sentMessages.find(
+        (item) => item.id === path.split("/").at(-1),
+      );
+      if (!message) return reply(route, { message: "Missing message" }, 404);
+      message.body = null;
+      actions.push("recall-chat-message");
+      return reply(route, success(message));
     }
     if (path === `/api/chat/${conversationId}/messages`) {
       if (method === "POST") {
@@ -438,7 +458,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
         }
         const body = request.postDataJSON().body;
         const message = {
-          id: "new-message",
+          id: `new-message-${sentMessages.length + 1}`,
           senderId: studentId,
           body,
           sentAt,
@@ -525,6 +545,10 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
       }
     },
     staleMatchEvent: () => announceMatch?.(),
+    recallOlderFromPeer: () => {
+      olderMessage.body = null;
+      announceRecall?.();
+    },
     cancelFromPeer: () => {
       matched = false;
       hasLiked = false;
@@ -1408,7 +1432,7 @@ test("chat marks incoming read, loads history, retries send, reports a message a
   page,
 }) => {
   await mockAuth(page);
-  const { actions } = await mockApi(page, {
+  const { actions, recallOlderFromPeer } = await mockApi(page, {
     role: "USER",
     chatWithHistory: true,
   });
@@ -1424,9 +1448,17 @@ test("chat marks incoming read, loads history, retries send, reports a message a
   await older.click();
   await expect(page.getByRole("log")).toContainText("Tin nhắn trước đó");
   await expect(older).toHaveCount(0);
+  recallOlderFromPeer();
+  await expect(page.getByRole("log")).not.toContainText("Tin nhắn trước đó");
+  await expect(page.getByRole("log")).toContainText("Tin nhắn đã thu hồi");
 
   const composer = page.getByLabel("Tin nhắn mới");
   const send = page.getByRole("button", { name: "Gửi", exact: true });
+  const oversized = "😀".repeat(1001);
+  await composer.fill(oversized);
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("1.000 ký tự");
+  await expect(composer).toHaveValue(oversized);
   await composer.fill("Chào lại bạn!");
   await send.click();
   await expect(page.getByRole("alert")).toContainText("Vui lòng thử lại");
@@ -1434,6 +1466,13 @@ test("chat marks incoming read, loads history, retries send, reports a message a
   await send.click();
   await expect(page.getByRole("log")).toContainText("Chào lại bạn!");
   await expect(composer).toHaveValue("");
+  await page.getByRole("button", { name: "Thu hồi tin nhắn" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Thu hồi", exact: true })
+    .click();
+  await expect(page.getByRole("log")).not.toContainText("Chào lại bạn!");
+  expect(actions).toContain("recall-chat-message");
 
   const incoming = page
     .getByRole("log")
@@ -1614,7 +1653,11 @@ test("chat deep link loads outside the first fifty conversations and shows read 
   await page.getByLabel("Tin nhắn mới").fill("Tin nhắn sâu");
   await page.getByRole("button", { name: "Gửi", exact: true }).click();
   await page.getByRole("button", { name: "Gửi", exact: true }).click();
-  await expect(page.getByText("Đã đọc", { exact: true })).toBeVisible();
+  await expect(page.getByText("Đã xem", { exact: true })).toBeVisible();
+  await page.getByLabel("Tin nhắn mới").fill("Cùng thời điểm");
+  await page.getByRole("button", { name: "Gửi", exact: true }).click();
+  await expect(page.getByRole("log")).toContainText("Cùng thời điểm");
+  await expect(page.getByText("Đã xem", { exact: true })).toHaveCount(1);
 });
 test("chat hides and restores for the current account", async ({ page }) => {
   await mockAuth(page);
@@ -2279,6 +2322,26 @@ test("profile finalizes uploaded image before submitting a private revision", as
   await mockApi(page, { role: "USER" });
   const steps: string[] = [];
   const assetId = "77777777-7777-4777-8777-777777777777";
+  await page.route("https://api.pilot.test/api/profile", (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return reply(
+      route,
+      success({
+        fullName: "Nguyễn Văn A",
+        birthDate: "2000-01-01",
+        visibility: "CON_HOAT_DONG",
+        profileInterests: [],
+        approvedRevision: {
+          id: "reviewed-revision",
+          version: 1,
+          bio: "",
+          avatarAssetId: "88888888-8888-4888-8888-888888888888",
+          avatarModerationHidden: true,
+          status: "APPROVED",
+        },
+      }),
+    );
+  });
   await page.route("https://api.pilot.test/api/media/**", (route) => {
     if (route.request().method() === "OPTIONS") return reply(route, {});
     const path = new URL(route.request().url()).pathname;
@@ -2330,6 +2393,10 @@ test("profile finalizes uploaded image before submitting a private revision", as
   );
   await signIn(page);
   await page.getByRole("link", { name: "Hồ sơ", exact: true }).click();
+  await expect(
+    page.getByText(/Kiểm duyệt viên đã ẩn ảnh đại diện/),
+  ).toBeVisible();
+  await expect(page.getByAltText("Ảnh đại diện đã duyệt")).toHaveCount(0);
   await page.getByLabel("Ảnh đại diện mới").setInputFiles({
     name: "avatar.png",
     mimeType: "image/png",
@@ -2353,7 +2420,9 @@ test("profile finalizes uploaded image before submitting a private revision", as
     privacy: { age: true, interests: true },
   });
   await expect(
-    page.getByText(/Nội dung giới thiệu và ảnh mới chờ kiểm duyệt/),
+    page.getByText(
+      "Đã lưu hồ sơ. Nội dung mới đang chờ kiểm duyệt viên xem xét.",
+    ),
   ).toBeVisible();
 });
 

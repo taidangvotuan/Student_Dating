@@ -29,7 +29,7 @@ export default function Shell() {
   const isDiscover = pathname.startsWith("/discover");
   const routeViewKey = pathname.split("/")[1] || "discover";
   const chatUnread = state.conversations.reduce(
-    (sum, item) => sum + item.unreadCount,
+    (sum, item) => sum + (item.hidden ? 0 : item.unreadCount),
     0,
   );
 

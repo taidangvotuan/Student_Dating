@@ -291,7 +291,7 @@ Lưu tin nhắn trong cuộc trò chuyện, người gửi và trạng thái xó
 | `sent_at` | `timestamptz` | Không | Thời điểm gửi; mặc định `now()`. |
 | `deleted_at` | `timestamptz` | Có | Thời điểm xóa mềm. |
 
-Tin `DA_GUI` phải có nội dung không rỗng, tối đa 5.000 ký tự và chưa có `deleted_at`. Tin `DA_XOA` phải xóa nội dung về `NULL` và có `deleted_at`.
+Tin mới ở trạng thái `DA_GUI` phải có từ 1 đến 1.000 ký tự và chưa có `deleted_at`. Lịch sử giữ nguyên những tin cũ dài hơn. Tin `DA_XOA` có nội dung `NULL` và có `deleted_at`.
 
 #### public.conversation_reads
 
@@ -301,7 +301,8 @@ Lưu mốc đọc gần nhất của từng sinh viên trong từng cuộc trò 
 | --- | --- | --- | --- |
 | `conversation_id` | `uuid` | Không | Thành phần PK, FK → `public.conversations.id`. |
 | `student_id` | `uuid` | Không | Thành phần PK, FK → `public.profiles.student_id`; người đọc. |
-| `last_read_at` | `timestamptz` | Không | Mốc đọc gần nhất; mặc định `now()`. |
+| `last_read_at` | `timestamptz` | Không | Thời điểm gửi của tin nhắn đã xem gần nhất. |
+| `last_read_message_id` | `uuid` | Có | FK → `public.messages.id`, dùng để phân định các tin nhắn trùng thời điểm gửi. |
 
 PK ghép `(conversation_id, student_id)` giữ một mốc đọc cho mỗi người trong một cuộc trò chuyện. Backend phải kiểm tra người đọc là thành viên của cuộc trò chuyện.
 
@@ -311,7 +312,7 @@ PK ghép `(conversation_id, student_id)` giữ một mốc đọc cho mỗi ngư
 - The backend checks membership, role and ownership for profile, match and chat operations. `students.account_status` controls account access and `profiles.visibility` controls profile visibility.
 - Access for students requires confirmed UIT email, an active roster record linked through `student_identities`, and an eligible account. Staff invitations authorize eligible moderator or admin accounts independently of MSSV enrollment.
 - Discovery checks publication, eligibility, privacy, filters, blocks and prior interactions. It returns the public projection and the roster-based `verified` flag. Roster email, MSSV and legal identity stay outside the public projection.
-- Profile avatars use the private `media-content` bucket with server-authorized URLs and revision review.
+- Profile avatars use the private `media-content` bucket with server-authorized URLs and revision review. `student_private.media_assets.moderation_hidden` suppresses a specific asset from public projections and viewer URL authorization after a manual moderation decision.
 
 ## 5. Indexing and migration strategy
 

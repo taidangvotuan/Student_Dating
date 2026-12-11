@@ -36,7 +36,7 @@ export interface Candidate extends Profile {
 const messageSchema = z.object({
   id: z.string(),
   senderId: z.string(),
-  body: z.string().max(2000),
+  body: z.string().max(2000).nullable(),
   sentAt: z.string(),
 });
 const conversationSchema = z.object({
@@ -44,6 +44,7 @@ const conversationSchema = z.object({
   matchId: z.string(),
   participantId: z.string(),
   active: z.boolean().default(true),
+  hidden: z.boolean().optional(),
   unreadCount: z.number().min(0),
   messages: z.array(messageSchema),
 });

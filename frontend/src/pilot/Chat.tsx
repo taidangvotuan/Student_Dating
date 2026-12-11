@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { ArrowLeft } from "lucide-react";
 import { Button, EmptyState, Modal } from "../components/ui";
-import { dateLabel, timeLabel } from "../services/chat";
+import { dateLabel, timeLabel, validateMessageBody } from "../services/chat";
 import {
   acknowledgement,
   conversationsResponse,
@@ -128,13 +135,39 @@ const pilotChatStyles = `
   }
 `;
 
+function subscribeToVisibility(listener: () => void) {
+  document.addEventListener("visibilitychange", listener);
+  return () => document.removeEventListener("visibilitychange", listener);
+}
+
+function isDocumentVisible() {
+  return document.visibilityState === "visible";
+}
+
 function Thread({ conversation }: { conversation: Conversation }) {
   const { request, revision, refresh, session, clearMatch } = usePilot();
   const navigate = useNavigate();
   const id = encodeURIComponent(conversation.id);
+  const pageCount = useRef(1);
   const load = useCallback(
-    (signal: AbortSignal) =>
-      request(`/chat/${id}/messages?limit=40`, messagesResponse, { signal }),
+    async (signal: AbortSignal) => {
+      const limit = pageCount.current;
+      const messages: Message[] = [];
+      let nextCursor: string | null = null;
+      for (let index = 0; index < limit; index++) {
+        const query = new URLSearchParams({ limit: "40" });
+        if (nextCursor) query.set("cursor", nextCursor);
+        const page = await request(
+          `/chat/${id}/messages?${query}`,
+          messagesResponse,
+          { signal },
+        );
+        messages.push(...page.messages);
+        nextCursor = page.nextCursor;
+        if (!nextCursor) break;
+      }
+      return { messages, nextCursor };
+    },
     [id, request],
   );
   const history = useResource(load, revision);
@@ -146,34 +179,48 @@ function Thread({ conversation }: { conversation: Conversation }) {
   const [report, setReport] = useState<ReportTarget | null>(null);
   const [blocking, setBlocking] = useState(false);
   const [unmatching, setUnmatching] = useState(false);
+  const [recallId, setRecallId] = useState<string | null>(null);
+  const [recalledIds, setRecalledIds] = useState<string[]>([]);
   const [mutationSnapshot, setMutationSnapshot] = useState<Conversation | null>(
     null,
   );
-  const [older, setOlder] = useState<{
-    items: Message[];
-    cursor: string | null;
-  }>();
-  const [outgoing, setOutgoing] = useState<Message[]>([]);
+  const [outgoingIds, setOutgoingIds] = useState<string[]>([]);
+  const [acknowledgedId, setAcknowledgedId] = useState<string>();
   const [readAttempt, setReadAttempt] = useState(0);
+  const visible = useSyncExternalStore(
+    subscribeToVisibility,
+    isDocumentVisible,
+  );
   const data = history.data;
-  const lastUnreadMessage = data?.messages.find(
-    (message) => message.senderId !== session?.user.id,
+  const latestIncomingId = data?.messages.find(
+    (message) => message.senderId !== session?.user.id && message.body !== null,
   )?.id;
-  const unread = conversation.unreadCount;
+  const shouldMarkRead = Boolean(
+    visible &&
+    session &&
+    !history.loading &&
+    !history.error &&
+    conversation.unreadCount &&
+    latestIncomingId &&
+    latestIncomingId !== conversation.lastReadMessageId &&
+    latestIncomingId !== acknowledgedId,
+  );
   const awaitingRefresh = mutationSnapshot === conversation;
   const active = conversation.status === "HOAT_DONG" && !awaitingRefresh;
   const actionBusy = busy || awaitingRefresh;
   const participant = conversation.participant;
 
   useEffect(() => {
-    if (!unread || !lastUnreadMessage) return;
+    if (!shouldMarkRead || !latestIncomingId) return;
     const controller = new AbortController();
     void request(`/chat/${id}/read`, acknowledgement, {
       method: "PUT",
+      body: { messageId: latestIncomingId },
       signal: controller.signal,
     }).then(
       () => {
         if (!controller.signal.aborted) {
+          setAcknowledgedId(latestIncomingId);
           setReadError("");
           refresh();
         }
@@ -183,34 +230,38 @@ function Thread({ conversation }: { conversation: Conversation }) {
       },
     );
     return () => controller.abort();
-  }, [id, lastUnreadMessage, readAttempt, refresh, request, unread]);
+  }, [id, latestIncomingId, readAttempt, refresh, request, shouldMarkRead]);
 
-  const cursor = older ? older.cursor : data?.nextCursor;
   const messages = Array.from(
-    new Map(
-      [...outgoing, ...(older?.items ?? []), ...(data?.messages ?? [])].map(
-        (item) => [item.id, item],
-      ),
-    ).values(),
+    new Map((data?.messages ?? []).map((item) => [item.id, item])).values(),
   ).sort(
     (left, right) =>
       left.sentAt.localeCompare(right.sentAt) ||
       left.id.localeCompare(right.id),
   );
 
-  async function loadOlder() {
-    if (!cursor) return;
-    setError("");
-    setBusy(true);
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft.trim() || !active) return;
+    let body: string;
     try {
-      const page = await request(
-        `/chat/${id}/messages?limit=40&cursor=${encodeURIComponent(cursor)}`,
-        messagesResponse,
+      body = validateMessageBody(draft);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Nội dung tin nhắn không hợp lệ.",
       );
-      setOlder({
-        items: [...(older?.items ?? []), ...page.messages],
-        cursor: page.nextCursor,
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const message = await request(`/chat/${id}/messages`, messageResponse, {
+        method: "POST",
+        body: { body },
       });
+      setOutgoingIds((items) => [...items, message.id]);
+      setDraft("");
+      refresh();
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -218,18 +269,20 @@ function Thread({ conversation }: { conversation: Conversation }) {
     }
   }
 
-  async function send(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!draft.trim() || !active) return;
+  async function recall() {
+    if (!recallId || !active || actionBusy) return;
     setBusy(true);
     setError("");
     try {
-      const message = await request(`/chat/${id}/messages`, messageResponse, {
-        method: "POST",
-        body: { body: draft },
-      });
-      setOutgoing((items) => [...items, message]);
-      setDraft("");
+      await request(
+        `/chat/${id}/messages/${encodeURIComponent(recallId)}`,
+        messageResponse,
+        {
+          method: "DELETE",
+        },
+      );
+      setRecalledIds((items) => [...items, recallId]);
+      setRecallId(null);
       refresh();
     } catch (err) {
       setError(errorText(err));
@@ -276,7 +329,8 @@ function Thread({ conversation }: { conversation: Conversation }) {
     });
   }
 
-  const outgoingIds = new Set(outgoing.map((item) => item.id));
+  const recalled = new Set(recalledIds);
+  const sent = new Set(outgoingIds);
 
   return (
     <section
@@ -433,7 +487,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
         }}
       >
         <LoadFeedback {...history} loading={history.loading && !data} />
-        {readError && (
+        {readError && latestIncomingId !== acknowledgedId && (
           <LoadFeedback
             error={readError}
             loading={false}
@@ -448,13 +502,14 @@ function Thread({ conversation }: { conversation: Conversation }) {
         aria-live="polite"
         style={{ background: "#fffdf9", padding: "22px 24px" }}
       >
-        {cursor && (
+        {data?.nextCursor && (
           <div style={{ textAlign: "center", marginBottom: "16px" }}>
             <Button
               variant="secondary"
-              disabled={busy}
+              disabled={busy || history.loading}
               onClick={() => {
-                void loadOlder();
+                pageCount.current++;
+                history.retry();
               }}
             >
               Xem tin nhắn cũ hơn
@@ -495,12 +550,18 @@ function Thread({ conversation }: { conversation: Conversation }) {
         {messages.map((item, index) => {
           const mine = item.senderId === session?.user.id;
           const previous = messages[index - 1];
-          const isFresh = outgoingIds.has(item.id);
+          const isFresh = sent.has(item.id);
+          const body = recalled.has(item.id) ? null : item.body;
           const isRead =
             mine &&
+            body !== null &&
+            conversation.status === "HOAT_DONG" &&
             Boolean(
               conversation.otherLastReadAt &&
-              item.sentAt <= conversation.otherLastReadAt,
+              (item.sentAt < conversation.otherLastReadAt ||
+                (item.sentAt === conversation.otherLastReadAt &&
+                  (!conversation.otherLastReadMessageId ||
+                    item.id <= conversation.otherLastReadMessageId))),
             );
           return (
             <div key={item.id}>
@@ -538,7 +599,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                       fontSize: "14.5px",
                       lineHeight: 1.52,
                       padding: "10px 15px",
-                      fontStyle: item.body === null ? "italic" : "normal",
+                      fontStyle: body === null ? "italic" : "normal",
                       background: mine ? "var(--green)" : "#f2ece2",
                       color: mine ? "#fffdf9" : "var(--ink)",
                       border: mine
@@ -552,7 +613,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                         : "none",
                     }}
                   >
-                    {item.body ?? "Tin nhắn đã xóa"}
+                    {body ?? "Tin nhắn đã thu hồi"}
                   </div>
                   <div
                     style={{
@@ -573,12 +634,20 @@ function Thread({ conversation }: { conversation: Conversation }) {
                       {timeLabel(item.sentAt)}
                     </time>
                     {isRead && (
-                      <small style={{ fontSize: "11px" }}>Đã đọc</small>
+                      <small style={{ fontSize: "11px" }}>Đã xem</small>
                     )}
-                    {!mine && item.body !== null && (
+                    {body !== null && (!mine || active) && (
                       <Button
                         variant="ghost"
-                        onClick={() => reportContext("MESSAGE", item.id)}
+                        disabled={mine && actionBusy}
+                        onClick={() => {
+                          if (mine) {
+                            setError("");
+                            setRecallId(item.id);
+                          } else {
+                            reportContext("MESSAGE", item.id);
+                          }
+                        }}
                         style={{
                           padding: "2px 6px",
                           minHeight: "24px",
@@ -586,7 +655,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                           color: "var(--ink-soft)",
                         }}
                       >
-                        Báo cáo tin nhắn
+                        {mine ? "Thu hồi tin nhắn" : "Báo cáo tin nhắn"}
                       </Button>
                     )}
                   </div>
@@ -596,7 +665,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
           );
         })}
       </div>
-      {error && !blocking && !unmatching && (
+      {error && !blocking && !unmatching && !recallId && (
         <p
           className="error"
           role="alert"
@@ -614,7 +683,6 @@ function Thread({ conversation }: { conversation: Conversation }) {
             <textarea
               id="pilot-message"
               rows={1}
-              maxLength={5000}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               placeholder="Viết tin nhắn…"
@@ -663,6 +731,35 @@ function Thread({ conversation }: { conversation: Conversation }) {
             setNotice("Đã gửi báo cáo.");
           }}
         />
+      )}
+      {recallId && (
+        <Modal
+          title="Thu hồi tin nhắn?"
+          onClose={() => !busy && setRecallId(null)}
+        >
+          <p>Nội dung tin nhắn sẽ bị gỡ khỏi hội thoại của cả hai người.</p>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <div className="modal-actions">
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setRecallId(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              variant="danger"
+              disabled={actionBusy || !active}
+              onClick={() => void recall()}
+            >
+              Thu hồi
+            </Button>
+          </div>
+        </Modal>
       )}
       {blocking && (
         <Modal
