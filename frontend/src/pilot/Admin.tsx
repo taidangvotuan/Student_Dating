@@ -158,12 +158,22 @@ const catalogResponse = payload(
     ),
   }),
 );
+const aiModerationConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  autoApproveEnabled: z.boolean().default(false),
+  autoRejectEnabled: z.boolean().default(true),
+  lowRiskThreshold: z.number().min(0).max(1).default(0.2),
+  highRiskThreshold: z.number().min(0).max(1).default(0.85),
+  requireHumanFace: z.boolean().default(false),
+});
+
 const settingsResponse = payload(
   z.object({
     version: z.number(),
     signupsOpen: z.boolean(),
     emailDomains: z.array(z.string()),
     communityRules: z.string(),
+    aiModerationConfig: aiModerationConfigSchema.nullish(),
   }),
 );
 const semestersResponse = payload(
@@ -950,6 +960,14 @@ function SettingsForm({
   const [open, setOpen] = useState(data.signupsOpen);
   const [domains, setDomains] = useState(data.emailDomains.join(", "));
   const [rules, setRules] = useState(data.communityRules);
+  const [aiConfig, setAiConfig] = useState({
+    enabled: data.aiModerationConfig?.enabled ?? true,
+    autoApproveEnabled: data.aiModerationConfig?.autoApproveEnabled ?? false,
+    autoRejectEnabled: data.aiModerationConfig?.autoRejectEnabled ?? true,
+    lowRiskThreshold: data.aiModerationConfig?.lowRiskThreshold ?? 0.2,
+    highRiskThreshold: data.aiModerationConfig?.highRiskThreshold ?? 0.85,
+    requireHumanFace: data.aiModerationConfig?.requireHumanFace ?? false,
+  });
   const action = useAction();
   return (
     <form
@@ -967,6 +985,7 @@ function SettingsForm({
               .map((s) => s.trim())
               .filter(Boolean),
             communityRules: rules,
+            aiModerationConfig: aiConfig,
           },
           onSaved,
         );
@@ -1000,6 +1019,90 @@ function SettingsForm({
           maxLength={10000}
         />
       </label>
+      <fieldset className="admin-subsection">
+        <legend>Kiểm duyệt AI tự động (Gemini 3.5 Flash-Lite)</legend>
+        <div className="admin-form-grid">
+          <label className="admin-checkbox">
+            <input
+              type="checkbox"
+              checked={aiConfig.enabled}
+              onChange={(e) =>
+                setAiConfig({ ...aiConfig, enabled: e.target.checked })
+              }
+            />
+            Bật tiền kiểm AI cho ảnh &amp; hồ sơ
+          </label>
+          <label className="admin-checkbox">
+            <input
+              type="checkbox"
+              checked={aiConfig.autoRejectEnabled}
+              onChange={(e) =>
+                setAiConfig({
+                  ...aiConfig,
+                  autoRejectEnabled: e.target.checked,
+                })
+              }
+            />
+            Tự động từ chối vi phạm rõ ràng
+          </label>
+          <label className="admin-checkbox">
+            <input
+              type="checkbox"
+              checked={aiConfig.autoApproveEnabled}
+              onChange={(e) =>
+                setAiConfig({
+                  ...aiConfig,
+                  autoApproveEnabled: e.target.checked,
+                })
+              }
+            />
+            Tự động duyệt hồ sơ an toàn
+          </label>
+          <label className="admin-checkbox">
+            <input
+              type="checkbox"
+              checked={aiConfig.requireHumanFace}
+              onChange={(e) =>
+                setAiConfig({
+                  ...aiConfig,
+                  requireHumanFace: e.target.checked,
+                })
+              }
+            />
+            Bắt buộc ảnh có khuôn mặt người thật
+          </label>
+        </div>
+        <div className="admin-form-grid">
+          <Field
+            label="Ngưỡng an toàn (0 - 1)"
+            type="number"
+            step="0.05"
+            min="0"
+            max="0.95"
+            value={String(aiConfig.lowRiskThreshold)}
+            onChange={(e) =>
+              setAiConfig({
+                ...aiConfig,
+                lowRiskThreshold: Number(e.target.value) || 0,
+              })
+            }
+          />
+          <Field
+            label="Ngưỡng tự động từ chối (0 - 1)"
+            type="number"
+            step="0.05"
+            min="0.05"
+            max="1"
+            value={String(aiConfig.highRiskThreshold)}
+            onChange={(e) =>
+              setAiConfig({
+                ...aiConfig,
+                highRiskThreshold: Number(e.target.value) || 0.85,
+              })
+            }
+          />
+        </div>
+      </fieldset>
       <Feedback {...action} />
       <div className="admin-form-actions">
         <Button type="submit" disabled={action.busy}>

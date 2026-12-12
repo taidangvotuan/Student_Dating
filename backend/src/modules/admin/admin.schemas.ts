@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AiModerationConfigSchema } from '../ai-moderation/ai-moderation.types.js';
 
 const text = z.string().trim().min(1).max(200);
 export const IdSchema = z.object({
@@ -75,6 +76,7 @@ export const SettingsSchema = z
       .min(1)
       .max(10),
     communityRules: z.string().trim().min(1).max(20000),
+    aiModerationConfig: AiModerationConfigSchema.optional(),
   })
   .strict();
 export const SemesterSchema = z

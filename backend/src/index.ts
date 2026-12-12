@@ -13,6 +13,7 @@ import {
 import { prisma } from "./database/prisma.js";
 import { configureRealtimePublisher } from "./shared/realtime/realtime.publisher.js";
 import { startModerationWorker } from "./modules/admin/admin.worker.js";
+import { startAiModerationWorker } from "./modules/ai-moderation/ai-moderation.worker.js";
 import { cleanupUnusedMedia } from "./modules/media/media.service.js";
 import { startMatchingWorker } from "./modules/matching/matching.worker.js";
 import { initializeNotificationModule } from "./modules/notification/notification.listener.js";
@@ -28,6 +29,7 @@ export async function startApplication(exitOnError = true): Promise<void> {
   let realtimeRuntime: RealtimeRuntime | undefined;
   let stopMatchingWorker: (() => void) | undefined;
   let stopModerationWorker: (() => void) | undefined;
+  let stopAiModerationWorker: (() => void) | undefined;
   let mediaCleanupTimer: ReturnType<typeof setInterval> | undefined;
   try {
     const redisUrl = getRedisUrl();
@@ -54,6 +56,8 @@ export async function startApplication(exitOnError = true): Promise<void> {
     httpServer.once("close", stopMatchingWorker);
     stopModerationWorker = startModerationWorker();
     httpServer.once("close", stopModerationWorker);
+    stopAiModerationWorker = startAiModerationWorker();
+    httpServer.once("close", stopAiModerationWorker);
     let cleaningMedia = false;
     mediaCleanupTimer = setInterval(
       () => {
@@ -94,6 +98,7 @@ export async function startApplication(exitOnError = true): Promise<void> {
   } catch (err: unknown) {
     stopMatchingWorker?.();
     stopModerationWorker?.();
+    stopAiModerationWorker?.();
     clearInterval(mediaCleanupTimer);
     if (realtimeRuntime) {
       try {

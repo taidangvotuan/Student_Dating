@@ -353,6 +353,10 @@ function ProfileForm({
                   Bản cập nhật #{profile.pendingRevision.version}:{" "}
                   {revisionLabels[profile.pendingRevision.status] ??
                     profile.pendingRevision.status}
+                  {profile.pendingRevision.status === "PENDING" &&
+                    profile.pendingRevision.aiStatus === "PENDING" &&
+                    " (Hệ thống đang kiểm tra tự động...)"}
+                  {profile.pendingRevision.reviewedByAi && " (AI)"}
                   {profile.pendingRevision.reason &&
                     ` — ${profile.pendingRevision.reason}`}
                 </p>
