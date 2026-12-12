@@ -478,6 +478,23 @@ function ReportQueue() {
   );
 }
 
+const aiStatusLabels: Record<string, string> = {
+  PENDING: "AI: Đang quét",
+  SAFE: "AI: An toàn",
+  REVIEW: "AI: Cần xem xét",
+  REJECT: "AI: Nguy cơ cao",
+  FAILED: "AI: Lỗi quét",
+  SKIPPED: "AI: Đã bỏ qua",
+};
+const aiStatusTones: Record<string, string> = {
+  PENDING: "neutral",
+  SAFE: "success",
+  REVIEW: "warning",
+  REJECT: "danger",
+  FAILED: "neutral",
+  SKIPPED: "neutral",
+};
+
 const profilesResponse = payload(
   z.object({
     items: z.array(
@@ -490,6 +507,11 @@ const profilesResponse = payload(
         status: z.string(),
         version: z.number(),
         assignedTo: z.string().nullish(),
+        aiStatus: z.string().nullish(),
+        aiRiskScore: z.number().nullish(),
+        aiSummary: z.string().nullish(),
+        aiCategories: z.array(z.string()).nullish(),
+        reviewedByAi: z.boolean().nullish(),
         createdAt: z.string(),
       }),
     ),
@@ -588,15 +610,49 @@ function ProfileQueue() {
                     </time>
                   </p>
                 </div>
-                <span
-                  className="admin-status"
-                  data-tone={statusTones[item.status] ?? "neutral"}
-                >
-                  {statusLabels[item.status] ?? item.status}
-                </span>
+                <div className="admin-form-actions">
+                  {item.aiStatus && (
+                    <span
+                      className="admin-status"
+                      data-tone={aiStatusTones[item.aiStatus] ?? "neutral"}
+                    >
+                      {aiStatusLabels[item.aiStatus] ?? item.aiStatus}
+                      {typeof item.aiRiskScore === "number"
+                        ? ` · ${Math.round(item.aiRiskScore * 100)}%`
+                        : ""}
+                    </span>
+                  )}
+                  <span
+                    className="admin-status"
+                    data-tone={statusTones[item.status] ?? "neutral"}
+                  >
+                    {statusLabels[item.status] ?? item.status}
+                  </span>
+                </div>
               </header>
               {item.assignedTo === session?.user.id ? (
                 <>
+                  {(item.aiSummary || (item.aiCategories && item.aiCategories.length > 0)) && (
+                    <div className="admin-subsection">
+                      <p className="admin-secondary">
+                        <strong>Gợi ý từ AI:</strong> {item.aiSummary || "Không có mô tả"}
+                        {item.aiCategories && item.aiCategories.length > 0
+                          ? ` (${item.aiCategories.join(", ")})`
+                          : ""}
+                      </p>
+                      {item.status === "PENDING" && item.aiSummary && (
+                        <Button
+                          variant="ghost"
+                          type="button"
+                          onClick={() =>
+                            setReason({ ...reason, [item.id]: item.aiSummary ?? "" })
+                          }
+                        >
+                          Điền nhanh lý do theo AI
+                        </Button>
+                      )}
+                    </div>
+                  )}
                   <div className="admin-profile-content">
                     <AssetImage
                       id={item.avatarAssetId}

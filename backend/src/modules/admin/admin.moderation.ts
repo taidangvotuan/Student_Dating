@@ -14,6 +14,11 @@ type Revision = {
   status: string;
   version: number;
   assignedTo: string | null;
+  aiStatus: string;
+  aiRiskScore: number | null;
+  aiSummary: string | null;
+  aiCategories: string[];
+  reviewedByAi: boolean;
   createdAt: Date;
 };
 export function createModerationRepository(db: PrismaClient = prisma) {
@@ -24,11 +29,16 @@ export function createModerationRepository(db: PrismaClient = prisma) {
       >`SELECT r.id,r.student_id AS "studentId",p.display_name AS "displayName",
     CASE WHEN r.assigned_to=${actor}::uuid THEN r.bio END AS bio,
     CASE WHEN r.assigned_to=${actor}::uuid THEN r.avatar_asset_id END AS "avatarAssetId",
-    r.status,r.version,r.assigned_to AS "assignedTo",r.created_at AS "createdAt"
+    r.status,r.version,r.assigned_to AS "assignedTo",
+    r.ai_status AS "aiStatus",r.ai_risk_score::float AS "aiRiskScore",
+    CASE WHEN r.assigned_to=${actor}::uuid THEN r.ai_summary END AS "aiSummary",
+    r.ai_categories AS "aiCategories",r.reviewed_by_ai AS "reviewedByAi",
+    r.created_at AS "createdAt"
     FROM student_private.profile_revisions r JOIN student_private.profile_settings p ON p.student_id=r.student_id
     WHERE r.status=${query.status} AND r.student_id<>${actor}::uuid
     AND ((${query.scope}='mine' AND r.assigned_to=${actor}::uuid) OR (${query.scope}='unassigned' AND r.assigned_to IS NULL))
-    ORDER BY r.created_at,r.id LIMIT ${query.limit} OFFSET ${query.offset}`;
+    ORDER BY (r.ai_status = 'REVIEW') DESC, coalesce(r.ai_risk_score, 0) DESC, r.created_at, r.id
+    LIMIT ${query.limit} OFFSET ${query.offset}`;
       const [count] = await db.$queryRaw<
         { total: number }[]
       >`SELECT count(*)::int total FROM student_private.profile_revisions r WHERE r.status=${query.status} AND r.student_id<>${actor}::uuid AND ((${query.scope}='mine' AND r.assigned_to=${actor}::uuid) OR (${query.scope}='unassigned' AND r.assigned_to IS NULL))`;
@@ -53,7 +63,9 @@ export function createModerationRepository(db: PrismaClient = prisma) {
     async profile(actor: string, id: string) {
       const [row] = await db.$queryRaw<
         Revision[]
-      >`SELECT r.id,r.student_id AS "studentId",p.display_name AS "displayName",r.bio,r.avatar_asset_id AS "avatarAssetId",r.status,r.version,r.assigned_to AS "assignedTo",r.created_at AS "createdAt"
+      >`SELECT r.id,r.student_id AS "studentId",p.display_name AS "displayName",r.bio,r.avatar_asset_id AS "avatarAssetId",r.status,r.version,r.assigned_to AS "assignedTo",
+      r.ai_status AS "aiStatus",r.ai_risk_score::float AS "aiRiskScore",r.ai_summary AS "aiSummary",r.ai_categories AS "aiCategories",r.reviewed_by_ai AS "reviewedByAi",
+      r.created_at AS "createdAt"
     FROM student_private.profile_revisions r JOIN student_private.profile_settings p ON p.student_id=r.student_id WHERE r.id=${id}::uuid AND r.assigned_to=${actor}::uuid AND r.student_id<>${actor}::uuid`;
       if (!row) throw new AppError(404, 'Assigned revision not found.');
       return row;

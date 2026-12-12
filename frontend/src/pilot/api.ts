@@ -116,6 +116,9 @@ const revisionSchema = z.object({
   avatarModerationHidden: z.boolean().default(false),
   status: z.string(),
   reason: nullableString,
+  aiStatus: z.string().nullish(),
+  aiSummary: nullableString,
+  reviewedByAi: z.boolean().nullish(),
 });
 export const privacySchema = z.object({
   age: z.boolean(),
