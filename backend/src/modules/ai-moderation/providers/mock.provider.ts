@@ -33,6 +33,8 @@ const REVIEW_KEYWORDS = [
 export class MockModerationProvider implements AiModerationProvider {
   public readonly name = 'mock';
   public readonly model = 'mock-heuristic-v1';
+  // Keyword matching misreads context ("không thích cờ bạc") and ignores images.
+  public readonly advisoryOnly = true;
 
   async analyzeProfile(input: ModerationInput): Promise<ModerationVerdict> {
     const bioLower = (input.bio ?? '').toLowerCase();

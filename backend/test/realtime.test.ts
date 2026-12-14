@@ -20,7 +20,7 @@ function connect(client: ClientSocket): Promise<void> {
 
 describe('Realtime WebSocket', () => {
   it('requires a valid Redis URL', () => {
-    assert.throws(() => getRedisUrl(undefined), /REDIS_URL is required/);
+    assert.throws(() => getRedisUrl(''), /REDIS_URL is required/);
     assert.throws(() => getRedisUrl('https://localhost:6379'), /valid Redis or Redis TLS URL/);
     assert.equal(getRedisUrl(' rediss://localhost:6379 '), 'rediss://localhost:6379');
   });

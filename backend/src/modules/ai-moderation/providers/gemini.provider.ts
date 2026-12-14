@@ -9,6 +9,7 @@ import {
 import {
   buildModerationSystemPrompt,
   extractJsonObject,
+  formatBioForPrompt,
 } from '../ai-moderation.prompt.js';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
@@ -48,9 +49,7 @@ export class GeminiModerationProvider implements AiModerationProvider {
       | { inline_data: { mime_type: string; data: string } }
     > = [];
 
-    const bioText = input.bio?.trim()
-      ? `Bio sinh viên: """${input.bio.trim()}"""`
-      : 'Bio sinh viên: (trống)';
+    const bioText = formatBioForPrompt(input.bio);
     parts.push({ text: bioText });
 
     if (input.imageBuffer && input.imageMimeType) {

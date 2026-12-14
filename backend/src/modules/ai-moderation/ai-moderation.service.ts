@@ -58,7 +58,7 @@ export function createDefaultAiProvider(): AiModerationProvider {
   }
 
   logger.warn(
-    '[AI Moderation] GEMINI_API_KEY and SELF_HOSTED_AI_URL are not set; using MockModerationProvider.',
+    '[AI Moderation] GEMINI_API_KEY and SELF_HOSTED_AI_URL are not set; using the advisory MockModerationProvider, so every revision waits for a moderator.',
     { action: 'ai_moderation.provider.mock_fallback' }
   );
   return new MockModerationProvider();
@@ -218,7 +218,9 @@ export function createAiModerationService(
       let finalRevisionStatus = locked.status;
 
       // Never override a revision that a human moderator already claimed or reviewed.
-      const canAutoDecide = locked.status === 'PENDING' && locked.assigned_to === null;
+      // Advisory providers (the keyword mock) only annotate the revision.
+      const canAutoDecide =
+        !provider.advisoryOnly && locked.status === 'PENDING' && locked.assigned_to === null;
 
       if (canAutoDecide && decision === 'REJECT' && config.autoRejectEnabled) {
         finalRevisionStatus = 'REJECTED';
@@ -324,4 +326,13 @@ export function createAiModerationService(
   return { evaluateRevision };
 }
 
-export const aiModerationService = createAiModerationService();
+let defaultService: ReturnType<typeof createAiModerationService> | undefined;
+
+/**
+ * Creates the default service on first use, so a misconfigured provider fails
+ * inside application startup instead of while modules are being imported.
+ */
+export function getAiModerationService(): ReturnType<typeof createAiModerationService> {
+  defaultService ??= createAiModerationService();
+  return defaultService;
+}

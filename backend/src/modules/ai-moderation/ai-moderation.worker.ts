@@ -1,11 +1,12 @@
 import type { PrismaClient } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
 import { logger } from '../../shared/logger/logger.js';
-import { aiModerationService } from './ai-moderation.service.js';
+import { getAiModerationService } from './ai-moderation.service.js';
 
 export async function processPendingAiRevisions(
   db: PrismaClient = prisma,
-  evaluate: (revisionId: string) => Promise<unknown> = aiModerationService.evaluateRevision,
+  evaluate: (revisionId: string) => Promise<unknown> = (revisionId) =>
+    getAiModerationService().evaluateRevision(revisionId),
   batchSize = 5
 ): Promise<number> {
   const candidates = await db.$queryRaw<{ id: string }[]>`
@@ -36,6 +37,8 @@ export async function processPendingAiRevisions(
 }
 
 export function startAiModerationWorker(intervalMs = 5_000): () => void {
+  // Resolve the provider now so a configuration error stops startup cleanly.
+  getAiModerationService();
   let running = false;
   const tick = async () => {
     if (running) return;

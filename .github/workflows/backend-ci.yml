@@ -50,6 +50,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Generate Prisma Client
+        run: npm run prisma:generate
+
       - name: Validate Prisma schema
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
@@ -141,6 +144,8 @@ jobs:
           version: 3.4.0
       - run: npm ci --prefix backend
       - run: npm ci --prefix frontend
+      # Run from the repo root, @prisma/client's postinstall cannot find
+      # backend/prisma/schema.prisma, so generate the client explicitly.
       - run: npm run prisma:generate --prefix backend
       - run: npm run build --prefix backend
       - run: npx --no-install playwright install --with-deps chromium
@@ -161,8 +166,26 @@ jobs:
           VITE_SUPABASE_URL: http://127.0.0.1:54321
         run: |
           fixture_dir=$(mktemp -d)
-          trap 'rm -rf "$fixture_dir"' EXIT
-          (cd backend && supabase start) > "$fixture_dir/supabase.log" 2>&1
+          # On failure, print the API and web server logs before they are deleted.
+          # supabase.log holds the stack credentials, so it is only printed when
+          # the stack fails to start.
+          show_logs() {
+            if [ "$?" -ne 0 ]; then
+              for log in backend frontend; do
+                if [ -s "$fixture_dir/$log.log" ]; then
+                  echo "::group::$log.log"
+                  tail -n 200 "$fixture_dir/$log.log"
+                  echo "::endgroup::"
+                fi
+              done
+            fi
+            rm -rf "$fixture_dir"
+          }
+          trap show_logs EXIT
+          (cd backend && supabase start) > "$fixture_dir/supabase.log" 2>&1 || {
+            tail -n 100 "$fixture_dir/supabase.log"
+            exit 1
+          }
           (cd backend && supabase status -o env) > "$fixture_dir/supabase.env"
           export SUPABASE_SERVICE_ROLE_KEY
           SUPABASE_SERVICE_ROLE_KEY=$(awk -F'"' '/^SERVICE_ROLE_KEY=/{print $2}' "$fixture_dir/supabase.env")

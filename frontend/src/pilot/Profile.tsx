@@ -277,7 +277,8 @@ function ProfileForm({
               style={{ margin: "4px 0 0", fontSize: "13px" }}
             >
               Kiểm duyệt viên sẽ xem xét ảnh đại diện và phần giới thiệu mới
-              trước khi công khai.
+              trước khi công khai. Hệ thống AI kiểm duyệt (có thể do bên thứ ba
+              như Google cung cấp) có thể phân tích trước nội dung này.
             </p>
           </div>
 
