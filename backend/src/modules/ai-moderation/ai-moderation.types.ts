@@ -48,6 +48,11 @@ export interface ModerationVerdict {
 export interface AiModerationProvider {
   readonly name: string;
   readonly model: string;
+  /**
+   * Advisory providers only annotate revisions for moderators; their verdicts
+   * never auto-approve or auto-reject a profile.
+   */
+  readonly advisoryOnly?: boolean;
   analyzeProfile(input: ModerationInput): Promise<ModerationVerdict>;
 }
 

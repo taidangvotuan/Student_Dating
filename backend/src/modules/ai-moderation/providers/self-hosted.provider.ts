@@ -9,6 +9,7 @@ import {
 import {
   buildModerationSystemPrompt,
   extractJsonObject,
+  formatBioForPrompt,
 } from '../ai-moderation.prompt.js';
 
 export interface SelfHostedProviderOptions {
@@ -46,9 +47,7 @@ export class SelfHostedModerationProvider implements AiModerationProvider {
       | { type: 'image_url'; image_url: { url: string } }
     > = [];
 
-    const bioText = input.bio?.trim()
-      ? `Bio sinh viên: """${input.bio.trim()}"""`
-      : 'Bio sinh viên: (trống)';
+    const bioText = formatBioForPrompt(input.bio);
     userContent.push({ type: 'text', text: bioText });
 
     if (input.imageBuffer && input.imageMimeType) {
