@@ -47,10 +47,19 @@ function endpoint(url: string, api: string, path: string) {
   return parsed.origin === api && parsed.pathname === path;
 }
 
-function mainNav(page: Page, name: "Hồ sơ" | "Khám phá" | "Thông báo") {
+function mainNav(page: Page, name: "Hồ sơ" | "Khám phá") {
   return page
     .getByRole("navigation", { name: "Điều hướng chính" })
     .getByRole("link", { name: new RegExp(`^${name}`) });
+}
+
+// Notifications sit behind the header bell, not in the main navigation.
+async function openNotifications(page: Page) {
+  await page
+    .getByRole("button", { name: /^Thông báo nhanh,/ })
+    .filter({ visible: true })
+    .click();
+  await page.getByRole("link", { name: "Xem tất cả thông báo" }).click();
 }
 
 async function signIn(
@@ -341,7 +350,7 @@ test("UIT pilot journey on real auth, API, database and realtime", async ({
         [a, userA],
         [b, userB],
       ] as const) {
-        await mainNav(page, "Thông báo").click();
+        await openNotifications(page);
         const notification = page.getByRole("button", {
           name: /Tương hợp mới/,
         });
@@ -453,7 +462,7 @@ test("UIT pilot journey on real auth, API, database and realtime", async ({
         .getByRole("dialog")
         .getByRole("button", { name: "Chặn", exact: true })
         .click();
-      const closedThread = /^Hội thoại đã đóng\. Bạn vẫn có thể xem lịch sử/;
+      const closedThread = /^Hội thoại đã đóng\. Lịch sử vẫn được giữ lại/;
       await expect(a.getByText(closedThread)).toBeVisible();
       await b.reload();
       await expect(b.getByText(closedThread)).toBeVisible();

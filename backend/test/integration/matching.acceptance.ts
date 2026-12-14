@@ -262,9 +262,11 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
           (await chat.listConversations(a, 20)).conversations[0].id,
           conversationId,
         );
+        // Both earlier messages survive the rematch: the original text and the
+        // recalled message, which stays in the history as a tombstone.
         assert.equal(
           (await chat.listMessages(a, conversationId, 20))!.messages.length,
-          1,
+          2,
         );
       },
     );
