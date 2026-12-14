@@ -632,10 +632,12 @@ function ProfileQueue() {
               </header>
               {item.assignedTo === session?.user.id ? (
                 <>
-                  {(item.aiSummary || (item.aiCategories && item.aiCategories.length > 0)) && (
+                  {(item.aiSummary ||
+                    (item.aiCategories && item.aiCategories.length > 0)) && (
                     <div className="admin-subsection">
                       <p className="admin-secondary">
-                        <strong>Gợi ý từ AI:</strong> {item.aiSummary || "Không có mô tả"}
+                        <strong>Gợi ý từ AI:</strong>{" "}
+                        {item.aiSummary || "Không có mô tả"}
                         {item.aiCategories && item.aiCategories.length > 0
                           ? ` (${item.aiCategories.join(", ")})`
                           : ""}
@@ -645,7 +647,10 @@ function ProfileQueue() {
                           variant="ghost"
                           type="button"
                           onClick={() =>
-                            setReason({ ...reason, [item.id]: item.aiSummary ?? "" })
+                            setReason({
+                              ...reason,
+                              [item.id]: item.aiSummary ?? "",
+                            })
                           }
                         >
                           Điền nhanh lý do theo AI
