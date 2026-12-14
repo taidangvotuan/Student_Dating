@@ -76,9 +76,10 @@ async function loadEditorial(
         'birthDate',to_char(r.birth_date,'YYYY-MM-DD'),'faculty',r.faculty,'className',r.class_name,'cohort',r.cohort) END AS identity,
       CASE WHEN approved.id IS NOT NULL THEN jsonb_build_object('id',approved.id,'version',approved.version,'bio',approved.bio,
         'avatarAssetId',approved.avatar_asset_id,'avatarModerationHidden',coalesce(approved_asset.moderation_hidden,false),
-        'status',approved.status,'reason',approved.reason) END AS "approvedRevision",
+        'status',approved.status,'reason',approved.reason,'aiStatus',approved.ai_status,'reviewedByAi',approved.reviewed_by_ai) END AS "approvedRevision",
       (SELECT jsonb_build_object('id',rev.id,'version',rev.version,'bio',rev.bio,'avatarAssetId',rev.avatar_asset_id,
-          'avatarModerationHidden',coalesce(asset.moderation_hidden,false),'status',rev.status,'reason',rev.reason)
+          'avatarModerationHidden',coalesce(asset.moderation_hidden,false),'status',rev.status,'reason',rev.reason,
+          'aiStatus',rev.ai_status,'aiSummary',rev.ai_summary,'reviewedByAi',rev.reviewed_by_ai)
         FROM student_private.profile_revisions rev LEFT JOIN student_private.media_assets asset ON asset.id=rev.avatar_asset_id
         WHERE rev.student_id=p.student_id AND rev.status<>'APPROVED'
           AND rev.version>coalesce(approved.version,0) ORDER BY rev.version DESC LIMIT 1) AS "pendingRevision"

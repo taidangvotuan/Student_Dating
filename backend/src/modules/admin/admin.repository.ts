@@ -260,14 +260,15 @@ export function createAdminRepository(db: PrismaClient = prisma) {
     async settings() {
       const [settings] = await db.$queryRaw<
         Record<string, unknown>[]
-      >`SELECT a.version,p.signups_open AS "signupsOpen",a.email_domains AS "emailDomains",a.community_rules AS "communityRules" FROM student_private.application_settings a CROSS JOIN student_private.pilot_settings p WHERE a.singleton AND p.singleton`;
+      >`SELECT a.version,p.signups_open AS "signupsOpen",a.email_domains AS "emailDomains",a.community_rules AS "communityRules",a.ai_moderation_config AS "aiModerationConfig" FROM student_private.application_settings a CROSS JOIN student_private.pilot_settings p WHERE a.singleton AND p.singleton`;
       return settings;
     },
     async updateSettings(actor: string, input: z.infer<typeof SettingsSchema>) {
       return db.$transaction(async (tx) => {
         await assertOperator(tx, actor);
-        const changed =
-          await tx.$executeRaw`UPDATE student_private.application_settings SET version=version+1,email_domains=${JSON.stringify([...new Set(input.emailDomains)])}::jsonb,community_rules=${input.communityRules},updated_at=now() WHERE singleton AND version=${input.version}`;
+        const changed = input.aiModerationConfig
+          ? await tx.$executeRaw`UPDATE student_private.application_settings SET version=version+1,email_domains=${JSON.stringify([...new Set(input.emailDomains)])}::jsonb,community_rules=${input.communityRules},ai_moderation_config=${JSON.stringify(input.aiModerationConfig)}::jsonb,updated_at=now() WHERE singleton AND version=${input.version}`
+          : await tx.$executeRaw`UPDATE student_private.application_settings SET version=version+1,email_domains=${JSON.stringify([...new Set(input.emailDomains)])}::jsonb,community_rules=${input.communityRules},updated_at=now() WHERE singleton AND version=${input.version}`;
         if (!changed) throw new AppError(409, 'Settings changed; reload before saving.');
         await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=${input.signupsOpen} WHERE singleton`;
         await audit(tx, actor, null, 'SETTINGS_CHANGED', { version: input.version + 1 });
