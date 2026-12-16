@@ -11,6 +11,7 @@ import {
   extractJsonObject,
   formatBioForPrompt,
 } from '../ai-moderation.prompt.js';
+import { providerHttpError, timeoutError } from '../ai-moderation.errors.js';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
@@ -93,10 +94,7 @@ export class GeminiModerationProvider implements AiModerationProvider {
       });
 
       if (!response.ok) {
-        const errBody = await response.text().catch(() => '');
-        throw new Error(
-          `Gemini AI HTTP ${response.status}: ${errBody.slice(0, 200)}`
-        );
+        throw await providerHttpError('Gemini AI', response);
       }
 
       const data = (await response.json()) as {
@@ -129,6 +127,8 @@ export class GeminiModerationProvider implements AiModerationProvider {
         model: this.model,
         rawResponse: { content: rawText.slice(0, 1000) },
       };
+    } catch (error) {
+      throw timeoutError('Gemini AI', this.timeoutMs, controller.signal, error);
     } finally {
       clearTimeout(timer);
     }

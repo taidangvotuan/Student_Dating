@@ -55,6 +55,7 @@ there is no additional `{ event, data }` envelope. Timestamp fields are ISO
 | `chat.conversation.read` | Other conversation participant | A participant's read marker advanced to an incoming message. |
 | `matching.match.created` | Both matched participants | The match is created/reactivated and its conversation is activated. |
 | `matching.match.cancelled` | Both participants | One or more matches are cancelled. |
+| `interaction.like.received` | The liked student only | A first, unanswered like created a `DUOC_THICH` notification. The payload is `{}`; refresh notifications and `GET /api/interactions/likes/received` through REST. |
 
 The sender does not receive their own message-created event; the REST response
 contains the newly created message. Read and delete actions are also returned
@@ -136,7 +137,9 @@ Cancellation also applies to an explicit unmatch. Close any match dialog for the
 cancelled connection. Events may be delayed or arrive out of order, so confirm
 the current connection through REST before showing a match dialog or enabling
 message actions; a `matching.match.created` event alone is not authorization.
-Unilateral likes and unblocking do not emit match-created notifications.
+Unilateral likes and unblocking do not emit match-created notifications. A
+first unilateral like emits `interaction.like.received` to the liked student
+only; reconnect likes after a cancelled match emit nothing.
 
 ## REST operations and recovery
 

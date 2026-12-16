@@ -47,7 +47,7 @@ function endpoint(url: string, api: string, path: string) {
   return parsed.origin === api && parsed.pathname === path;
 }
 
-function mainNav(page: Page, name: "Hồ sơ" | "Khám phá") {
+function mainNav(page: Page, name: "Hồ sơ" | "Khám phá" | "Kiểm duyệt") {
   return page
     .getByRole("navigation", { name: "Điều hướng chính" })
     .getByRole("link", { name: new RegExp(`^${name}`) });
@@ -94,7 +94,11 @@ async function signIn(
   if (!authorization?.startsWith("Bearer ")) {
     throw new Error("The staging browser did not send a bearer session.");
   }
-  await expect(mainNav(page, "Khám phá")).toBeVisible();
+  // Students land on discovery; staff have only the moderation and admin pages.
+  await expect(
+    mainNav(page, role === "USER" ? "Khám phá" : "Kiểm duyệt"),
+  ).toBeVisible();
+  if (role !== "USER") await expect(mainNav(page, "Khám phá")).toHaveCount(0);
   // Auth redirects can discard Chromium's response body. Verify the same browser
   // bearer session directly after navigation, without relying on that buffer.
   const account = await fetch(`${api}/api/account/status`, {
@@ -371,9 +375,11 @@ test("UIT pilot journey on real auth, API, database and realtime", async ({
         data: { conversations: unknown[] };
       };
       expect(body.data.conversations).toHaveLength(1);
+      // Staff cannot use the chat API at all; message evidence reaches them
+      // only through a report.
       expect(
         (await moderator.call(`/api${conversationPath}/messages`)).status,
-      ).toBe(404);
+      ).toBe(403);
     });
 
     const chatPath = `/api${new URL(a.url()).pathname}`;

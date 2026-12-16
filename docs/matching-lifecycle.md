@@ -12,6 +12,12 @@ Quy tắc đã thống nhất cho luồng kết nối lại của đồ án:
 
 Nút **Kết nối lại** gọi API thích hiện có. Nó không gửi lời mời hoặc tiết lộ
 người kia đã thích mình. UI chỉ hiển thị ý định của chính người đang đăng nhập.
+
+Khác với kết nối lại, lượt thích **đầu tiên** giữa hai người chưa từng ghép đôi
+được báo cho người được thích (thông báo `DUOC_THICH`, tab **Thích bạn** ở trang
+**Lượt thích**), để họ thích lại hoặc bỏ qua. Không có thông báo khi người thích
+đang ẩn hồ sơ hoặc chưa được duyệt, khi người được thích đã bỏ qua họ, hay khi
+một bên chặn bên kia. Chặn hoặc hủy kết nối sẽ xóa thông báo này.
 Sau khi gửi, UI thể hiện đang chờ kết nối; chỉ dữ liệu hiện tại từ backend mới
 quyết định khi nào có thể nhắn tin.
 

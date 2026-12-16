@@ -16,7 +16,7 @@ Open **http://127.0.0.1:5173** and select **Trải nghiệm demo**. Use `npm` in
 
 ## UIT pilot
 
-Use the [pilot runbook](docs/pilot-uit.md) to prepare staging and complete the release checks.
+Use the [pilot runbook](docs/pilot-uit.md) to prepare staging and complete the release checks. To try the admin and moderation screens locally, see [Local demo accounts](#local-demo-accounts-admin-moderator-students).
 
 ## Backend
 
@@ -50,6 +50,8 @@ Prerequisites: Node.js 22+, npm, and configured Supabase, PostgreSQL, and Redis 
    - `self-hosted`: requires `SELF_HOSTED_AI_URL` for an OpenAI-compatible endpoint (optional `SELF_HOSTED_AI_MODEL`, `SELF_HOSTED_AI_API_KEY`).
 
    The server refuses to start when the selected provider is missing its key or URL.
+
+   When the provider is overloaded or rate limited (HTTP 408, 429, 500, 502, 503, 504) or a request times out, the worker retries after 30 seconds, then doubles the wait each time up to 15 minutes, and waits at least as long as the provider's `Retry-After` header. These retries do not count toward the 3 attempts a revision gets, up to 20 of them (about 4 hours); after that they count like other errors. A revision whose 3 attempts fail stays pending for a moderator, with AI status `FAILED`.
 
 3. Apply the database migrations. See [Database migrations (Supabase)](#database-migrations-supabase).
 
@@ -89,6 +91,60 @@ Run all commands from `backend/`. The Supabase CLI runs through `npx` (use `npx.
    In `migration list`, a version in the `local` column with an empty `remote` column has not been applied yet.
 
 3. To rebuild the local database from scratch, run `npx supabase@3 db reset`. **This deletes all local data**, including test accounts.
+
+### Local demo accounts (admin, moderator, students)
+
+These accounts exist only in your local Supabase stack. The seed script refuses any database other than `127.0.0.1:54322`. Never create them on staging or the pilot project.
+
+| Role | Email | Password |
+|------|-------|----------|
+| `ADMIN` | `local-admin@gm.uit.edu.vn` | `Pilot-x6YEuxsMANMDbm` |
+| `MODERATOR` | `local-moderator@gm.uit.edu.vn` | `Pilot-T6auLLsWnYGBZH` |
+| `USER` (student A) | `local-student-a@gm.uit.edu.vn` | `Pilot-qBL6skWEgUPwgc` |
+| `USER` (student B) | `local-student-b@gm.uit.edu.vn` | `Pilot-agJSrxRVCa6vEF` |
+
+1. Create the accounts. The script only runs on an empty database, so run `npx supabase@3 db reset` first if the stack already has accounts. From `backend/` in PowerShell:
+
+   ```powershell
+   $status = npx.cmd supabase@3 status -o json 2>$null | ConvertFrom-Json
+   $env:PILOT_E2E_DISPOSABLE = '1'
+   $env:DATABASE_URL = $status.DB_URL
+   $env:SUPABASE_URL = $status.API_URL
+   $env:SUPABASE_SERVICE_ROLE_KEY = $status.SERVICE_ROLE_KEY
+   $env:PILOT_E2E_ADMIN_EMAIL = 'local-admin@gm.uit.edu.vn'
+   $env:PILOT_E2E_ADMIN_PASSWORD = 'Pilot-x6YEuxsMANMDbm'
+   $env:PILOT_E2E_MODERATOR_EMAIL = 'local-moderator@gm.uit.edu.vn'
+   $env:PILOT_E2E_MODERATOR_PASSWORD = 'Pilot-T6auLLsWnYGBZH'
+   $env:PILOT_E2E_A_EMAIL = 'local-student-a@gm.uit.edu.vn'
+   $env:PILOT_E2E_A_PASSWORD = 'Pilot-qBL6skWEgUPwgc'
+   $env:PILOT_E2E_B_EMAIL = 'local-student-b@gm.uit.edu.vn'
+   $env:PILOT_E2E_B_PASSWORD = 'Pilot-agJSrxRVCa6vEF'
+   node test/fixtures/seed-live-pilot.mjs
+   ```
+
+   The accounts are email-confirmed and enrolled in the student roster. Their profiles are approved but hidden (`BI_AN`). Signups stay closed.
+
+2. Optional: fill the app with sample data. In the same PowerShell window, run:
+
+   ```powershell
+   node test/fixtures/seed-demo-data.mjs
+   ```
+
+   The script adds 24 fictional UIT students. Each has a generated avatar, bio and interests. It also adds the interest catalog, two semesters, 11 matches with chats, one-way likes, a block, and notifications. For staff it adds 3 reports, 4 profile revisions waiting for review and 2 identity correction requests. It also makes A and B visible, with three matches for A and two for B. The script refuses to run twice; to start over, run `npx supabase@3 db reset` and both scripts again. After this step the live Playwright suite fails, because it expects A and B to start hidden with no matches; reset the database before you run it.
+
+   Every sample student signs in with the password `Demo-UIT-2026`, using the email `demo.<key>@gm.uit.edu.vn`, for example `demo.ngocanh@gm.uit.edu.vn`. The keys are in [seed-demo-data.mjs](backend/test/fixtures/seed-demo-data.mjs). Some students show special states:
+
+   | Email | State |
+   |-------|-------|
+   | `demo.khanhlinh@gm.uit.edu.vn` | Reported `demo.thanhdat` for a scam message; the moderator already has the report |
+   | `demo.giahuy@gm.uit.edu.vn`, `demo.thuha@gm.uit.edu.vn` | Profile update waiting for review |
+   | `demo.haiyen@gm.uit.edu.vn`, `demo.huuphuc@gm.uit.edu.vn` | New profile waiting for review, not discoverable yet |
+   | `demo.minhchau@gm.uit.edu.vn` | Hidden profile |
+   | `demo.quangvinh@gm.uit.edu.vn` | Deactivated account |
+
+3. Switch the frontend to pilot mode. In `frontend/.env`, set `VITE_APP_MODE=pilot`, `VITE_API_URL` to the backend URL (the `PORT` in `backend/.env`), and `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to the `API_URL` and `PUBLISHABLE_KEY` from `npx supabase@3 status`. Restart `npm run dev` after you change `.env`.
+
+4. Start the backend and frontend, open **http://localhost:5173** and sign in. The admin sees **Kiểm duyệt** (`/moderation`), **Quản trị** (`/admin`) and **Cài đặt**; the moderator sees **Kiểm duyệt** and **Cài đặt**. Staff accounts have no **Khám phá**, **Lượt thích**, **Trò chuyện** or **Hồ sơ** pages, and the API refuses them the dating endpoints; use the student accounts to try those.
 
 ### Supabase cloud (staging or pilot)
 

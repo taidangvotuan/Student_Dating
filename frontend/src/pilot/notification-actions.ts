@@ -10,11 +10,15 @@ export type NotificationItem = z.infer<
   typeof notificationsResponse
 >["items"][number];
 
+/** Where a "someone liked you" notification leads: the incoming likes tab. */
+export const RECEIVED_LIKES_PATH = "/likes?tab=received";
+
 export async function notificationDestination(
   request: ReturnType<typeof usePilot>["request"],
   item: NotificationItem,
   conversations: Conversation[],
 ): Promise<string | undefined> {
+  if (item.type === "DUOC_THICH") return RECEIVED_LIKES_PATH;
   const { conversationId, matchId } = item.references;
   let destination =
     conversationId ||

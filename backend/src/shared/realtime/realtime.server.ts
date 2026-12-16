@@ -22,6 +22,7 @@ interface ServerToClientEvents {
   'chat.conversation.read': (payload: Extract<RealtimeEvent, { name: 'chat.conversation.read' }>['payload']) => void;
   'matching.match.created': (payload: Extract<RealtimeEvent, { name: 'matching.match.created' }>['payload']) => void;
   'matching.match.cancelled': (payload: Extract<RealtimeEvent, { name: 'matching.match.cancelled' }>['payload']) => void;
+  'interaction.like.received': (payload: Extract<RealtimeEvent, { name: 'interaction.like.received' }>['payload']) => void;
 }
 
 type ClientToServerEvents = Record<never, never>;
@@ -102,6 +103,9 @@ export function registerRealtimeHandlers(
         destination.emit(event.name, event.payload);
         break;
       case 'matching.match.cancelled':
+        destination.emit(event.name, event.payload);
+        break;
+      case 'interaction.like.received':
         destination.emit(event.name, event.payload);
         break;
     }

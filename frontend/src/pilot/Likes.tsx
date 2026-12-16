@@ -1,7 +1,8 @@
 import { useCallback, useState, type CSSProperties } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { BadgeCheck } from "lucide-react";
 import { Button, Modal } from "../components/ui";
+import { acknowledgement, errorText, type Candidate } from "./api";
 import { AssetImage } from "./AssetImage";
 import { LoadFeedback } from "./Feedback";
 import { usePilot } from "./PilotProvider";
@@ -9,42 +10,158 @@ import { likedProfilesResponse } from "./likes-api";
 import { useResource } from "./useResource";
 import "./likes.css";
 
+type LikesTab = "received" | "sent";
+
+const tabCopy = {
+  received: {
+    label: "Thích bạn",
+    description:
+      "Những người đã thích bạn. Thích lại để ghép đôi và bắt đầu trò chuyện.",
+    path: "/interactions/likes/received",
+    listLabel: "Người đã thích bạn",
+    dialogTitle: "Người đã thích bạn",
+    status: "Đã thích bạn",
+    emptyTitle: "Chưa có ai thích bạn",
+    emptyText:
+      "Khi có người thích hồ sơ của bạn, họ sẽ hiện ở đây để bạn quyết định có thích lại không.",
+  },
+  sent: {
+    label: "Đã thích",
+    description: "Những gương mặt bạn đã chủ động gửi lời làm quen.",
+    path: "/interactions/likes",
+    listLabel: "Hồ sơ đã thích",
+    dialogTitle: "Hồ sơ đã thích",
+    status: "Đã gửi lời chào",
+    emptyTitle: "Bạn chưa thích ai",
+    emptyText: "Các hồ sơ bạn chọn Thích ở mục Khám phá sẽ hiển thị tại đây.",
+  },
+} as const;
+
 export function Likes() {
-  const { request, revision } = usePilot();
-  const [cursor, setCursor] = useState("");
-  const [selectedId, setSelectedId] = useState("");
-  const load = useCallback(
-    (signal: AbortSignal) =>
-      request(
-        `/interactions/likes?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
-        likedProfilesResponse,
-        { signal },
-      ),
-    [request, cursor],
-  );
-  const resource = useResource(load, revision);
-  const items = resource.data?.items ?? [];
-  const selected = items.find((item) => item.studentId === selectedId);
+  const [params, setParams] = useSearchParams();
+  const tab: LikesTab = params.get("tab") === "received" ? "received" : "sent";
 
   return (
     <div className="pilot-likes-screen">
       <header className="pilot-likes-header">
         <div>
-          <h1>Đã thích</h1>
-          <p>Những gương mặt bạn đã chủ động gửi lời làm quen.</p>
+          <h1>Lượt thích</h1>
+          <p>{tabCopy[tab].description}</p>
         </div>
-        {items.length > 0 && (
-          <span className="pilot-likes-count">{items.length} hồ sơ</span>
-        )}
       </header>
+      <nav className="pilot-likes-tabs" aria-label="Loại lượt thích">
+        {(["received", "sent"] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            className="pilot-likes-tab"
+            aria-current={tab === key ? "page" : undefined}
+            onClick={() =>
+              setParams(key === "received" ? { tab: "received" } : {})
+            }
+          >
+            {tabCopy[key].label}
+          </button>
+        ))}
+      </nav>
+      <LikesList key={tab} tab={tab} />
+    </div>
+  );
+}
+
+function LikesList({ tab }: { tab: LikesTab }) {
+  const { request, revision, refresh } = usePilot();
+  const copy = tabCopy[tab];
+  const [cursor, setCursor] = useState("");
+  const [selectedId, setSelectedId] = useState("");
+  const [busy, setBusy] = useState("");
+  const [answered, setAnswered] = useState<string[]>([]);
+  const [feedback, setFeedback] = useState<{
+    tone: "success" | "danger";
+    text: string;
+  } | null>(null);
+  const load = useCallback(
+    (signal: AbortSignal) =>
+      request(
+        `${copy.path}?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+        likedProfilesResponse,
+        { signal },
+      ),
+    [request, cursor, copy.path],
+  );
+  const resource = useResource(load, revision);
+  const items = (resource.data?.items ?? []).filter(
+    (item) => !answered.includes(item.studentId),
+  );
+  const selected = items.find((item) => item.studentId === selectedId);
+
+  async function respond(person: Candidate, action: "like" | "skip") {
+    setBusy(person.studentId);
+    setFeedback(null);
+    try {
+      await request(
+        `/interactions/${encodeURIComponent(person.studentId)}/${action}`,
+        acknowledgement,
+        { method: "POST" },
+      );
+      setSelectedId("");
+      setAnswered((ids) => [...ids, person.studentId]);
+      setFeedback({
+        tone: "success",
+        text:
+          action === "like"
+            ? `Bạn đã thích lại ${person.fullName}. Hai bạn sẽ được ghép đôi trong giây lát.`
+            : `Đã bỏ qua ${person.fullName}.`,
+      });
+      refresh();
+    } catch (err) {
+      setFeedback({ tone: "danger", text: errorText(err) });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function responseActions(person: Candidate) {
+    return (
+      <>
+        <Button
+          variant="secondary"
+          disabled={!!busy}
+          aria-label={`Bỏ qua ${person.fullName}`}
+          onClick={() => void respond(person, "skip")}
+        >
+          Bỏ qua
+        </Button>
+        <Button
+          disabled={!!busy}
+          aria-label={`Thích lại ${person.fullName}`}
+          onClick={() => void respond(person, "like")}
+        >
+          Thích lại
+        </Button>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {feedback && (
+        <p
+          className="pilot-likes-feedback"
+          data-tone={feedback.tone}
+          role={feedback.tone === "danger" ? "alert" : "status"}
+        >
+          {feedback.text}
+        </p>
+      )}
       <LoadFeedback
         {...resource}
         loading={resource.loading && !resource.data}
       />
       {resource.data && (
-        <section className="pilot-liked-profiles" aria-label="Hồ sơ đã thích">
+        <section className="pilot-liked-profiles" aria-label={copy.listLabel}>
           {items.length ? (
-            <ul className="pilot-liked-gallery" aria-label="Hồ sơ đã thích">
+            <ul className="pilot-liked-gallery" aria-label={copy.listLabel}>
               {items.map((person, index) => {
                 const subline = [
                   person.faculty,
@@ -96,7 +213,7 @@ export function Likes() {
                             className="pilot-folio-dot"
                             aria-hidden="true"
                           />
-                          Đã gửi lời chào
+                          {copy.status}
                         </span>
                         <button
                           type="button"
@@ -107,6 +224,11 @@ export function Likes() {
                           Xem hồ sơ
                         </button>
                       </div>
+                      {tab === "received" && (
+                        <div className="pilot-folio-actions">
+                          {responseActions(person)}
+                        </div>
+                      )}
                     </div>
                   </li>
                 );
@@ -114,13 +236,11 @@ export function Likes() {
             </ul>
           ) : (
             <div className="pilot-likes-empty">
-              <h2>
-                {cursor ? "Bạn đã xem hết danh sách" : "Bạn chưa thích ai"}
-              </h2>
+              <h2>{cursor ? "Bạn đã xem hết danh sách" : copy.emptyTitle}</h2>
               <p>
                 {cursor
                   ? "Quay về đầu danh sách để xem lại các hồ sơ trước đó."
-                  : "Các hồ sơ bạn chọn Thích ở mục Khám phá sẽ hiển thị tại đây."}
+                  : copy.emptyText}
               </p>
               <Link className="button button-primary" to="/discover">
                 Khám phá ngay
@@ -157,7 +277,7 @@ export function Likes() {
       )}
       {selected && (
         <Modal
-          title="Hồ sơ đã thích"
+          title={copy.dialogTitle}
           className="pilot-liked-modal"
           onClose={() => setSelectedId("")}
         >
@@ -201,13 +321,17 @@ export function Likes() {
               </dl>
             )}
             <div className="pilot-liked-detail-actions">
-              <Button variant="secondary" onClick={() => setSelectedId("")}>
-                Đóng hồ sơ
-              </Button>
+              {tab === "received" ? (
+                responseActions(selected)
+              ) : (
+                <Button variant="secondary" onClick={() => setSelectedId("")}>
+                  Đóng hồ sơ
+                </Button>
+              )}
             </div>
           </div>
         </Modal>
       )}
-    </div>
+    </>
   );
 }

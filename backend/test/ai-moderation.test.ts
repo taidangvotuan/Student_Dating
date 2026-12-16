@@ -11,7 +11,15 @@ import {
   DEFAULT_GEMINI_MODEL,
   GeminiModerationProvider,
 } from '../src/modules/ai-moderation/providers/gemini.provider.js';
-import { createAiModerationService } from '../src/modules/ai-moderation/ai-moderation.service.js';
+import {
+  createAiModerationService,
+  MAX_TRANSIENT_AI_FAILURES,
+  transientBackoffSeconds,
+} from '../src/modules/ai-moderation/ai-moderation.service.js';
+import {
+  AiProviderUnavailableError,
+  parseRetryAfterSeconds,
+} from '../src/modules/ai-moderation/ai-moderation.errors.js';
 import { formatBioForPrompt } from '../src/modules/ai-moderation/ai-moderation.prompt.js';
 import { MockModerationProvider } from '../src/modules/ai-moderation/providers/mock.provider.js';
 import type { MediaStorage } from '../src/supabase/storage.js';
@@ -36,11 +44,16 @@ function createFakeDb(options: {
   revision: Record<string, unknown>;
   lockedRevision?: Record<string, unknown>;
   asset?: Record<string, unknown> | null;
+  transientFailures?: number;
 }) {
   const executedSql: string[] = [];
+  const executedValues: unknown[][] = [];
 
   const runQuery = async (strings: TemplateStringsArray) => {
     const sql = strings.join('?').replace(/\s+/g, ' ').trim();
+    if (sql.includes('FROM student_private.ai_moderation_results')) {
+      return [{ count: options.transientFailures ?? 0 }];
+    }
     if (sql.includes('FROM student_private.application_settings')) {
       return [{ ai_moderation_config: options.config ?? DEFAULT_AI_MODERATION_CONFIG }];
     }
@@ -56,8 +69,9 @@ function createFakeDb(options: {
     return [];
   };
 
-  const runExecute = async (strings: TemplateStringsArray) => {
+  const runExecute = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     executedSql.push(strings.join('?').replace(/\s+/g, ' ').trim());
+    executedValues.push(values);
     return 1;
   };
 
@@ -74,7 +88,39 @@ function createFakeDb(options: {
     },
   } as unknown as PrismaClient;
 
-  return { db, executedSql };
+  return { db, executedSql, executedValues };
+}
+
+function failingRevision(aiAttempts: number) {
+  return {
+    id: 'rev-t',
+    student_id: 'stu-t',
+    bio: 'Hello',
+    avatar_asset_id: null,
+    status: 'PENDING',
+    assigned_to: null,
+    version: 1,
+    ai_attempts: aiAttempts,
+  };
+}
+
+function failingProvider(error: Error): AiModerationProvider {
+  return {
+    name: 'gemini',
+    model: DEFAULT_GEMINI_MODEL,
+    async analyzeProfile() {
+      throw error;
+    },
+  };
+}
+
+/** Values bound to the profile_revisions UPDATE: [ai_attempts, ai_status, exhausted, backoff, revisionId]. */
+function revisionUpdateValues(executedSql: string[], executedValues: unknown[][]) {
+  const index = executedSql.findIndex((sql) =>
+    sql.startsWith('UPDATE student_private.profile_revisions')
+  );
+  assert.ok(index >= 0, 'expected a profile_revisions update');
+  return executedValues[index];
 }
 
 describe('AI Moderation', () => {
@@ -319,6 +365,129 @@ describe('AI Moderation', () => {
     assert.equal(result.aiStatus, 'FAILED');
     assert.equal(result.revisionStatus, 'PENDING');
     assert.ok(executedSql.some((sql) => sql.includes("'FAILED'")));
+  });
+
+  it('retries provider overload without using up an attempt', async () => {
+    const { db, executedSql, executedValues } = createFakeDb({
+      revision: failingRevision(2),
+      transientFailures: 3,
+    });
+    const service = createAiModerationService(
+      db,
+      failingProvider(
+        new AiProviderUnavailableError('Gemini AI HTTP 503: high demand', { httpStatus: 503 })
+      ),
+      createFakeStorage()
+    );
+
+    const result = await service.evaluateRevision('rev-t');
+
+    assert.equal(result.aiStatus, 'PENDING');
+    // ai_attempts stays at 2, the revision stays PENDING, and the 4th
+    // transient failure waits 30 * 2^3 = 240 seconds.
+    assert.deepEqual(revisionUpdateValues(executedSql, executedValues), [
+      2,
+      'PENDING',
+      false,
+      240,
+      'rev-t',
+    ]);
+    const insertValues = executedValues[
+      executedSql.findIndex((sql) => sql.startsWith('INSERT INTO student_private.ai_moderation_results'))
+    ];
+    assert.ok(insertValues.includes(JSON.stringify({ transient: true, httpStatus: 503 })));
+  });
+
+  it('counts provider overload as an attempt once the transient budget is spent', async () => {
+    const { db, executedSql, executedValues } = createFakeDb({
+      revision: failingRevision(2),
+      transientFailures: MAX_TRANSIENT_AI_FAILURES,
+    });
+    const service = createAiModerationService(
+      db,
+      failingProvider(new AiProviderUnavailableError('Gemini AI HTTP 429: quota', { httpStatus: 429 })),
+      createFakeStorage()
+    );
+
+    const result = await service.evaluateRevision('rev-t');
+
+    assert.equal(result.aiStatus, 'FAILED');
+    const [attempts, status, exhausted] = revisionUpdateValues(executedSql, executedValues);
+    assert.equal(attempts, 3);
+    assert.equal(status, 'FAILED');
+    assert.equal(exhausted, true);
+  });
+
+  it('caps the transient backoff at 15 minutes and honours Retry-After', () => {
+    assert.equal(transientBackoffSeconds(1), 30);
+    assert.equal(transientBackoffSeconds(2), 60);
+    assert.equal(transientBackoffSeconds(5), 480);
+    assert.equal(transientBackoffSeconds(6), 900);
+    assert.equal(transientBackoffSeconds(19), 900);
+    assert.equal(transientBackoffSeconds(1, 120), 120);
+    assert.equal(transientBackoffSeconds(1, 7200), 900);
+  });
+
+  for (const status of [429, 500, 502, 503, 504]) {
+    it(`treats Gemini HTTP ${status} as a transient provider failure`, async () => {
+      const provider = new GeminiModerationProvider({
+        apiKey: 'test-gemini-key',
+        fetchFn: (async () =>
+          new Response('{"error":{"message":"busy"}}', {
+            status,
+            headers: { 'Retry-After': '45' },
+          })) as typeof fetch,
+      });
+
+      await assert.rejects(provider.analyzeProfile({ bio: 'Hello' }), (error: unknown) => {
+        assert.ok(error instanceof AiProviderUnavailableError);
+        assert.equal(error.httpStatus, status);
+        assert.equal(error.retryAfterSeconds, 45);
+        return true;
+      });
+    });
+  }
+
+  it('keeps client errors such as an invalid key as counted failures', async () => {
+    const provider = new GeminiModerationProvider({
+      apiKey: 'test-gemini-key',
+      fetchFn: (async () => new Response('API key not valid', { status: 400 })) as typeof fetch,
+    });
+
+    await assert.rejects(provider.analyzeProfile({ bio: 'Hello' }), (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.ok(!(error instanceof AiProviderUnavailableError));
+      assert.match(error.message, /Gemini AI HTTP 400/);
+      return true;
+    });
+  });
+
+  it('treats a self-hosted request timeout as a transient provider failure', async () => {
+    const provider = new SelfHostedModerationProvider({
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      model: 'qwen2.5vl:7b',
+      timeoutMs: 10,
+      fetchFn: ((_url: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        })) as typeof fetch,
+    });
+
+    await assert.rejects(provider.analyzeProfile({ bio: 'Hello' }), (error: unknown) => {
+      assert.ok(error instanceof AiProviderUnavailableError);
+      assert.match(error.message, /timed out after 10 ms/);
+      return true;
+    });
+  });
+
+  it('parses Retry-After given as seconds or as an HTTP date', () => {
+    const now = Date.parse('2026-12-16T10:00:00Z');
+    assert.equal(parseRetryAfterSeconds('30', now), 30);
+    assert.equal(parseRetryAfterSeconds('Wed, 16 Dec 2026 10:02:00 GMT', now), 120);
+    assert.equal(parseRetryAfterSeconds(null, now), null);
+    assert.equal(parseRetryAfterSeconds('soon', now), null);
   });
 
   it('only annotates revisions when the advisory mock provider flags a keyword', async () => {

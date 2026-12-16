@@ -1,14 +1,26 @@
 import { Router } from "express";
 import { authenticate } from "../../shared/middleware/authenticate.js";
+import { requireStudent } from "../../shared/middleware/rbac.js";
 import { z } from "zod";
 import { listBlockedUsers } from "./interaction-blocklist.js";
-import { listLikedProfiles } from "./interaction-likes.js";
+import { listLikedProfiles, listReceivedLikes } from "./interaction-likes.js";
 import { LikedProfilesQuerySchema } from "./interaction.schemas.js";
 import * as InteractionController from "./interaction.controller.js";
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireStudent);
+router.get("/likes/received", async (req, res, next) => {
+  try {
+    const query = LikedProfilesQuerySchema.parse(req.query);
+    res.json({
+      status: "success",
+      data: await listReceivedLikes(req.user!.id, query.limit, query.cursor),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 router.get("/likes", async (req, res, next) => {
   try {
     const query = LikedProfilesQuerySchema.parse(req.query);

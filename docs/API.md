@@ -38,6 +38,18 @@ Authorization: Bearer <supabase_access_token>
 
 Obtain the token from `supabase.auth.getSession()` or any `supabase.auth.signIn*()` call on the frontend.
 
+### Student-only endpoints
+
+Moderators and admins oversee the pilot and do not take part in it. The dating endpoints accept only accounts with role `USER`:
+
+- `/api/profile/*`
+- `/api/discovery/*`
+- `/api/interactions/*`
+- `/api/chat/*`
+- `POST /api/media/upload-url` and `POST /api/media/finalize`
+
+A staff account receives `403` with code `STAFF_NOT_ALLOWED`. Staff can still read media with `GET /api/media/:assetId` to review avatars on revisions assigned to them, and use the notification, report, moderation and admin endpoints. A staff account's profile is never published, so it does not appear in discovery and cannot be liked or matched.
+
 ---
 
 ## Error Format
@@ -284,13 +296,23 @@ Both endpoints return `{ "status": "success", "data": { ...criteria } }`.
 
 ### `GET /api/interactions/likes`
 
-Lists the authenticated student's current outgoing likes for the **Đã thích** page.
+Lists the authenticated student's current outgoing likes for the **Đã thích** tab of the **Lượt thích** page.
 Accepts `limit` (1–50, default 20) and an optional target student UUID `cursor`.
 Returns `{status:"success",data:{items:Candidate[],nextCursor:string|null}}`, using
 the same public profile projection as Discovery. Blocked pairs and unpublished,
 hidden, inactive or ineligible profiles are excluded. Results use ascending target
 UUID order; pass `nextCursor` to retrieve the next page. Incoming likes are never
 included.
+
+### `GET /api/interactions/likes/received`
+
+Lists students who liked the authenticated student and are still waiting for an
+answer, for the **Thích bạn** tab. Accepts the same `limit` and `cursor` (liker
+UUID) and returns the same shape as `GET /api/interactions/likes`. A liker is
+excluded once the viewer likes or skips them, when the pair has any match
+(including a cancelled one, so reconnect likes stay private), when either side
+blocked the other, and when the liker's profile is hidden, unpublished, inactive
+or ineligible. Answer with `POST /api/interactions/:targetId/like` or `/skip`.
 
 ### `POST /api/interactions/:targetId/like`
 ### `POST /api/interactions/:targetId/skip`
@@ -303,7 +325,14 @@ endpoints do not require a request body.
 Repeating an action is safe; like/skip updates the current interaction. A
 successful like queues durable work for asynchronous matching; the response
 confirms the like was saved and does not report whether a match was created.
-A unilateral like sends no notification to the other student. A block removes
+A first like that the other student has not answered creates one `DUOC_THICH`
+notification for them, in the same transaction, and emits
+`interaction.like.received` to them. No notification is sent when the actor's
+profile is not published, when the target already liked or skipped the actor
+(a mutual like produces `GHEP_DOI` instead), when the pair has ever matched
+(a **Kết nối lại** like stays private), or when the actor already notified this
+target. Repeating a like or a skip never notifies. A block or unmatch deletes
+pending `DUOC_THICH` notifications between the pair in both directions. A block removes
 interactions and pending matching work in both directions, cancels an existing
 match, and disables its conversation. A blocked pair cannot like or skip each
 other.
@@ -874,7 +903,7 @@ For an image report, `HIDE_CONTENT` removes the reported asset from public proje
 | `MatchStatus` | `DA_GHEP_DOI`, `DANG_HOAT_DONG`, `DA_HUY` |
 | `ConversationStatus` | `HOAT_DONG`, `KHONG_HOAT_DONG` |
 | `MessageStatus` | `DA_GUI`, `DA_XOA` |
-| `NotificationType` | `GHEP_DOI`, `HUY_GHEP_DOI`, `TIN_NHAN_MOI`, `XAC_THUC_CHO_DUYET`, `XAC_THUC_DUYET`, `XAC_THUC_TU_CHOI` |
+| `NotificationType` | `GHEP_DOI`, `HUY_GHEP_DOI`, `TIN_NHAN_MOI`, `XAC_THUC_CHO_DUYET`, `XAC_THUC_DUYET`, `XAC_THUC_TU_CHOI`, `BAO_CAO_TIEP_NHAN`, `BAO_CAO_CAP_NHAT`, `DUOC_THICH` |
 | `NotificationStatus` | `CHUA_DOC`, `DA_DOC` |
 | `UserRole` | `USER`, `MODERATOR`, `ADMIN` |
 | `ReportReasonCategory` | `QUAY_ROI`, `NOI_DUNG_KHONG_PHU_HOP`, `LUA_DAO`, `GIAO_MAO`, `SPAM`, `KHAC` |
