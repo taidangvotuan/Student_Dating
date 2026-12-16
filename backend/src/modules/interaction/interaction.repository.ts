@@ -2,6 +2,7 @@ import {
   ConversationStatus,
   InteractionKind,
   MatchStatus,
+  NotificationStatus,
   NotificationType,
   type Prisma,
   type PrismaClient,
@@ -122,6 +123,17 @@ export function createInteractionRepository(client: PrismaClient = prisma): Inte
           where: { actorId_targetId: { actorId, targetId } },
           create: { actorId, targetId, kind },
           update: { kind },
+        });
+        // Liking back or skipping answers "X liked you", so that notice is
+        // settled. Otherwise a mutual like would leave it unread beside the
+        // match notification.
+        await transaction.notificationRecipient.updateMany({
+          where: {
+            recipientId: actorId,
+            status: NotificationStatus.CHUA_DOC,
+            notification: { type: NotificationType.DUOC_THICH, actorId: targetId },
+          },
+          data: { status: NotificationStatus.DA_DOC, readAt: new Date() },
         });
 
         if (kind === InteractionKind.THICH) {
