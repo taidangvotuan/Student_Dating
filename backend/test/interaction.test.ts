@@ -162,6 +162,7 @@ function reconnectFixture() {
           },
           count: async () => [...likes.values()].filter((kind) => kind === InteractionKind.THICH).length,
         },
+        notificationRecipient: { updateMany: async () => ({ count: 0 }) },
         match: {
           findUnique: async () => exists ? { id: 'match-id', status } : null,
           updateManyAndReturn: async () => {
@@ -349,6 +350,7 @@ describe('InteractionRepository', () => {
     announce?: boolean;
   } = {}) {
     const steps: string[] = [];
+    const settled: Record<string, unknown>[] = [];
     const transaction = {
       $queryRaw: async (query: TemplateStringsArray) => {
         const sql = query.join('');
@@ -369,6 +371,13 @@ describe('InteractionRepository', () => {
         upsert: async () => { steps.push('save'); },
       },
       match: { findUnique: async () => (options.matched ? { id: 'match-id' } : null) },
+      notificationRecipient: {
+        updateMany: async (args: Record<string, unknown>) => {
+          settled.push(args);
+          steps.push('settle');
+          return { count: 1 };
+        },
+      },
       notification: {
         create: async ({ data }: { data: Record<string, unknown> }) => {
           assert.equal(data.type, 'DUOC_THICH');
@@ -391,14 +400,34 @@ describe('InteractionRepository', () => {
         return result;
       },
     } as unknown as PrismaClient);
-    return { repository, steps };
+    return { repository, steps, settled };
   }
 
   it('announces a first like and schedules matching in the transaction that saves it', async () => {
     const { repository, steps } = likeFixture();
     assert.deepEqual(await repository.saveInteraction(actorId, targetId, 'THICH'), { likeNotified: true });
-    assert.deepEqual(steps, ['begin', 'save', 'enqueue', 'check', 'notify', 'commit']);
+    assert.deepEqual(steps, ['begin', 'save', 'settle', 'enqueue', 'check', 'notify', 'commit']);
   });
+
+  for (const kind of ['THICH', 'BO_QUA'] as const) {
+    it(`marks the target's liked-you notice as read when the student answers with ${kind}`, async () => {
+      const { repository, steps, settled } = likeFixture({ answered: InteractionKind.THICH });
+      await repository.saveInteraction(actorId, targetId, kind);
+      assert.ok(steps.indexOf('settle') > steps.indexOf('save'));
+      assert.ok(steps.indexOf('settle') < steps.indexOf('commit'));
+      assert.equal(settled.length, 1);
+      const { where, data } = settled[0] as {
+        where: { recipientId: string; status: string; notification: { type: string; actorId: string } };
+        data: { status: string; readAt: Date };
+      };
+      // Only the answering student's unread notice about this target changes.
+      assert.equal(where.recipientId, actorId);
+      assert.equal(where.status, 'CHUA_DOC');
+      assert.deepEqual(where.notification, { type: 'DUOC_THICH', actorId: targetId });
+      assert.equal(data.status, 'DA_DOC');
+      assert.ok(data.readAt instanceof Date);
+    });
+  }
 
   it('does not announce repeated, answered, reconnect, unpublished or already announced likes', async () => {
     const cases = [
@@ -418,7 +447,7 @@ describe('InteractionRepository', () => {
   it('never announces a skip', async () => {
     const { repository, steps } = likeFixture();
     assert.deepEqual(await repository.saveInteraction(actorId, targetId, 'BO_QUA'), { likeNotified: false });
-    assert.deepEqual(steps, ['begin', 'save', 'commit']);
+    assert.deepEqual(steps, ['begin', 'save', 'settle', 'commit']);
   });
 
   it('withdraws liked-you notifications in both directions when a pair is blocked', async () => {

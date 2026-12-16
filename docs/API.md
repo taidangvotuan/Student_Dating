@@ -331,7 +331,10 @@ notification for them, in the same transaction, and emits
 profile is not published, when the target already liked or skipped the actor
 (a mutual like produces `GHEP_DOI` instead), when the pair has ever matched
 (a **Kết nối lại** like stays private), or when the actor already notified this
-target. Repeating a like or a skip never notifies. A block or unmatch deletes
+target. Repeating a like or a skip never notifies. When the notified student
+answers with a like or a skip, their unread `DUOC_THICH` notification from that
+student is marked read in the same transaction, so a mutual like leaves only the
+`GHEP_DOI` notification unread. A block or unmatch deletes
 pending `DUOC_THICH` notifications between the pair in both directions. A block removes
 interactions and pending matching work in both directions, cancels an existing
 match, and disables its conversation. A blocked pair cannot like or skip each

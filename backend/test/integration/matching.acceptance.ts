@@ -127,9 +127,19 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
     );
 
     await t.test(
-      "one-sided like stays private; parallel mutual likes and workers create one match",
+      "one-sided like notifies once; parallel mutual likes create one match and settle the notice",
       async () => {
+        const inboxOf = (recipientId: string) =>
+          db.notificationRecipient.findMany({
+            where: { recipientId },
+            select: {
+              status: true,
+              notification: { select: { type: true, actorId: true } },
+            },
+            orderBy: { createdAt: "asc" },
+          });
         await interactions.saveInteraction(a, b, InteractionKind.THICH);
+        await interactions.saveInteraction(a, b, InteractionKind.THICH); // a repeat never re-notifies
         await match();
         assert.equal(
           await db.match.count({
@@ -137,10 +147,14 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
           }),
           0,
         );
-        assert.equal(
-          await db.notificationRecipient.count({ where: { recipientId: b } }),
-          0,
-        );
+        // B learns who liked them, once, and nothing else is created.
+        assert.deepEqual(await inboxOf(b), [
+          {
+            status: "CHUA_DOC",
+            notification: { type: "DUOC_THICH", actorId: a },
+          },
+        ]);
+        assert.deepEqual(await inboxOf(a), []);
         await Promise.all([
           interactions.saveInteraction(b, a, InteractionKind.THICH),
           interactions.saveInteraction(a, b, InteractionKind.THICH),
@@ -150,10 +164,15 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
         assert.equal(page.conversations.length, 1);
         conversationId = page.conversations[0].id;
         assert.equal(page.conversations[0].participant.fullName, "Public 1");
-        assert.equal(
-          await db.notificationRecipient.count({ where: { recipientId: b } }),
-          1,
-        );
+        // Liking back settled the liked-you notice; only the match is unread.
+        const inbox = await inboxOf(b);
+        assert.equal(inbox.length, 2);
+        assert.deepEqual(inbox[0], {
+          status: "DA_DOC",
+          notification: { type: "DUOC_THICH", actorId: a },
+        });
+        assert.equal(inbox[1].notification.type, "GHEP_DOI");
+        assert.equal(inbox[1].status, "CHUA_DOC");
         assert.equal(await chat.getConversation(c, conversationId), null);
         assert.equal(await chat.listMessages(c, conversationId, 20), null);
       },
