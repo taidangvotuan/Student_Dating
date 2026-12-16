@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, type CSSProperties } from "react";
 import {
   Link,
   Navigate,
@@ -42,18 +42,13 @@ import "../components/layout/discovery-shell.css";
 
 const nav = [
   { path: "/discover", label: "Khám phá", Icon: Compass },
-  { path: "/likes", label: "Đã thích", Icon: Heart },
+  { path: "/likes", label: "Lượt thích", Icon: Heart },
   { path: "/chat", label: "Trò chuyện", Icon: MessageCircle },
   { path: "/profile", label: "Hồ sơ", Icon: UserRound },
 ];
 
-function PilotShell({
-  canModerate,
-  isAdmin,
-}: {
-  canModerate: boolean;
-  isAdmin: boolean;
-}) {
+/** Shell for students: the dating features (discover, likes, chat, profile). */
+function PilotShell() {
   const { refresh, realtime, matchedId, clearMatch, auth, session } =
     usePilot();
   const conversations = useConversations();
@@ -111,21 +106,6 @@ function PilotShell({
               </NavLink>
             );
           })}
-          {canModerate && (
-            <NavLink
-              to="/moderation"
-              className="nav-item pilot-staff-start shell-staff-link"
-            >
-              <ShieldCheck size={18} />
-              <span>Kiểm duyệt</span>
-            </NavLink>
-          )}
-          {isAdmin && (
-            <NavLink to="/admin" className="nav-item shell-staff-link">
-              <Settings2 size={18} />
-              <span>Quản trị</span>
-            </NavLink>
-          )}
         </nav>
         <div className="sidebar-bottom">
           <Button
@@ -144,20 +124,12 @@ function PilotShell({
           <Link to="/profile" className="pilot-account-link">
             <span>{session?.user.email ?? "Hồ sơ cá nhân"}</span>
           </Link>
-          <span className="pilot-account-role">
-            {isAdmin
-              ? "Quản trị viên"
-              : canModerate
-                ? "Kiểm duyệt viên"
-                : "Sinh viên"}
-          </span>
+          <span className="pilot-account-role">Sinh viên</span>
           {pathname.startsWith("/profile") && (
             <details className="mobile-account-tools">
               <summary>Công cụ tài khoản</summary>
               <nav aria-label="Công cụ tài khoản">
                 <Link to="/settings">Cài đặt tài khoản</Link>
-                {canModerate && <Link to="/moderation">Kiểm duyệt</Link>}
-                {isAdmin && <Link to="/admin">Quản trị</Link>}
                 <Button
                   variant="ghost"
                   onClick={() => {
@@ -223,7 +195,6 @@ function PilotShell({
             <Route path="/likes" element={<Likes />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/settings" element={<AccountSettings />} />
-            {isAdmin && <Route path="/admin" element={<Admin />} />}
             <Route
               path="/chat/:conversationId?"
               element={
@@ -242,10 +213,92 @@ function PilotShell({
                 <Notifications resource={notifications} conversations={chats} />
               }
             />
-            {canModerate && (
-              <Route path="/moderation" element={<Moderation />} />
-            )}
             <Route path="*" element={<Navigate to="/discover" replace />} />
+          </Routes>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Shell for moderators and admins. Staff oversee the pilot and do not take
+ * part in it: there are no discover, likes, chat, profile or notification
+ * pages here, and nothing links to them.
+ */
+function StaffShell({ isAdmin }: { isAdmin: boolean }) {
+  const { realtime, auth, session } = usePilot();
+  const staffNav = [
+    { path: "/moderation", label: "Kiểm duyệt", Icon: ShieldCheck },
+    ...(isAdmin
+      ? [{ path: "/admin", label: "Quản trị", Icon: Settings2 }]
+      : []),
+    { path: "/settings", label: "Cài đặt", Icon: UserRound },
+  ];
+  const signOut = () => {
+    void auth.signOut({ scope: "local" });
+  };
+
+  return (
+    <div className="app-shell coastal-shell pilot-shell pilot-staff-shell">
+      <a className="skip-link" href="#main-content">
+        Đến nội dung chính
+      </a>
+      <aside className="sidebar">
+        <Link
+          to="/moderation"
+          className="brand-link"
+          aria-label="studentdating, về trang đầu"
+        >
+          <Brand />
+        </Link>
+        <nav
+          aria-label="Điều hướng chính"
+          className="main-nav pilot-staff-nav"
+          style={{ "--staff-nav-count": staffNav.length } as CSSProperties}
+        >
+          {staffNav.map(({ path, label, Icon }) => (
+            <NavLink to={path} className="nav-item" key={path}>
+              <Icon size={18} />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <Button variant="ghost" onClick={signOut}>
+            <LogOut size={16} aria-hidden="true" />
+            Đăng xuất
+          </Button>
+        </div>
+      </aside>
+      <div className="app-body">
+        <header className="topbar pilot-topbar">
+          <span className="pilot-account-link">
+            <span>{session?.user.email ?? "Tài khoản nhân sự"}</span>
+          </span>
+          <span className="pilot-account-role">
+            {isAdmin ? "Quản trị viên" : "Kiểm duyệt viên"}
+          </span>
+          <details className="mobile-account-tools">
+            <summary>Tài khoản</summary>
+            <nav aria-label="Công cụ tài khoản">
+              <Button variant="ghost" onClick={signOut}>
+                Đăng xuất
+              </Button>
+            </nav>
+          </details>
+        </header>
+        <main id="main-content" className="main-content">
+          {realtime === "unavailable" && (
+            <p className="pilot-sync-banner" role="status">
+              Kết nối trực tiếp gián đoạn — dữ liệu sẽ tự đồng bộ lại.
+            </p>
+          )}
+          <Routes>
+            <Route path="/moderation" element={<Moderation />} />
+            {isAdmin && <Route path="/admin" element={<Admin />} />}
+            <Route path="/settings" element={<AccountSettings staff />} />
+            <Route path="*" element={<Navigate to="/moderation" replace />} />
           </Routes>
         </main>
       </div>
@@ -285,12 +338,9 @@ function Admission() {
     resource.data.accountStatus !== "HOAT_DONG"
   )
     return <AccountGate account={resource.data} />;
-  return (
-    <PilotShell
-      canModerate={resource.data.role !== "USER"}
-      isAdmin={resource.data.role === "ADMIN"}
-    />
-  );
+  if (resource.data.role !== "USER")
+    return <StaffShell isAdmin={resource.data.role === "ADMIN"} />;
+  return <PilotShell />;
 }
 
 function PilotRoutes() {

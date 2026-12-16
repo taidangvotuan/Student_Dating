@@ -512,10 +512,6 @@
     isolation: isolate;
   }
 
-  .app-shell.coastal-shell .sidebar .main-nav .shell-staff-link {
-    display: none;
-  }
-
   .app-shell.coastal-shell .sidebar .nav-item > svg {
     width: 19px;
     height: 19px;

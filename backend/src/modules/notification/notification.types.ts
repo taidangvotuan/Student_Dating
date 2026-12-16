@@ -122,6 +122,13 @@ export function formatNotificationText(
           title: 'Report Status Updated',
           body: 'The status of your report has been updated.',
         };
+      case 'DUOC_THICH':
+        return {
+          title: 'Someone likes you',
+          body: actorName
+            ? `${actorName} liked you. View their profile and decide whether to like them back.`
+            : 'Someone liked you. View their profile and decide whether to like them back.',
+        };
     }
   }
 
@@ -170,6 +177,13 @@ export function formatNotificationText(
       return {
         title: 'Cập nhật báo cáo',
         body: 'Trạng thái báo cáo của bạn đã được cập nhật.',
+      };
+    case 'DUOC_THICH':
+      return {
+        title: 'Có người thích bạn',
+        body: actorName
+          ? `${actorName} đã thích bạn. Xem hồ sơ và quyết định có thích lại không.`
+          : 'Có người đã thích bạn. Xem hồ sơ và quyết định có thích lại không.',
       };
   }
 }

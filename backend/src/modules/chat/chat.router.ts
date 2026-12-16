@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { authenticate } from "../../shared/middleware/authenticate.js";
+import { requireStudent } from "../../shared/middleware/rbac.js";
 import {
   ConversationParamsSchema,
   ConversationPageQuerySchema,
@@ -9,7 +10,7 @@ import * as ChatController from "./chat.controller.js";
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireStudent);
 router.get("/", ChatController.listConversations);
 router.get("/hidden", async (req, res, next) => {
   try {

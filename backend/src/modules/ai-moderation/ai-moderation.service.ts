@@ -16,9 +16,30 @@ import {
   DEFAULT_GEMINI_MODEL,
   GeminiModerationProvider,
 } from './providers/gemini.provider.js';
+import { AiProviderUnavailableError } from './ai-moderation.errors.js';
 
 const SEVERE_MEDIA_CATEGORIES = new Set(['NSFW', 'VIOLENCE', 'ILLEGAL_CONTENT']);
 const MAX_AI_ATTEMPTS = 3;
+/** Provider-side failures (overload, rate limit, timeout) tolerated per revision: about 4 hours of retries. */
+export const MAX_TRANSIENT_AI_FAILURES = 20;
+const TRANSIENT_BACKOFF_BASE_SECONDS = 30;
+const TRANSIENT_BACKOFF_MAX_SECONDS = 15 * 60;
+
+/**
+ * Wait before the next try after the n-th provider-side failure (n from 1):
+ * 30 s doubling up to 15 min, never sooner than the provider's Retry-After.
+ */
+export function transientBackoffSeconds(
+  failureNumber: number,
+  retryAfterSeconds: number | null = null
+): number {
+  const exponential =
+    TRANSIENT_BACKOFF_BASE_SECONDS * 2 ** Math.max(0, failureNumber - 1);
+  return Math.min(
+    TRANSIENT_BACKOFF_MAX_SECONDS,
+    Math.max(exponential, retryAfterSeconds ?? 0)
+  );
+}
 
 export function createDefaultAiProvider(): AiModerationProvider {
   const mode = process.env.AI_MODERATION_PROVIDER?.trim().toLowerCase();
@@ -158,16 +179,44 @@ export function createAiModerationService(
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const nextAttempt = revision.ai_attempts + 1;
-      const exhausted = nextAttempt >= MAX_AI_ATTEMPTS;
-      const backoffSeconds = 30 * 2 ** (nextAttempt - 1);
+
+      // Provider overload, rate limits and timeouts say nothing about the
+      // revision, so they are retried without using up MAX_AI_ATTEMPTS. A
+      // separate cap keeps a long outage from retrying forever: past it, these
+      // failures count like any other.
+      const unavailable =
+        error instanceof AiProviderUnavailableError ? error : null;
+      let transientFailures = 0;
+      if (unavailable) {
+        const [row] = await db.$queryRaw<{ count: number }[]>`
+          SELECT count(*)::int AS count
+          FROM student_private.ai_moderation_results
+          WHERE target_type = 'PROFILE_REVISION'
+            AND target_id = ${revisionId}::uuid
+            AND status = 'FAILED'
+            AND raw_response ->> 'transient' = 'true'
+        `;
+        transientFailures = row?.count ?? 0;
+      }
+      const transient =
+        unavailable !== null && transientFailures < MAX_TRANSIENT_AI_FAILURES;
+
+      const nextAttempt = transient ? revision.ai_attempts : revision.ai_attempts + 1;
+      const exhausted = !transient && nextAttempt >= MAX_AI_ATTEMPTS;
+      const backoffSeconds = transient
+        ? transientBackoffSeconds(transientFailures + 1, unavailable?.retryAfterSeconds)
+        : 30 * 2 ** (nextAttempt - 1);
+      const rawResponse = transient
+        ? { transient: true, httpStatus: unavailable?.httpStatus ?? null }
+        : null;
 
       await db.$transaction(async (tx) => {
         await tx.$executeRaw`
           INSERT INTO student_private.ai_moderation_results
-            (target_type, target_id, provider, model, status, error_message, attempts, completed_at)
+            (target_type, target_id, provider, model, status, error_message, raw_response, attempts, next_retry_at, completed_at)
           VALUES
-            ('PROFILE_REVISION', ${revisionId}::uuid, ${provider.name}, ${provider.model}, 'FAILED', ${message.slice(0, 1000)}, ${nextAttempt}, now())
+            ('PROFILE_REVISION', ${revisionId}::uuid, ${provider.name}, ${provider.model}, 'FAILED', ${message.slice(0, 1000)}, ${rawResponse ? JSON.stringify(rawResponse) : null}::jsonb, ${nextAttempt},
+             CASE WHEN ${exhausted} THEN NULL ELSE now() + (${backoffSeconds} * interval '1 second') END, now())
         `;
         await tx.$executeRaw`
           UPDATE student_private.profile_revisions
@@ -182,6 +231,9 @@ export function createAiModerationService(
         action: 'ai_moderation.revision.failed',
         revisionId,
         attempt: nextAttempt,
+        transient,
+        transientFailures: transient ? transientFailures + 1 : transientFailures,
+        retryInSeconds: exhausted ? null : backoffSeconds,
         exhausted,
         error: message,
       });

@@ -252,6 +252,7 @@ export const notificationsResponse = payload(
     items: z.array(
       z.object({
         id: z.string(),
+        type: z.string().optional(),
         title: z.string(),
         body: z.string(),
         status: z.string(),
@@ -259,6 +260,7 @@ export const notificationsResponse = payload(
         references: z.object({
           matchId: z.string().optional(),
           conversationId: z.string().optional(),
+          actorId: z.string().optional(),
         }),
       }),
     ),

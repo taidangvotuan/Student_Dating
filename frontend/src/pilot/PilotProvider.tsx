@@ -160,6 +160,7 @@ export function PilotProvider({
       "chat.message.created",
       "chat.message.deleted",
       "chat.conversation.read",
+      "interaction.like.received",
     ])
       socket.on(event, refresh);
     function onVisible() {

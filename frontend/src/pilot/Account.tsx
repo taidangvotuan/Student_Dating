@@ -126,42 +126,16 @@ export function AccountGate({ account }: { account: AccountData }) {
   );
 }
 
-export function AccountSettings() {
+/**
+ * Account settings. Staff accounts (moderators and admins) have no dating
+ * profile, so they get only account deactivation, not the block list.
+ */
+export function AccountSettings({ staff = false }: { staff?: boolean }) {
   const { request, refresh } = usePilot();
-  const [cursor, setCursor] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const load = useCallback(
-    (signal: AbortSignal) =>
-      request(
-        `/interactions/blocks?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
-        blocksResponse,
-        { signal },
-      ),
-    [request, cursor],
-  );
-  const blocks = useResource(load);
-
-  async function unblock(id: string) {
-    setBusy(true);
-    setError("");
-    try {
-      await request(
-        `/interactions/${encodeURIComponent(id)}/block`,
-        acknowledgement,
-        { method: "DELETE" },
-      );
-      setNotice("Đã bỏ chặn. Hai bên cần thích lại nhau để kết nối.");
-      blocks.retry();
-      refresh();
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function deactivate() {
     setBusy(true);
@@ -209,87 +183,21 @@ export function AccountSettings() {
           gap: "28px",
         }}
       >
-        <section className="pilot-form" style={{ gap: "14px" }}>
-          <div>
-            <h2
-              style={{
-                margin: 0,
-                fontFamily: "var(--font-display)",
-                fontSize: "22px",
-                fontWeight: 600,
-                letterSpacing: "-0.015em",
-                lineHeight: 1.2,
-                color: "var(--ink)",
-              }}
-            >
-              Danh sách đã chặn
-            </h2>
-            <p
-              className="muted"
-              style={{ margin: "4px 0 0", fontSize: "13px" }}
-            >
-              Những người bạn đã chặn sẽ không thể nhắn tin hoặc thấy hồ sơ của
-              bạn.
-            </p>
-          </div>
-          <LoadFeedback {...blocks} />
-          {blocks.data && blocks.data.items.length > 0 && (
-            <div style={{ borderTop: "1px solid #e6e0d5" }}>
-              {blocks.data.items.map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "12px",
-                    padding: "12px 0",
-                    borderBottom: "1px solid #e6e0d5",
-                  }}
-                >
-                  <span style={{ fontSize: "14px", fontWeight: 500 }}>
-                    {item.fullName}
-                  </span>
-                  <Button
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => void unblock(item.id)}
-                  >
-                    Bỏ chặn
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-          {blocks.data && !blocks.data.items.length && (
-            <p className="muted" style={{ margin: 0, fontSize: "14px" }}>
-              Bạn chưa chặn ai.
-            </p>
-          )}
-          {(cursor || blocks.data?.nextCursor) && (
-            <div className="pilot-inline-actions">
-              {cursor && (
-                <Button variant="ghost" onClick={() => setCursor("")}>
-                  Về đầu
-                </Button>
-              )}
-              {blocks.data?.nextCursor && (
-                <Button
-                  variant="secondary"
-                  onClick={() => setCursor(blocks.data?.nextCursor ?? "")}
-                >
-                  Trang tiếp theo
-                </Button>
-              )}
-            </div>
-          )}
-        </section>
+        {!staff && (
+          <BlockedUsers
+            busy={busy}
+            setBusy={setBusy}
+            setError={setError}
+            setNotice={setNotice}
+          />
+        )}
 
         <section
           className="pilot-form"
           style={{
-            borderTop: "1px solid #e6e0d5",
-            paddingTop: "24px",
+            ...(staff
+              ? {}
+              : { borderTop: "1px solid #e6e0d5", paddingTop: "24px" }),
             gap: "14px",
           }}
         >
@@ -311,8 +219,9 @@ export function AccountSettings() {
               className="muted"
               style={{ margin: "4px 0 0", fontSize: "13px" }}
             >
-              Hồ sơ sẽ tạm ẩn khỏi Khám phá và ngừng nhận tương tác mới cho tới
-              khi bạn đăng nhập mở lại.
+              {staff
+                ? "Tài khoản sẽ mất quyền kiểm duyệt và quản trị cho tới khi bạn đăng nhập mở lại."
+                : "Hồ sơ sẽ tạm ẩn khỏi Khám phá và ngừng nhận tương tác mới cho tới khi bạn đăng nhập mở lại."}
             </p>
           </div>
           <div>
@@ -326,8 +235,11 @@ export function AccountSettings() {
       {confirm && (
         <Modal title="Vô hiệu hóa tài khoản?" onClose={() => setConfirm(false)}>
           <p>
-            Hồ sơ của bạn sẽ tạm ẩn. Bất cứ lúc nào muốn quay lại, bạn chỉ cần
-            đăng nhập và xác nhận mật khẩu.
+            {staff
+              ? "Tài khoản của bạn sẽ tạm ngừng."
+              : "Hồ sơ của bạn sẽ tạm ẩn."}{" "}
+            Bất cứ lúc nào muốn quay lại, bạn chỉ cần đăng nhập và xác nhận mật
+            khẩu.
           </p>
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setConfirm(false)}>
@@ -344,5 +256,123 @@ export function AccountSettings() {
         </Modal>
       )}
     </div>
+  );
+}
+
+function BlockedUsers({
+  busy,
+  setBusy,
+  setError,
+  setNotice,
+}: {
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  setError: (error: string) => void;
+  setNotice: (notice: string) => void;
+}) {
+  const { request, refresh } = usePilot();
+  const [cursor, setCursor] = useState("");
+  const load = useCallback(
+    (signal: AbortSignal) =>
+      request(
+        `/interactions/blocks?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+        blocksResponse,
+        { signal },
+      ),
+    [request, cursor],
+  );
+  const blocks = useResource(load);
+
+  async function unblock(id: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await request(
+        `/interactions/${encodeURIComponent(id)}/block`,
+        acknowledgement,
+        { method: "DELETE" },
+      );
+      setNotice("Đã bỏ chặn. Hai bên cần thích lại nhau để kết nối.");
+      blocks.retry();
+      refresh();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="pilot-form" style={{ gap: "14px" }}>
+      <div>
+        <h2
+          style={{
+            margin: 0,
+            fontFamily: "var(--font-display)",
+            fontSize: "22px",
+            fontWeight: 600,
+            letterSpacing: "-0.015em",
+            lineHeight: 1.2,
+            color: "var(--ink)",
+          }}
+        >
+          Danh sách đã chặn
+        </h2>
+        <p className="muted" style={{ margin: "4px 0 0", fontSize: "13px" }}>
+          Những người bạn đã chặn sẽ không thể nhắn tin hoặc thấy hồ sơ của bạn.
+        </p>
+      </div>
+      <LoadFeedback {...blocks} />
+      {blocks.data && blocks.data.items.length > 0 && (
+        <div style={{ borderTop: "1px solid #e6e0d5" }}>
+          {blocks.data.items.map((item) => (
+            <div
+              key={item.id}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "12px",
+                padding: "12px 0",
+                borderBottom: "1px solid #e6e0d5",
+              }}
+            >
+              <span style={{ fontSize: "14px", fontWeight: 500 }}>
+                {item.fullName}
+              </span>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void unblock(item.id)}
+              >
+                Bỏ chặn
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+      {blocks.data && !blocks.data.items.length && (
+        <p className="muted" style={{ margin: 0, fontSize: "14px" }}>
+          Bạn chưa chặn ai.
+        </p>
+      )}
+      {(cursor || blocks.data?.nextCursor) && (
+        <div className="pilot-inline-actions">
+          {cursor && (
+            <Button variant="ghost" onClick={() => setCursor("")}>
+              Về đầu
+            </Button>
+          )}
+          {blocks.data?.nextCursor && (
+            <Button
+              variant="secondary"
+              onClick={() => setCursor(blocks.data?.nextCursor ?? "")}
+            >
+              Trang tiếp theo
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { UserRole } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { getUserRoleFromClaims } from '../src/shared/middleware/authenticate.js';
-import { requireRole } from '../src/shared/middleware/rbac.js';
+import { requireRole, requireStudent } from '../src/shared/middleware/rbac.js';
 import { AppError } from '../src/shared/errors/AppError.js';
 
 describe('RBAC middleware', () => {
@@ -37,6 +37,32 @@ describe('RBAC middleware', () => {
     assert.ok(caughtError instanceof AppError);
     assert.equal(caughtError.statusCode, 403);
   });
+
+  it('lets students through to dating features', () => {
+    const req = { user: {}, userRole: UserRole.USER } as Request;
+    let nextError: unknown = 'not called';
+
+    requireStudent(req, {} as Response, (error) => {
+      nextError = error;
+    });
+
+    assert.equal(nextError, undefined);
+  });
+
+  for (const role of [UserRole.MODERATOR, UserRole.ADMIN]) {
+    it(`keeps ${role} accounts out of dating features with 403`, () => {
+      const req = { user: {}, userRole: role } as Request;
+      let caughtError: unknown;
+
+      requireStudent(req, {} as Response, (error) => {
+        caughtError = error;
+      });
+
+      assert.ok(caughtError instanceof AppError);
+      assert.equal(caughtError.statusCode, 403);
+      assert.equal(caughtError.code, 'STAFF_NOT_ALLOWED');
+    });
+  }
 
   it('rejects requests that were not authenticated with 401', () => {
     const req = {} as Request;

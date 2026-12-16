@@ -38,6 +38,11 @@ export type RealtimeEvent =
   | {
       readonly name: 'matching.match.cancelled';
       readonly payload: { readonly matchIds: readonly string[] };
+    }
+  | {
+      /** Sent only to the liked student; the sender is read from the notification inbox. */
+      readonly name: 'interaction.like.received';
+      readonly payload: Record<string, never>;
     };
 
 export interface RealtimePublisher {

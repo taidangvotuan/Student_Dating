@@ -38,6 +38,72 @@
   font-variant-numeric: tabular-nums;
 }
 
+.pilot-likes-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin: -8px 0 22px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #dedcd5);
+  background: #f7f3eb;
+}
+
+.pilot-likes-tab {
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #363a33;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+.pilot-likes-tab[aria-current="page"] {
+  background: var(--brand-dark, #105347);
+  color: #fff;
+}
+
+.pilot-likes-tab:focus-visible {
+  outline: 3px solid #5a5f4c;
+  outline-offset: 2px;
+}
+
+.pilot-likes-feedback {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #b9d8cc;
+  background: #eef7f2;
+  color: var(--brand-dark, #105347);
+  font-size: 14px;
+}
+
+.pilot-likes-feedback[data-tone="danger"] {
+  border-color: #f0c4b8;
+  background: #fdf1ed;
+  color: #8a2c17;
+}
+
+.pilot-folio-actions {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 0 18px 14px;
+  background: #f7f3eb;
+}
+
+.pilot-folio-actions > .button {
+  min-height: 40px;
+}
+
 .pilot-liked-gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 308px));
@@ -345,6 +411,7 @@
 .pilot-liked-detail-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 10px;
 }
 
 @media (max-width: 640px) {
@@ -366,6 +433,7 @@
 @media (prefers-reduced-motion: reduce) {
   .pilot-folio-card,
   .pilot-folio-main,
+  .pilot-likes-tab,
   .pilot-folio-portrait > .pilot-avatar-image {
     animation: none !important;
     transition: none !important;

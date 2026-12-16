@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../shared/middleware/authenticate.js';
+import { requireStudent } from '../../shared/middleware/rbac.js';
 import {
   FinalizeMediaSchema,
   MediaAssetParamsSchema,
@@ -10,9 +11,11 @@ import * as MediaController from './media.controller.js';
 const router = Router();
 
 router.use(authenticate);
-router.post('/upload-url', MediaController.createUploadUrl);
+// Uploading an avatar is a student action; reading stays open to staff, who
+// review avatars on assigned profile revisions.
+router.post('/upload-url', requireStudent, MediaController.createUploadUrl);
 
-router.post('/finalize', async (req, res, next) => {
+router.post('/finalize', requireStudent, async (req, res, next) => {
   try {
     const { assetId } = FinalizeMediaSchema.parse(req.body);
     res.json({

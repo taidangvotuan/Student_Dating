@@ -18,7 +18,7 @@ update student_private.pilot_settings set signups_open = true where singleton;
 update student_private.pilot_settings set signups_open = false where singleton;
 ```
 
-Pause keeps existing participants active. Student eligibility requires an active linked roster identity; staff invitation eligibility is separate. Deactivation and sanctions immediately revoke API eligibility. App roles live in `public.user_roles`. Seed the first staging admin from an eligible, confirmed test account using authorized database access. Subsequent admins can use the role API.
+Pause keeps existing participants active. Student eligibility requires an active linked roster identity; staff invitation eligibility is separate. Deactivation and sanctions immediately revoke API eligibility. App roles live in `public.user_roles`. Moderators and admins only oversee the pilot: they see the moderation, admin and settings pages, never discovery, likes, chat or a dating profile, and the API answers their dating requests with `403 STAFF_NOT_ALLOWED`. A staff member who also wants to take part needs a separate student account. Seed the first staging admin from an eligible, confirmed test account using authorized database access. Subsequent admins can use the role API.
 
 ## Staging acceptance
 

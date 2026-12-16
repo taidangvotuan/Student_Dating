@@ -20,12 +20,19 @@ export function createInteractionService(
 
   async function like(actorId: string, targetId: string) {
     validateTarget(actorId, targetId);
-    await repository.saveInteraction(actorId, targetId, InteractionKind.THICH);
+    const { likeNotified } = await repository.saveInteraction(actorId, targetId, InteractionKind.THICH);
     logger.info('[Interaction Service] Like created success', {
       action: 'interaction.like.created',
       actorId,
       targetId,
     });
+    if (likeNotified) {
+      try {
+        publisher.publishToUsers([targetId], { name: 'interaction.like.received', payload: {} });
+      } catch {
+        logger.error('[Interaction Service] Incoming like delivery failed');
+      }
+    }
     return { action: 'THICH' as const };
   }
 

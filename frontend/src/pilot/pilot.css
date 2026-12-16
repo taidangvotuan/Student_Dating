@@ -77,20 +77,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .pilot-shell .pilot-staff-start {
-    margin-top: 18px;
-  }
-
-  .pilot-shell .pilot-staff-start::before {
-    position: absolute;
-    top: -10px;
-    right: 10px;
-    left: 10px;
-    height: 1px;
-    background: var(--line, #dedcd5);
-    content: "";
-  }
-
   .pilot-shell .sidebar-bottom {
     padding-top: 16px;
     border-top: 1px solid var(--line, #dedcd5);
@@ -166,6 +152,11 @@
 
   .pilot-account-role {
     padding-left: 10px;
+  }
+
+  /* Staff have 2 or 3 destinations instead of the students' 4. */
+  .app-shell.coastal-shell .sidebar .main-nav.pilot-staff-nav {
+    grid-template-columns: repeat(var(--staff-nav-count, 3), minmax(0, 1fr));
   }
 }
 

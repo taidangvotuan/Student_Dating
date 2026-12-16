@@ -11,6 +11,7 @@ import {
   extractJsonObject,
   formatBioForPrompt,
 } from '../ai-moderation.prompt.js';
+import { providerHttpError, timeoutError } from '../ai-moderation.errors.js';
 
 export interface SelfHostedProviderOptions {
   baseUrl: string;
@@ -94,10 +95,7 @@ export class SelfHostedModerationProvider implements AiModerationProvider {
       });
 
       if (!response.ok) {
-        const errBody = await response.text().catch(() => '');
-        throw new Error(
-          `Self-hosted AI HTTP ${response.status}: ${errBody.slice(0, 200)}`
-        );
+        throw await providerHttpError('Self-hosted AI', response);
       }
 
       const data = (await response.json()) as {
@@ -124,6 +122,8 @@ export class SelfHostedModerationProvider implements AiModerationProvider {
         model: this.model,
         rawResponse: { content: rawText.slice(0, 1000) },
       };
+    } catch (error) {
+      throw timeoutError('Self-hosted AI', this.timeoutMs, controller.signal, error);
     } finally {
       clearTimeout(timer);
     }

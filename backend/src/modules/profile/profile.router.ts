@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { authenticate } from '../../shared/middleware/authenticate.js';
+import { requireStudent } from '../../shared/middleware/rbac.js';
 import * as ProfileController from './profile.controller.js';
 
 const router = Router();
 
-// All profile operations require authentication
-router.use(authenticate);
+// Dating profiles belong to students; staff accounts have none.
+router.use(authenticate, requireStudent);
 
 router.get('/interests', ProfileController.listInterests);
 router.get('/', ProfileController.getProfile);

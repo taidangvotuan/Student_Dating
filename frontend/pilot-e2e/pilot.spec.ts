@@ -82,6 +82,7 @@ interface ApiFixture {
   chatWithHistory?: boolean;
   failInterestSave?: boolean;
   omitRelationshipFlags?: boolean;
+  incomingLike?: boolean;
 }
 
 async function mockApi(page: Page, options: ApiFixture = {}) {
@@ -94,7 +95,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
   let matched = options.chatWithHistory ?? false;
   let hasConversation = matched;
   let hasLiked = matched;
-  let peerLiked = matched;
+  let peerLiked = matched || (options.incomingLike ?? false);
   let blocked = false;
   let chatRead = false;
   let chatHidden = false;
@@ -130,6 +131,9 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
   let read = false;
   let reported = false;
   let visibility = "BI_AN";
+  let role = options.role ?? "USER";
+  // Dating API calls made while signed in as staff; the backend refuses them.
+  const staffDatingCalls: string[] = [];
   let announceMatch: (() => void) | undefined;
   let announceCancellation: (() => void) | undefined;
   let announceRecall: (() => void) | undefined;
@@ -179,6 +183,21 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
     const authenticated =
       request.headers()["authorization"] === "Bearer test-access-token";
     if (!authenticated) return reply(route, { message: "Unauthorized" }, 401);
+    if (
+      role !== "USER" &&
+      (/^\/api\/(discovery|interactions|chat|profile)(\/|$)/.test(path) ||
+        /^\/api\/media\/(upload-url|finalize)$/.test(path))
+    ) {
+      staffDatingCalls.push(`${method} ${path}`);
+      return reply(
+        route,
+        {
+          error: "Staff accounts cannot use student dating features.",
+          code: "STAFF_NOT_ALLOWED",
+        },
+        403,
+      );
+    }
 
     if (path === "/api/account/status") {
       if (options.admissionStatus)
@@ -193,7 +212,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
           id: studentId,
           email: user.email,
           emailVerified: true,
-          role: options.role ?? "MODERATOR",
+          role,
           accountStatus: "HOAT_DONG",
           deactivated,
           enrolled: options.enrolled ?? true,
@@ -217,6 +236,31 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
       deactivated = false;
       return reply(route, success({}));
     }
+    if (path === "/api/interactions/likes/received")
+      return reply(
+        route,
+        success({
+          items:
+            peerLiked && !hasLiked && !blocked && !dismissed.has(otherId)
+              ? [
+                  {
+                    studentId: otherId,
+                    avatarAssetId: options.avatarAssetId ?? null,
+                    fullName: "Bạn An",
+                    age: 22,
+                    gender: "Nữ",
+                    bio: "Mình thích đọc sách",
+                    faculty: "Khoa học máy tính",
+                    cohort: null,
+                    connectionGoal: "Bạn bè",
+                    interests: ["Sách"],
+                    verified: true,
+                  },
+                ]
+              : [],
+          nextCursor: null,
+        }),
+      );
     if (path === "/api/interactions/likes")
       return reply(
         route,
@@ -481,6 +525,28 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
         }),
       );
     }
+    if (
+      path === "/api/notifications" &&
+      options.incomingLike &&
+      !hasConversation
+    )
+      return reply(
+        route,
+        success({
+          items: [
+            {
+              id: "receipt",
+              type: "DUOC_THICH",
+              title: "Có người thích bạn",
+              body: "Bạn An đã thích bạn. Xem hồ sơ và quyết định có thích lại không.",
+              status: read ? "DA_DOC" : "CHUA_DOC",
+              createdAt: sentAt,
+              references: { actorId: otherId },
+            },
+          ],
+          unreadCount: read ? 0 : 1,
+        }),
+      );
     if (path === "/api/notifications")
       return reply(
         route,
@@ -536,6 +602,11 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
   });
   return {
     actions,
+    staffDatingCalls,
+    /** Switches the signed-in account's role; reload the page to apply it. */
+    setRole: (next: NonNullable<ApiFixture["role"]>) => {
+      role = next;
+    },
     getCriteria: () => criteria,
     likeBack: () => {
       peerLiked = true;
@@ -573,64 +644,128 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
 }
 
-for (const role of ["USER", "MODERATOR", "ADMIN"] as const) {
-  test(`coastal mobile navigation exposes account tools for ${role}`, async ({
-    page,
-  }, info) => {
-    await mockAuth(page);
-    await mockApi(page, { role });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await signIn(page);
-    const navigation = page.getByRole("navigation", {
-      name: "Điều hướng chính",
-    });
-    await expect(
-      navigation.getByRole("link", { includeHidden: false }),
-    ).toHaveCount(4);
-    await navigation.getByRole("link", { name: "Hồ sơ", exact: true }).click();
-    await expect(page.getByLabel("Tên hiển thị")).toBeVisible();
-    await page.getByText("Công cụ tài khoản", { exact: true }).click();
-    const tools = page.getByRole("navigation", { name: "Công cụ tài khoản" });
-    await expect(
-      tools.getByRole("link", { name: "Cài đặt tài khoản", exact: true }),
-    ).toBeVisible();
-    await expect(
-      tools.getByRole("button", { name: "Đăng xuất", exact: true }),
-    ).toBeVisible();
-    if (role === "USER")
-      await expect(
-        tools.getByRole("link", { name: "Kiểm duyệt", exact: true }),
-      ).toHaveCount(0);
-    else
-      await expect(
-        tools.getByRole("link", { name: "Kiểm duyệt", exact: true }),
-      ).toBeVisible();
-    if (role === "ADMIN")
-      await expect(
-        tools.getByRole("link", { name: "Quản trị", exact: true }),
-      ).toBeVisible();
-    else
-      await expect(
-        tools.getByRole("link", { name: "Quản trị", exact: true }),
-      ).toHaveCount(0);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    await page.screenshot({
-      path: info.outputPath(`coastal-tools-${role.toLowerCase()}.png`),
-      fullPage: true,
-      animations: "disabled",
-    });
-    await tools
-      .getByRole("link", { name: "Cài đặt tài khoản", exact: true })
-      .click();
-    await expect(
-      page.getByRole("heading", { name: "Cài đặt tài khoản", exact: true }),
-    ).toBeVisible();
+test("coastal mobile navigation exposes account tools for a student", async ({
+  page,
+}, info) => {
+  await mockAuth(page);
+  await mockApi(page, { role: "USER" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  const navigation = page.getByRole("navigation", {
+    name: "Điều hướng chính",
   });
+  await expect(
+    navigation.getByRole("link", { includeHidden: false }),
+  ).toHaveCount(4);
+  await navigation.getByRole("link", { name: "Hồ sơ", exact: true }).click();
+  await expect(page.getByLabel("Tên hiển thị")).toBeVisible();
+  await page.getByText("Công cụ tài khoản", { exact: true }).click();
+  const tools = page.getByRole("navigation", { name: "Công cụ tài khoản" });
+  await expect(
+    tools.getByRole("link", { name: "Cài đặt tài khoản", exact: true }),
+  ).toBeVisible();
+  await expect(
+    tools.getByRole("button", { name: "Đăng xuất", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Kiểm duyệt" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Quản trị" })).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath("coastal-tools-user.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  await tools
+    .getByRole("link", { name: "Cài đặt tài khoản", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Cài đặt tài khoản", exact: true }),
+  ).toBeVisible();
+});
+
+for (const role of ["MODERATOR", "ADMIN"] as const) {
+  for (const width of [390, 1440]) {
+    test(`${role} sees only staff pages, without dating links, at ${width}px`, async ({
+      page,
+    }, info) => {
+      await mockAuth(page);
+      const fixture = await mockApi(page, { role });
+      await page.setViewportSize({ width, height: 844 });
+      await signIn(page);
+
+      await expect(page).toHaveURL(/\/moderation$/);
+      await expect(
+        page.getByRole("heading", { name: "Kiểm duyệt", exact: true }),
+      ).toBeVisible();
+      const navigation = page.getByRole("navigation", {
+        name: "Điều hướng chính",
+      });
+      const expected =
+        role === "ADMIN"
+          ? ["Kiểm duyệt", "Quản trị", "Cài đặt"]
+          : ["Kiểm duyệt", "Cài đặt"];
+      await expect(
+        navigation.getByRole("link", { includeHidden: false }),
+      ).toHaveText(expected);
+      for (const name of ["Khám phá", "Lượt thích", "Trò chuyện", "Hồ sơ"])
+        await expect(page.getByRole("link", { name, exact: true })).toHaveCount(
+          0,
+        );
+      await expect(page.getByRole("button", { name: /Thông báo/ })).toHaveCount(
+        0,
+      );
+
+      // The dating pages no longer exist for staff: every address lands on
+      // the moderation page.
+      for (const path of [
+        "/discover",
+        "/likes?tab=received",
+        "/chat",
+        "/profile",
+        "/notifications",
+      ]) {
+        await page.goto(path);
+        await expect(page).toHaveURL(/\/moderation$/);
+      }
+
+      await navigation
+        .getByRole("link", { name: "Cài đặt", exact: true })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: "Cài đặt tài khoản", exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText("Danh sách đã chặn")).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Vô hiệu hóa", exact: true }),
+      ).toBeVisible();
+
+      if (width === 390) {
+        await page.getByText("Tài khoản", { exact: true }).click();
+        await expect(
+          page
+            .getByRole("navigation", { name: "Công cụ tài khoản" })
+            .getByRole("button", { name: "Đăng xuất", exact: true }),
+        ).toBeVisible();
+      }
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+      await page.screenshot({
+        path: info.outputPath(`staff-shell-${role.toLowerCase()}-${width}.png`),
+        fullPage: true,
+        animations: "disabled",
+      });
+      expect(fixture.staffDatingCalls).toEqual([]);
+    });
+  }
 }
 
 async function mockRecovery(
@@ -1110,7 +1245,7 @@ test("pilot signs in, finds a match, sends chat, and moderates a report", async 
   page,
 }) => {
   await mockAuth(page);
-  await mockApi(page);
+  const fixture = await mockApi(page, { role: "USER" });
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await expect(
@@ -1141,15 +1276,11 @@ test("pilot signs in, finds a match, sends chat, and moderates a report", async 
   await page.getByLabel("Ghi chú (tùy chọn)").fill("Phiền trong chat");
   await page.getByRole("button", { name: "Gửi báo cáo" }).click();
   await expect(page.getByText("Đã gửi báo cáo.")).toBeVisible();
-  await page
-    .getByRole("navigation", { name: "Điều hướng chính" })
-    .getByRole("link", { name: "Hồ sơ", exact: true })
-    .click();
-  await page.getByText("Công cụ tài khoản", { exact: true }).click();
-  await page
-    .getByRole("navigation", { name: "Công cụ tài khoản" })
-    .getByRole("link", { name: "Kiểm duyệt", exact: true })
-    .click();
+
+  // A moderator, who has no dating pages of their own, handles the report.
+  fixture.setRole("MODERATOR");
+  await page.goto("/discover");
+  await expect(page).toHaveURL(/\/moderation$/);
   await page.getByRole("button", { name: /Quấy rối/ }).click();
   await page.getByLabel("Quyết định").selectOption("SUSPEND");
   await page.getByLabel("Tạm khóa đến").fill("2099-01-01T12:00");
@@ -2431,7 +2562,10 @@ test("image report stores the asset context and rejection omits sanction action"
 }) => {
   const assetId = "77777777-7777-4777-8777-777777777777";
   await mockAuth(page);
-  await mockApi(page, { role: "MODERATOR", avatarAssetId: assetId });
+  const fixture = await mockApi(page, {
+    role: "USER",
+    avatarAssetId: assetId,
+  });
   let submitted = false;
   let rejected = false;
   const report = {
@@ -2484,7 +2618,10 @@ test("image report stores the asset context and rejection omits sanction action"
   await page.getByRole("button", { name: "Gửi báo cáo" }).click();
   await expect(page.getByText("Đã gửi báo cáo.")).toBeVisible();
   expect(submitted).toBe(true);
-  await page.getByRole("link", { name: "Kiểm duyệt" }).click();
+
+  // A moderator reviews the student's report from the staff pages.
+  fixture.setRole("MODERATOR");
+  await page.goto("/moderation");
   await page.getByRole("button", { name: /Nội dung không phù hợp/ }).click();
   await expect(
     page.getByRole("region", { name: "Bằng chứng tại thời điểm báo cáo" }),
@@ -2612,7 +2749,7 @@ for (const width of [390, 1440]) {
       name: "Điều hướng chính",
     });
     await navigation
-      .getByRole("link", { name: "Đã thích", exact: true })
+      .getByRole("link", { name: "Lượt thích", exact: true })
       .click();
     await expect(
       page.getByRole("heading", { name: "Bạn chưa thích ai" }),
@@ -2629,7 +2766,7 @@ for (const width of [390, 1440]) {
     ).toBeVisible();
     await page.getByRole("button", { name: "Đóng", exact: true }).click();
     await navigation
-      .getByRole("link", { name: "Đã thích", exact: true })
+      .getByRole("link", { name: "Lượt thích", exact: true })
       .click();
     await expect(
       page.getByRole("img", { name: "Đã xác minh sinh viên UIT", exact: true }),
@@ -2676,6 +2813,77 @@ for (const width of [390, 1440]) {
     ).toBe(true);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`incoming like notification leads to like back at ${width}px`, async ({
+    page,
+  }) => {
+    await mockAuth(page);
+    const { actions } = await mockApi(page, {
+      role: "USER",
+      incomingLike: true,
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page);
+    await page
+      .getByRole("button", { name: "Thông báo nhanh, 1 chưa đọc" })
+      .filter({ visible: true })
+      .click();
+    const preview = page.getByRole("dialog", {
+      name: "Thông báo",
+      exact: true,
+    });
+    await preview.getByRole("button", { name: /Có người thích bạn/ }).click();
+    await expect(page).toHaveURL(/\/likes\?tab=received$/);
+    expect(actions).toContain("notification-read");
+    await expect(
+      page.getByRole("button", { name: "Thích bạn", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    const likers = page.getByRole("list", { name: "Người đã thích bạn" });
+    await expect(likers).toContainText("Bạn An");
+    await likers.getByRole("button", { name: "Xem hồ sơ Bạn An" }).click();
+    const profile = page.getByRole("dialog", { name: "Người đã thích bạn" });
+    await expect(profile).toContainText("Mình thích đọc sách");
+    await profile
+      .getByRole("button", { name: "Thích lại Bạn An", exact: true })
+      .click();
+    expect(actions).toContain("like");
+    await expect(
+      page.getByRole("button", { name: "Bắt đầu trò chuyện" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Đóng", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Chưa có ai thích bạn" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Đã thích", exact: true }).click();
+    await expect(page).toHaveURL(/\/likes$/);
+    await expect(
+      page.getByRole("list", { name: "Hồ sơ đã thích" }),
+    ).toContainText("Bạn An");
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  });
+}
+
+test("skipping an incoming like removes it from the list", async ({ page }) => {
+  await mockAuth(page);
+  const { actions } = await mockApi(page, { role: "USER", incomingLike: true });
+  await signIn(page);
+  await page.goto("/likes?tab=received");
+  await page
+    .getByRole("button", { name: "Bỏ qua Bạn An", exact: true })
+    .click();
+  expect(actions).toContain("skip");
+  await expect(
+    page.getByText("Đã bỏ qua Bạn An.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Chưa có ai thích bạn" }),
+  ).toBeVisible();
+});
 
 test("notification preview retains unread item after a failed read and allows retry", async ({
   page,
