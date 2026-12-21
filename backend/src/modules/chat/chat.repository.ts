@@ -218,7 +218,7 @@ type ConversationRecord = Prisma.ConversationGetPayload<{
 }>;
 
 function toParticipant(profile: ConversationRecord['match']['studentA'], fullName?: string): ChatParticipant {
-  return { id: profile.studentId, fullName: fullName ?? 'Sinh viên UIT' };
+  return { id: profile.studentId, fullName: fullName ?? 'Sinh viên' };
 }
 
 interface RelationshipRecord extends ConversationRelationship {

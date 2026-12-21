@@ -6,7 +6,7 @@ declare
 begin
  assert (select count(*)=2 from public.students where id in ('91000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000002')), 'Upgrade must preserve account IDs';
  assert (select count(*)=2 from student_private.profile_revisions where student_id in ('91000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000002') and status='PENDING' and bio='Legacy content awaiting review'), 'Legacy bios must become pending drafts';
- assert not student_private.is_pilot_member('91000000-0000-4000-8000-000000000001'), 'Legacy invitation alone must not certify a student identity';
+ assert student_private.is_pilot_member('91000000-0000-4000-8000-000000000001'), 'A confirmed adult *.edu.vn account is a member under open signup';
  assert not exists(select 1 from student_private.student_identities where student_id in ('91000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000002')), 'Legacy card approval must not certify a roster identity';
  assert to_regclass('public.verifications') is null, 'Legacy card rows must be removed with their table';
  assert to_regtype('public."VerificationStatus"') is null, 'Legacy card status type must be removed';
@@ -32,7 +32,7 @@ begin
  ), 'Legacy verification history and delivery state must survive upgrade';
  assert not student_private.is_profile_published('91000000-0000-4000-8000-000000000001'), 'Legacy content must not become public without review';
  assert student_private.public_profile('91000000-0000-4000-8000-000000000001')->>'bio' is null, 'Unreviewed legacy bio must remain private';
- assert student_private.public_profile('91000000-0000-4000-8000-000000000001')->>'fullName'='Sinh viên UIT', 'Upgrade must not publish legacy legal names';
+ assert student_private.public_profile('91000000-0000-4000-8000-000000000001')->>'fullName'='Sinh viên', 'Upgrade must not publish legacy legal names';
  assert (select body='Preserve this synthetic history' from public.messages where id='94000000-0000-4000-8000-000000000001'), 'Messages must survive upgrade';
  assert (select body=repeat('x',1001) from public.messages where id='94000000-0000-4000-8000-000000000002'), 'Long legacy messages must survive upgrade';
  insert into public.messages(conversation_id,sender_id,body)

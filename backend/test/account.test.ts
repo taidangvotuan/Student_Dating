@@ -2,10 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PrismaClient } from '@prisma/client';
 import { createAccountService } from '../src/modules/account/account.service.js';
-import {
-  EnrollSchema,
-  IdentityRequestSchema,
-} from '../src/modules/account/account.schemas.js';
 import { assertRecentPasswordSignIn } from '../src/modules/account/account.reauthentication.js';
 import { AppError } from '../src/shared/errors/AppError.js';
 
@@ -16,7 +12,6 @@ const status = {
   emailVerified: true,
   accountStatus: 'HOAT_DONG',
   deactivated: false,
-  identity: null,
 };
 function fixture(rows: unknown[][]) {
   const writes: unknown[] = [];
@@ -47,68 +42,13 @@ const token = (claims: unknown) =>
   `header.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`;
 
 describe('Account lifecycle', () => {
-  it('validates roster ids and correction requests without accepting role/email overrides', () => {
-    assert.equal(
-      EnrollSchema.safeParse({ studentNumber: '23520001' }).success,
-      true
-    );
-    assert.equal(
-      EnrollSchema.safeParse({ studentNumber: '23520001', role: 'ADMIN' })
-        .success,
-      false
-    );
-    assert.equal(
-      IdentityRequestSchema.safeParse({
-        changes: { email: 'other@uit.edu.vn' },
-        reason: 'Correction',
-      }).success,
-      false
-    );
-    assert.equal(
-      IdentityRequestSchema.safeParse({
-        changes: { birthDate: '2000-02-30' },
-        reason: 'Correction',
-      }).success,
-      false
-    );
-    assert.equal(
-      IdentityRequestSchema.safeParse({ changes: {}, reason: 'Correction' })
-        .success,
-      false
-    );
-  });
-
-  it('rejects a mismatched/unconfirmed roster account without writing identity', async () => {
-    const { service, writes } = fixture([[], [{ eligible: false }]]);
-    await assert.rejects(
-      () => service.enroll('student-id', '23520001'),
-      rejectsStatus(403)
-    );
-    assert.equal(writes.length, 0);
-  });
-
-  it('rejects already assigned identities and permits idempotent enrollment', async () => {
-    const conflict = fixture([
-      [],
-      [{ eligible: true }],
-      [{ student_id: 'other-id', student_number: '23520001' }],
-    ]);
-    await assert.rejects(
-      () => conflict.service.enroll('student-id', '23520001'),
-      rejectsStatus(409)
-    );
-    assert.equal(conflict.writes.length, 0);
-    const repeat = fixture([
-      [],
-      [{ eligible: true }],
-      [{ student_id: 'student-id', student_number: '23520001' }],
-      [status],
-    ]);
-    assert.equal(
-      (await repeat.service.enroll('student-id', '23520001')).id,
-      'student-id'
-    );
-    assert.equal(repeat.writes.length, 4);
+  it('treats a confirmed student email as the verification', async () => {
+    const confirmed = fixture([[status]]);
+    const result = await confirmed.service.status('student-id');
+    assert.equal(result.verified, true);
+    assert.equal('identity' in result, false);
+    const unconfirmed = fixture([[{ ...status, emailVerified: false }]]);
+    assert.equal((await unconfirmed.service.status('student-id')).verified, false);
   });
 
   it('disconnects a deactivated active account and does not let sanctions change lifecycle', async () => {
@@ -176,28 +116,6 @@ describe('Account lifecycle', () => {
     assert.throws(
       () => assertRecentPasswordSignIn('invalid', now),
       rejectsStatus(401)
-    );
-  });
-
-  it('rejects duplicate correction requests and inactive accounts', async () => {
-    const input = {
-      changes: { fullName: 'Corrected Student' },
-      reason: 'Roster typo',
-    };
-    const duplicate = fixture([
-      [{ eligible: true }],
-      [{ student_id: 'student-id' }],
-      [{ id: 'pending-id' }],
-    ]);
-    await assert.rejects(
-      () => duplicate.service.requestIdentity('student-id', input),
-      rejectsStatus(409)
-    );
-    assert.equal(duplicate.writes.length, 0);
-    const inactive = fixture([[{ eligible: false }]]);
-    await assert.rejects(
-      () => inactive.service.requestIdentity('student-id', input),
-      rejectsStatus(403)
     );
   });
 });

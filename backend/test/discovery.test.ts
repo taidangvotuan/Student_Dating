@@ -86,7 +86,7 @@ describe("Discovery feed query", () => {
     );
     assert.match(query.sql, /candidate\.gender = candidate\.preferred_gender/);
     assert.doesNotMatch(query.sql, /profile_locations/);
-    assert.match(query.sql, /student_private\.student_identities[\s\S]*student_private\.student_roster[\s\S]*AS verified/);
+    assert.match(query.sql, /student_private\.is_edu_email[\s\S]*AS verified/);
     assert.doesNotMatch(query.sql, /true AS verified/);
     assert.doesNotMatch(query.sql, /AS "distanceKm"/);
     assert.doesNotMatch(query.sql, /search_preferences/);

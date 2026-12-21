@@ -24,17 +24,13 @@ export interface DiscoveryFeedRow {
   readonly verified: boolean;
 }
 
-/** SQL expression checking whether `candidate.student_id` has an active, confirmed, 18+ UIT roster verification. */
+/** SQL expression checking whether `candidate.student_id` has a confirmed *.edu.vn email. */
 export const ACTIVE_STUDENT_VERIFIED_SQL = Prisma.sql`EXISTS (
   SELECT 1
-  FROM student_private.student_identities i
-  JOIN student_private.student_roster r USING (student_number)
-  JOIN auth.users u ON u.id = i.student_id
-  WHERE i.student_id = candidate.student_id
+  FROM auth.users u
+  WHERE u.id = candidate.student_id
     AND u.email_confirmed_at IS NOT NULL
-    AND r.active
-    AND r.email = lower(btrim(u.email))
-    AND r.birth_date <= ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - interval '18 years')::date
+    AND student_private.is_edu_email(u.email)
 )`;
 
 export function buildDiscoveryFeedQuery(

@@ -7,20 +7,18 @@ import { moderationRepository } from './admin.moderation.js';
 import { getAnalytics } from './admin.analytics.js';
 import { analyticsCsv } from './admin.csv.js';
 import {
+  AccountsQuerySchema,
   AssignmentSchema,
   AnalyticsQuerySchema,
   GroupPatchSchema,
   GroupSchema,
   IdSchema,
-  IdentityReviewSchema,
   InterestPatchSchema,
   InterestSchema,
-  PageSchema,
   ReasonSchema,
   RevisionQuerySchema,
   RevisionReviewSchema,
   RoleSchema,
-  RosterImportSchema,
   SemesterSchema,
   SettingsSchema,
 } from './admin.schemas.js';
@@ -65,7 +63,7 @@ router.post(
 );
 router.get(
   '/accounts',
-  respond((req) => adminRepository.accounts(PageSchema.parse(req.query)))
+  respond((req) => adminRepository.accounts(AccountsQuerySchema.parse(req.query)))
 );
 router.put(
   '/accounts/:id/role',
@@ -82,17 +80,6 @@ router.post(
   respond((req) =>
     adminRepository.restore(req.user!.id, id(req), ReasonSchema.parse(req.body).reason)
   )
-);
-router.get(
-  '/roster',
-  respond((req) => adminRepository.roster(PageSchema.parse(req.query)))
-);
-router.post(
-  '/roster/import',
-  respond((req) => {
-    const body = RosterImportSchema.parse(req.body);
-    return adminRepository.importRoster(req.user!.id, body.csv, body.dryRun);
-  })
 );
 router.get(
   '/interests',
@@ -138,16 +125,6 @@ router.post(
   respond(
     (req) => adminRepository.createSemester(req.user!.id, SemesterSchema.parse(req.body)),
     201
-  )
-);
-router.get(
-  '/identity-requests',
-  respond((req) => adminRepository.identityRequests(PageSchema.parse(req.query)))
-);
-router.post(
-  '/identity-requests/:id/review',
-  respond((req) =>
-    adminRepository.reviewIdentity(req.user!.id, id(req), IdentityReviewSchema.parse(req.body))
   )
 );
 router.get(

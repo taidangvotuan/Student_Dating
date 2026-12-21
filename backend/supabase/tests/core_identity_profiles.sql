@@ -5,8 +5,6 @@ do $$
 declare
   student uuid := gen_random_uuid();
   other_student uuid := gen_random_uuid();
-  student_number text := substr(replace(student::text,'-',''),1,20);
-  other_number text := substr(replace(other_student::text,'-',''),1,20);
   student_email text := student::text || '@uit.edu.vn';
   other_email text := other_student::text || '@uit.edu.vn';
   approved uuid;
@@ -18,27 +16,21 @@ declare
   relation_name text;
   role_name text;
 begin
-  foreach relation_name in array array['student_roster','student_identities','account_controls','media_assets','profile_settings','profile_revisions','identity_requests'] loop
+  foreach relation_name in array array['account_controls','media_assets','profile_settings','profile_revisions'] loop
     assert (select relrowsecurity from pg_class where oid=to_regclass('student_private.'||relation_name)), relation_name||' needs RLS';
     foreach role_name in array array['anon','authenticated'] loop
       assert not has_table_privilege(role_name,'student_private.'||relation_name,'SELECT, INSERT, UPDATE, DELETE'), relation_name||' must be private';
     end loop;
   end loop;
   assert exists(select 1 from storage.buckets where id='media-content' and not public and file_size_limit=5242880), 'Storage must be private and capped';
-  update student_private.pilot_settings set signups_open=true where singleton;
-  insert into student_private.student_roster(student_number,email,full_name,birth_date,faculty,class_name,cohort)
-    values(student_number,student_email,'Trusted identity',(current_date-interval '25 years')::date,'FIT','SE01','2022'),
-      (other_number,other_email,'Other identity',(current_date-interval '25 years')::date,'FIT','SE02','2022');
   insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data)
-    values(student,student_email,now(),jsonb_build_object('fullname','Untrusted signup','birthdate','2000-01-01')),
+    values(student,student_email,null,jsonb_build_object('fullname','Signup name','birthdate','2000-01-01')),
       (other_student,other_email,now(),jsonb_build_object('fullname','Other signup','birthdate','2000-01-01'));
-  assert not student_private.is_pilot_member(student), 'Signup alone is not verified enrollment';
-  insert into student_private.student_identities(student_id,student_number) values(student,student_number);
-  assert student_private.is_pilot_member(student), 'Matched confirmed roster identity must be admitted';
-  begin
-    insert into student_private.student_identities(student_id,student_number) values(other_student,student_number);
-    raise exception 'One roster identity cannot belong to two accounts';
-  exception when unique_violation then null; end;
+  assert not student_private.is_pilot_member(student), 'An unconfirmed email is not a verified student';
+  update auth.users set email_confirmed_at=now() where id=student;
+  assert student_private.is_pilot_member(student), 'A confirmed 18+ *.edu.vn email is admitted without any roster';
+  assert exists(select 1 from student_private.profile_settings where student_id=student)
+    and exists(select 1 from student_private.account_controls where student_id=student), 'Signup provisions private settings';
   insert into student_private.profile_settings(student_id,display_name,phone)
     values(student,'Public nickname','0900000000') on conflict(student_id) do update set display_name=excluded.display_name,phone=excluded.phone;
   update public.profiles set visibility='CON_HOAT_DONG' where student_id=student;

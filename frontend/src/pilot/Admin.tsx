@@ -1,3 +1,24 @@
+import {
+  Activity,
+  CalendarRange,
+  Download,
+  Flag,
+  Gavel,
+  Heart,
+  HeartHandshake,
+  Lock,
+  MailCheck,
+  MessageCircle,
+  Percent,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  UserPlus,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
 import { useCallback, useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 import { Button, Field, Modal, SelectField } from "../components/ui";
@@ -28,14 +49,11 @@ const statusLabels: Record<string, string> = {
   DEACTIVATED: "Ngừng sử dụng",
 };
 const dataLabels: Record<string, string> = {
-  fullName: "Họ và tên",
-  birthDate: "Ngày sinh",
   faculty: "Khoa",
-  className: "Lớp",
   cohort: "Khóa",
   day: "Ngày",
   registered: "Đăng ký",
-  verified: "Đã xác minh",
+  verified: "Đã xác thực email",
   likes: "Lượt thích",
   firstMatches: "Ghép đôi lần đầu",
   reconnections: "Kết nối lại",
@@ -50,21 +68,20 @@ const dataLabels: Record<string, string> = {
   matchedUsers: "Người đã ghép đôi",
   rate: "Tỷ lệ",
   createdConversations: "Hội thoại mới",
-  activeConversations: "Hội thoại hoạt động",
   messages: "Tin nhắn",
   messagingUsers: "Người nhắn tin",
-  studentId: "Mã tài khoản",
+  reportLevel: "Mức độ",
+  accounts: "Số tài khoản",
+  accountsPending: "Đang chờ xử lý",
   reports: "Báo cáo",
   pending: "Đang xử lý",
   category: "Loại vi phạm",
   resolved: "Đã xử lý",
   rejected: "Đã bác bỏ",
-  interestId: "Mã sở thích",
   name: "Tên",
   students: "Sinh viên",
   action: "Biện pháp",
   decisions: "Lượt xử lý",
-  semesterId: "Mã học kỳ",
 };
 
 function displayValue(key: string, value: unknown): string {
@@ -107,7 +124,6 @@ const accountsResponse = payload(
     items: z.array(
       z.object({
         id: z.string(),
-        fullName: z.string(),
         email: z.string(),
         role: z.string(),
         accountStatus: z.string(),
@@ -116,31 +132,6 @@ const accountsResponse = payload(
       }),
     ),
     total: z.number(),
-  }),
-);
-const rosterResponse = payload(
-  z.object({
-    items: z.array(
-      z.object({
-        studentNumber: z.string(),
-        email: z.string(),
-        fullName: z.string(),
-        birthDate: z.string(),
-        faculty: z.string().nullish(),
-        className: z.string().nullish(),
-        cohort: z.string().nullish(),
-        active: z.boolean(),
-      }),
-    ),
-    total: z.number(),
-  }),
-);
-const importResponse = payload(
-  z.object({
-    valid: z.boolean(),
-    rows: z.number(),
-    errors: z.array(z.object({ row: z.number(), message: z.string() })),
-    imported: z.number(),
   }),
 );
 const catalogResponse = payload(
@@ -170,8 +161,6 @@ const aiModerationConfigSchema = z.object({
 const settingsResponse = payload(
   z.object({
     version: z.number(),
-    signupsOpen: z.boolean(),
-    emailDomains: z.array(z.string()),
     communityRules: z.string(),
     aiModerationConfig: aiModerationConfigSchema.nullish(),
   }),
@@ -184,20 +173,6 @@ const semestersResponse = payload(
         name: z.string(),
         startsOn: z.string(),
         endsOn: z.string(),
-      }),
-    ),
-  }),
-);
-const identitiesResponse = payload(
-  z.object({
-    items: z.array(
-      z.object({
-        id: z.string(),
-        studentId: z.string(),
-        changes: z.record(z.string(), z.unknown()),
-        reason: z.string(),
-        status: z.string(),
-        createdAt: z.string(),
       }),
     ),
   }),
@@ -311,16 +286,20 @@ function useAction() {
 function Accounts() {
   const { request } = usePilot();
   const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState("");
+  const [email, setEmail] = useState("");
   const [id, setId] = useState("");
   const [role, setRole] = useState("USER");
   const [reason, setReason] = useState("");
   const action = useAction();
   const load = useCallback(
     (signal: AbortSignal) =>
-      request(`/admin/accounts?limit=50&offset=${offset}`, accountsResponse, {
-        signal,
-      }),
-    [request, offset],
+      request(
+        `/admin/accounts?limit=50&offset=${offset}${email ? `&email=${encodeURIComponent(email)}` : ""}`,
+        accountsResponse,
+        { signal },
+      ),
+    [request, offset, email],
   );
   const r = useResource(load);
   return (
@@ -333,21 +312,73 @@ function Accounts() {
           </p>
         )}
       </header>
+      <p className="admin-privacy-note">
+        <Lock size={16} aria-hidden="true" />
+        <span>
+          Để bảo vệ quyền riêng tư, danh sách không hiện họ tên và chỉ hiện
+          email đã che. Nhập chính xác một email để tìm tài khoản cần phân quyền
+          hoặc khôi phục.
+        </span>
+      </p>
+      <form
+        className="admin-search"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setOffset(0);
+          setEmail(search.trim().toLowerCase());
+        }}
+      >
+        <Field
+          label="Tìm theo email chính xác"
+          type="email"
+          placeholder="ten@truong.edu.vn"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <Button type="submit" variant="secondary">
+          <Search size={16} aria-hidden="true" /> Tìm
+        </Button>
+        {email && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setSearch("");
+              setEmail("");
+              setOffset(0);
+            }}
+          >
+            Xem tất cả
+          </Button>
+        )}
+      </form>
       <LoadFeedback {...r} />
       <Feedback {...action} />
       {r.data && (
         <>
           <Table
             label="Tài khoản"
-            headers={["Sinh viên", "Email", "Quyền", "Trạng thái", "Thao tác"]}
+            headers={["Tài khoản", "Quyền", "Trạng thái", "Thao tác"]}
             empty={!r.data.items.length}
-            emptyMessage="Chưa có tài khoản trong danh sách."
+            emptyMessage={
+              email
+                ? "Không có tài khoản với email này."
+                : "Chưa có tài khoản trong danh sách."
+            }
           >
             {r.data.items.map((item) => (
               <tr key={item.id}>
-                <td className="admin-account-name">{item.fullName}</td>
-                <td>{item.email}</td>
-                <td>{roleLabels[item.role] ?? item.role}</td>
+                <td className="admin-account-name">
+                  <span>
+                    <UserRound size={16} aria-hidden="true" />
+                    {item.email}
+                  </span>
+                </td>
+                <td>
+                  <span className="admin-role" data-role={item.role}>
+                    {roleLabels[item.role] ?? item.role}
+                  </span>
+                </td>
                 <td>
                   <span
                     className="admin-status"
@@ -486,196 +517,6 @@ function Accounts() {
           </form>
         </Modal>
       )}
-    </section>
-  );
-}
-function Roster() {
-  const { request } = usePilot();
-  const [offset, setOffset] = useState(0);
-  const load = useCallback(
-    (signal: AbortSignal) =>
-      request(`/admin/roster?limit=50&offset=${offset}`, rosterResponse, {
-        signal,
-      }),
-    [request, offset],
-  );
-  const r = useResource(load);
-  const [csv, setCsv] = useState("");
-  const [validated, setValidated] = useState("");
-  const [result, setResult] = useState<z.infer<typeof importResponse>>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function submit(dryRun: boolean) {
-    setError("");
-    setBusy(true);
-    try {
-      const result = await request("/admin/roster/import", importResponse, {
-        method: "POST",
-        body: { csv, dryRun },
-      });
-      setResult(result);
-      setValidated(result.valid && dryRun ? csv : "");
-      if (!dryRun) r.retry();
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <section className="admin-section">
-      <header className="admin-section-header">
-        <h2>Danh sách sinh viên UIT</h2>
-        {r.data && (
-          <p className="admin-secondary">
-            {r.data.total.toLocaleString("vi-VN")} sinh viên
-          </p>
-        )}
-      </header>
-      <div className="admin-split admin-roster-layout">
-        <section className="admin-subsection">
-          <div className="admin-section-header">
-            <h3>Nhập danh sách CSV</h3>
-            <details className="admin-csv-help">
-              <summary>Định dạng CSV</summary>
-              <code>
-                studentNumber,email,fullName,birthDate,faculty,className,cohort
-              </code>
-              <p>Ngày sinh YYYY-MM-DD · tối đa 2 MB.</p>
-            </details>
-          </div>
-          <Field
-            label="Tệp CSV sinh viên"
-            type="file"
-            accept=".csv,text/csv"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file?.size && file.size > 2_000_000) {
-                setError("Tệp CSV tối đa 2 MB.");
-                return;
-              }
-              if (file)
-                void file.text().then(
-                  (text) => {
-                    setCsv(text);
-                    setValidated("");
-                    setResult(undefined);
-                  },
-                  () => setError("Không đọc được tệp CSV."),
-                );
-            }}
-          />
-          <label className="field admin-csv">
-            Nội dung CSV
-            <textarea
-              rows={6}
-              value={csv}
-              onChange={(e) => {
-                setCsv(e.target.value);
-                setValidated("");
-                setResult(undefined);
-              }}
-            />
-          </label>
-          <Feedback error={error} />
-          <div className="admin-form-actions">
-            <Button
-              disabled={busy || !csv.trim()}
-              onClick={() => void submit(true)}
-            >
-              Kiểm tra trước khi nhập
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={busy || validated !== csv || !csv}
-              onClick={() => void submit(false)}
-            >
-              Nhập danh sách đã kiểm tra
-            </Button>
-          </div>
-          {result && (
-            <div
-              role="status"
-              className="admin-feedback"
-              data-tone={result.valid ? "success" : "danger"}
-            >
-              <p>
-                {result.valid ? "Dữ liệu hợp lệ" : "Có lỗi dữ liệu"} ·{" "}
-                {result.rows} dòng · Đã nhập {result.imported}
-              </p>
-              <ul>
-                {result.errors.map((item, i) => (
-                  <li key={i}>
-                    Dòng {item.row}: {item.message}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </section>
-        <section className="admin-subsection">
-          <h3>Sinh viên đã nhập</h3>
-          <LoadFeedback {...r} />
-          {r.data && (
-            <>
-              <Table
-                label="Danh sách sinh viên"
-                empty={!r.data.items.length}
-                emptyMessage="Chưa có sinh viên. Nhập danh sách CSV để bắt đầu."
-                headers={[
-                  "MSSV",
-                  "Họ tên",
-                  "Email",
-                  "Khoa / lớp / khóa",
-                  "Hoạt động",
-                ]}
-              >
-                {r.data.items.map((item) => (
-                  <tr key={item.studentNumber}>
-                    <td>{item.studentNumber}</td>
-                    <td className="admin-account-name">{item.fullName}</td>
-                    <td>{item.email}</td>
-                    <td>
-                      {[item.faculty, item.className, item.cohort]
-                        .filter(Boolean)
-                        .join(" / ") || "—"}
-                    </td>
-                    <td>
-                      <span
-                        className="admin-status"
-                        data-tone={item.active ? "success" : "neutral"}
-                      >
-                        {item.active ? "Có" : "Không"}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-              <div className="admin-pagination">
-                <Button
-                  variant="ghost"
-                  disabled={!offset}
-                  onClick={() => setOffset(Math.max(0, offset - 50))}
-                >
-                  Trang sinh viên trước
-                </Button>
-                <span>
-                  {r.data.total > 0
-                    ? `${offset + 1}–${Math.min(offset + r.data.items.length, r.data.total)} / ${r.data.total}`
-                    : "0 sinh viên"}
-                </span>
-                <Button
-                  variant="ghost"
-                  disabled={offset + 50 >= r.data.total}
-                  onClick={() => setOffset(offset + 50)}
-                >
-                  Trang sinh viên sau
-                </Button>
-              </div>
-            </>
-          )}
-        </section>
-      </div>
     </section>
   );
 }
@@ -957,8 +798,6 @@ function SettingsForm({
   data: z.infer<typeof settingsResponse>;
   onSaved: () => void;
 }) {
-  const [open, setOpen] = useState(data.signupsOpen);
-  const [domains, setDomains] = useState(data.emailDomains.join(", "));
   const [rules, setRules] = useState(data.communityRules);
   const [aiConfig, setAiConfig] = useState({
     enabled: data.aiModerationConfig?.enabled ?? true,
@@ -979,11 +818,6 @@ function SettingsForm({
           "PUT",
           {
             version: data.version,
-            signupsOpen: open,
-            emailDomains: domains
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean),
             communityRules: rules,
             aiModerationConfig: aiConfig,
           },
@@ -992,23 +826,16 @@ function SettingsForm({
       }}
     >
       <div className="admin-setting-bar">
-        <label className="admin-checkbox">
-          <input
-            type="checkbox"
-            checked={open}
-            onChange={(e) => setOpen(e.target.checked)}
-          />
-          Mở đăng ký
-        </label>
+        <p className="admin-secondary admin-inline-note">
+          <ShieldCheck size={16} aria-hidden="true" />
+          <span>
+            Đăng ký luôn mở cho mọi email sinh viên <strong>.edu.vn</strong> đã
+            xác thực mã OTP. Quản trị viên không duyệt hay giữ danh sách người
+            tham gia.
+          </span>
+        </p>
         <span className="admin-secondary">Phiên bản {data.version}</span>
       </div>
-      <Field
-        label="Tên miền email cho phép"
-        value={domains}
-        onChange={(e) => setDomains(e.target.value)}
-        required
-        hint="Phân cách bằng dấu phẩy."
-      />
       <label className="field">
         Quy tắc cộng đồng
         <textarea
@@ -1137,7 +964,7 @@ function Settings() {
       <LoadFeedback {...r} />
       <div className="admin-split">
         <section className="admin-subsection">
-          <h3>Đăng ký và quy tắc cộng đồng</h3>
+          <h3>Quy tắc cộng đồng và kiểm duyệt</h3>
           {r.data && (
             <SettingsForm
               key={r.data.settings.version}
@@ -1212,146 +1039,59 @@ function Settings() {
     </section>
   );
 }
-function Identities() {
-  const { request } = usePilot();
-  const [offset, setOffset] = useState(0);
-  const load = useCallback(
-    (signal: AbortSignal) =>
-      request(
-        `/admin/identity-requests?limit=50&offset=${offset}`,
-        identitiesResponse,
-        { signal },
-      ),
-    [request, offset],
-  );
-  const r = useResource(load);
-  const action = useAction();
-  const [reasons, setReasons] = useState<Record<string, string>>({});
-  return (
-    <section className="admin-section">
-      <header className="admin-section-header">
-        <h2>Yêu cầu sửa thông tin sinh viên</h2>
-      </header>
-      <LoadFeedback {...r} />
-      <Feedback {...action} />
-      {r.data && !r.data.items.length && (
-        <p className="admin-empty">Chưa có yêu cầu sửa thông tin sinh viên.</p>
-      )}
-      {Boolean(r.data?.items.length) && (
-        <div className="admin-list admin-list-bordered">
-          {r.data?.items.map((item) => (
-            <article className="admin-identity-request" key={item.id}>
-              <header className="admin-request-heading">
-                <div className="admin-request-meta">
-                  <code className="admin-id">{item.studentId}</code>
-                  <span className="admin-secondary">
-                    ·{" "}
-                    <time dateTime={item.createdAt}>
-                      {new Date(item.createdAt).toLocaleString("vi-VN")}
-                    </time>
-                  </span>
-                </div>
-                <span
-                  className="admin-status"
-                  data-tone={
-                    item.status === "PENDING"
-                      ? "warning"
-                      : item.status === "APPROVED"
-                        ? "success"
-                        : "neutral"
-                  }
-                >
-                  {statusLabels[item.status] ?? item.status}
-                </span>
-              </header>
-              <dl className="admin-definition-list">
-                {Object.entries(item.changes).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{dataLabels[key] ?? key}</dt>
-                    <dd>{displayValue(key, value)}</dd>
-                  </div>
-                ))}
-                <div>
-                  <dt>Lý do yêu cầu</dt>
-                  <dd>{item.reason}</dd>
-                </div>
-              </dl>
-              {item.status === "PENDING" && (
-                <div className="admin-inline-review">
-                  <Field
-                    label="Lý do xử lý"
-                    aria-label={`Lý do xử lý ${item.id}`}
-                    value={reasons[item.id] ?? ""}
-                    onChange={(e) =>
-                      setReasons({ ...reasons, [item.id]: e.target.value })
-                    }
-                    required
-                  />
-                  <div className="admin-form-actions">
-                    {["APPROVED", "REJECTED"].map((decision) => (
-                      <Button
-                        key={decision}
-                        variant={
-                          decision === "APPROVED" ? "primary" : "secondary"
-                        }
-                        disabled={action.busy || !reasons[item.id]?.trim()}
-                        onClick={() =>
-                          void action.run(
-                            `/admin/identity-requests/${encodeURIComponent(item.id)}/review`,
-                            "POST",
-                            { decision, reason: reasons[item.id] },
-                            r.retry,
-                          )
-                        }
-                      >
-                        {decision === "APPROVED" ? "Duyệt sửa" : "Từ chối"}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
-      {Boolean(r.data && (r.data.items.length > 0 || offset > 0)) && (
-        <div className="admin-pagination">
-          <Button
-            variant="ghost"
-            disabled={!offset}
-            onClick={() => setOffset(Math.max(0, offset - 50))}
-          >
-            Yêu cầu trước
-          </Button>
-          <span>Trang {offset / 50 + 1}</span>
-          <Button
-            variant="ghost"
-            disabled={!r.data || r.data.items.length < 50}
-            onClick={() => setOffset(offset + 50)}
-          >
-            Yêu cầu tiếp theo
-          </Button>
-        </div>
-      )}
-    </section>
-  );
-}
 const filterLabels = {
   from: "Từ ngày",
   to: "Đến ngày",
   faculty: "Khoa",
-  className: "Lớp",
   cohort: "Khóa",
-  accountStatus: "Trạng thái tài khoản",
-  semesterId: "Học kỳ",
 };
+const metricIcons: Record<string, LucideIcon> = {
+  registered: UserPlus,
+  verified: MailCheck,
+  likes: Heart,
+  firstMatches: HeartHandshake,
+  reconnections: RefreshCw,
+  conversations: MessageCircle,
+  activeUsers: Activity,
+  matchRate: Percent,
+};
+const reportIcons: Record<string, LucideIcon> = {
+  registration: UserPlus,
+  profiles: UserRound,
+  connections: HeartHandshake,
+  matchRates: Percent,
+  conversations: MessageCircle,
+  reportedAccounts: Flag,
+  violations: ShieldAlert,
+  interests: Sparkles,
+  sanctions: Gavel,
+  semesters: CalendarRange,
+};
+/** Reports grouped by topic so related tables sit side by side. */
+const reportGroups: { title: string; keys: string[] }[] = [
+  {
+    title: "Người dùng và kết nối",
+    keys: ["registration", "connections", "conversations", "profiles"],
+  },
+  { title: "Mức độ ghép đôi", keys: ["matchRates", "interests", "semesters"] },
+  {
+    title: "An toàn cộng đồng",
+    keys: ["violations", "reportedAccounts", "sanctions"],
+  },
+];
+function groupReports(reports: Map<string, unknown>) {
+  const known = new Set(reportGroups.flatMap((group) => group.keys));
+  const others = [...reports.keys()].filter((key) => !known.has(key));
+  return [...reportGroups, { title: "Báo cáo khác", keys: others }].filter(
+    (group) => group.keys.some((key) => reports.has(key)),
+  );
+}
 function Analytics() {
   const { request, download } = usePilot();
   const [draft, setDraft] = useState({
     from: "",
     to: "",
     faculty: "",
-    className: "",
     cohort: "",
     accountStatus: "",
     semesterId: "",
@@ -1385,7 +1125,7 @@ function Analytics() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "uit-analytics.csv";
+      link.download = "student-dating-analytics.csv";
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
@@ -1394,6 +1134,7 @@ function Analytics() {
       setBusy(false);
     }
   }
+  const reports = new Map(r.data?.reports.map((item) => [item.key, item]));
   return (
     <section className="admin-section">
       <header className="admin-section-header">
@@ -1414,12 +1155,20 @@ function Analytics() {
             aria-label="Tải CSV theo bộ lọc đang áp dụng"
             onClick={() => void exportCsv()}
           >
-            Tải CSV
+            <Download size={16} aria-hidden="true" /> Tải CSV
           </Button>
         )}
       </header>
+      <p className="admin-privacy-note">
+        <Lock size={16} aria-hidden="true" />
+        <span>
+          Chỉ có số liệu tổng hợp. Hệ thống không lưu ai thích hay ghép đôi với
+          ai, nên không báo cáo nào có thể chỉ ra mối quan hệ giữa hai sinh
+          viên.
+        </span>
+      </p>
       <form
-        className="admin-form admin-form-grid admin-analytics-filters"
+        className="admin-form admin-analytics-filters"
         onSubmit={(e: FormEvent<HTMLFormElement>) => {
           e.preventDefault();
           setQuery(
@@ -1429,18 +1178,16 @@ function Analytics() {
           );
         }}
       >
-        {(["from", "to", "faculty", "className", "cohort"] as const).map(
-          (key) => (
-            <Field
-              key={key}
-              label={filterLabels[key]}
-              type={key === "from" || key === "to" ? "date" : "text"}
-              min={key === "to" ? draft.from : undefined}
-              value={draft[key]}
-              onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-            />
-          ),
-        )}
+        {(["from", "to", "faculty", "cohort"] as const).map((key) => (
+          <Field
+            key={key}
+            label={filterLabels[key]}
+            type={key === "from" || key === "to" ? "date" : "text"}
+            min={key === "to" ? draft.from : undefined}
+            value={draft[key]}
+            onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+          />
+        ))}
         <SelectField
           label="Trạng thái tài khoản"
           value={draft.accountStatus}
@@ -1477,43 +1224,74 @@ function Analytics() {
       {r.data && (
         <>
           <dl className="admin-metrics">
-            {Object.entries(r.data.summary).map(([key, value]) => (
-              <div key={key} className="admin-metric">
-                <dt>{dataLabels[key] ?? key}</dt>
-                <dd>{displayValue(key, value)}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="admin-reports">
-            {r.data.reports.map((report) => {
-              const columns = Array.from(
-                new Set(report.rows.flatMap((row) => Object.keys(row))),
-              );
+            {Object.entries(r.data.summary).map(([key, value]) => {
+              const Icon = metricIcons[key] ?? Activity;
               return (
-                <section key={report.key} className="admin-report">
-                  <h3>{report.title}</h3>
-                  {report.rows.length ? (
-                    <Table
-                      label={report.title}
-                      headers={columns.map((key) => dataLabels[key] ?? key)}
-                    >
-                      {report.rows.map((row, i) => (
-                        <tr key={i}>
-                          {columns.map((key) => (
-                            <td key={key}>{displayValue(key, row[key])}</td>
-                          ))}
-                        </tr>
-                      ))}
-                    </Table>
-                  ) : (
-                    <p className="admin-empty">
-                      Không có dữ liệu trong phạm vi đã chọn.
-                    </p>
-                  )}
-                </section>
+                <div key={key} className="admin-metric" data-metric={key}>
+                  <dt>
+                    <span className="admin-metric-icon" aria-hidden="true">
+                      <Icon size={18} />
+                    </span>
+                    {dataLabels[key] ?? key}
+                  </dt>
+                  <dd>{displayValue(key, value)}</dd>
+                </div>
               );
             })}
-          </div>
+          </dl>
+          {groupReports(reports).map((group) => (
+            <section key={group.title} className="admin-report-group">
+              <h3 className="admin-report-group-title">{group.title}</h3>
+              <div className="admin-reports">
+                {group.keys.map((key) => {
+                  const report = reports.get(key);
+                  if (!report) return null;
+                  const Icon = reportIcons[key] ?? Activity;
+                  const columns = Array.from(
+                    new Set(report.rows.flatMap((row) => Object.keys(row))),
+                  );
+                  return (
+                    <section key={key} className="admin-report">
+                      <header className="admin-report-header">
+                        <span className="admin-metric-icon" aria-hidden="true">
+                          <Icon size={18} />
+                        </span>
+                        <h4>{report.title}</h4>
+                        <span className="admin-report-count">
+                          {report.rows.length} dòng
+                        </span>
+                      </header>
+                      {report.rows.length ? (
+                        <Table
+                          label={report.title}
+                          headers={columns.map((col) => dataLabels[col] ?? col)}
+                        >
+                          {report.rows.map((row, i) => (
+                            <tr key={i}>
+                              {columns.map((col) => (
+                                <td
+                                  key={col}
+                                  data-numeric={
+                                    typeof row[col] === "number" || undefined
+                                  }
+                                >
+                                  {displayValue(col, row[col])}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </Table>
+                      ) : (
+                        <p className="admin-empty">
+                          Không có dữ liệu trong phạm vi đã chọn.
+                        </p>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </>
       )}
     </section>
@@ -1523,11 +1301,9 @@ export function Admin() {
   const [tab, setTab] = useState("accounts");
   const tabs = {
     accounts: "Tài khoản",
-    roster: "Sinh viên",
+    analytics: "Thống kê",
     catalog: "Sở thích",
     settings: "Cấu hình",
-    identities: "Sửa định danh",
-    analytics: "Thống kê",
   };
   return (
     <div className="admin-workspace">
@@ -1549,14 +1325,10 @@ export function Admin() {
       <div className="admin-content">
         {tab === "accounts" ? (
           <Accounts />
-        ) : tab === "roster" ? (
-          <Roster />
         ) : tab === "catalog" ? (
           <Catalog />
         ) : tab === "settings" ? (
           <Settings />
-        ) : tab === "identities" ? (
-          <Identities />
         ) : (
           <Analytics />
         )}

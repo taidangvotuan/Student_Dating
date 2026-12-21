@@ -2,13 +2,13 @@
 
 ## Modules
 
-### `modules/account` and private identity records
+### `modules/account`
 
-Supabase Auth owns passwords and email OTP. After email confirmation, the account module verifies the MSSV against the matching active row in `student_private.student_roster` and persists the link in `student_private.student_identities`. Deactivation preserves that link. Reactivation requires fresh password AMR verified against Auth. Profile bio and avatar revisions are immutable and require approval before publication. `student_private.public_profile` applies privacy and uses the chosen display name.
+Supabase Auth owns passwords and email OTP. Signup is open to any `.edu.vn` student email; the confirmed email is the student verification, with no roster or MSSV step. The account module reports verification and handles deactivation. Reactivation requires fresh password AMR verified against Auth. Profile bio and avatar revisions are immutable and require approval before publication. `student_private.public_profile` applies privacy and uses the chosen display name.
 
 ### `modules/admin`
 
-Admin owns roster validation/import, staff roles, catalog/groups, versioned settings, semesters and identity correction. Assigned moderators claim/review profile revisions and reports. Sanctions, audit and subject notices commit atomically; expiration respects newer bans. Analytics records immutable events with dimensions at event time and reports coverage start explicitly. CSV exports protect spreadsheet formula cells.
+Admin owns staff roles, catalog/groups, versioned settings and semesters. The account list masks emails and shows no names unless an admin searches one exact address. Assigned moderators claim/review profile revisions and reports. Sanctions, audit and subject notices commit atomically; expiration respects newer bans. Analytics records immutable events with dimensions at event time and reports coverage start explicitly. CSV exports protect spreadsheet formula cells.
 
 
 
@@ -25,7 +25,7 @@ Responsible for reading and updating the authenticated user's profile, interests
 
 ### `modules/discovery`
 
-Returns eligible, published profiles and excludes prior interactions, blocks and existing matches. Discovery and outgoing likes derive the `verified` badge from active roster enrollment. CR-08 removes GPS storage and distance criteria. Discovery uses age, gender, faculty, cohort and selected interests.
+Returns eligible, published profiles and excludes prior interactions, blocks and existing matches. Discovery and outgoing likes derive the `verified` badge from a confirmed `.edu.vn` email. CR-08 removes GPS storage and distance criteria. Discovery uses age, gender, faculty, cohort and selected interests.
 
 ### `modules/interaction`
 
@@ -51,7 +51,7 @@ Provides endpoints to list notifications with cursor pagination, fetch unread ba
 
 ### `modules/user`
 
-Returns participant ID, role and Supabase Auth email confirmation. Admins can assign roles and restore temporarily suspended accounts. The account module owns student verification through MSSV enrollment. Moderation reviews profile revisions and reports.
+Returns participant ID, role and Supabase Auth email confirmation. Admins can assign roles and restore temporarily suspended accounts. Student verification is the confirmed `.edu.vn` email. Moderation reviews profile revisions and reports.
 
 ### `modules/report`
 
@@ -69,7 +69,7 @@ The REST API remains the only message-write path. After a successful message tra
 
 ### Module activity logging
 
-Service action log messages use a source prefix and a concise operation plus outcome, for example `[Matching Worker] Match created` or `[Interaction Service] Like created success`. Failure messages use `failed`; structured metadata records the action and relevant actor/resource IDs, reason, and result counts. Logs exclude message bodies, MSSV and profile field values.
+Service action log messages use a source prefix and a concise operation plus outcome, for example `[Matching Worker] Match created` or `[Interaction Service] Like created success`. Failure messages use `failed`; structured metadata records the action and relevant actor/resource IDs, reason, and result counts. Logs exclude message bodies and profile field values.
 
 ## CI/CD and container delivery
 
@@ -91,7 +91,7 @@ Protected requests require a valid Supabase JWT in the `Authorization` header:
 Authorization: Bearer <supabase_access_token>
 ```
 
-The middleware verifies Supabase claims, then checks confirmed UIT email and active account status in PostgreSQL. Student access requires an enrolled identity linked to an active roster record with the same email and an age of at least 18. Staff access can use a staff role and a pilot invitation. The middleware attaches the account ID and database role to the request. Socket.IO uses the same eligibility check for admission and event recipients.
+The middleware verifies Supabase claims, then checks a confirmed `.edu.vn` email and active account status in PostgreSQL. Student access requires an age of at least 18. Staff access uses a staff role. The middleware attaches the account ID and database role to the request. Socket.IO uses the same eligibility check for admission and event recipients.
 
 ### Token lifecycle
 

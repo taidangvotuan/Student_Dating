@@ -59,7 +59,7 @@ export function createNotificationRepository(
         ...record.notification,
         actor: {
           ...record.notification.actor,
-          profile: { fullName: profile?.fullName ?? "Sinh viên UIT" },
+          profile: { fullName: profile?.fullName ?? "Sinh viên" },
         },
       },
     };

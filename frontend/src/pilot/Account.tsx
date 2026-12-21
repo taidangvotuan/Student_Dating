@@ -22,10 +22,7 @@ const statusLabels: Record<string, string> = {
 };
 
 export function AccountGate({ account }: { account: AccountData }) {
-  const { request, auth, refresh, session } = usePilot();
-  const [studentNumber, setStudentNumber] = useState(
-    String(session?.user.user_metadata.student_number ?? ""),
-  );
+  const { request, auth, refresh } = usePilot();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,7 +32,8 @@ export function AccountGate({ account }: { account: AccountData }) {
     setBusy(true);
     setError("");
     try {
-      if (account.deactivated) {
+      if (!account.deactivated) return;
+      {
         const result = await auth.signInWithPassword({
           email: account.email,
           password,
@@ -50,11 +48,7 @@ export function AccountGate({ account }: { account: AccountData }) {
         await request("/account/reactivate", acknowledgement, {
           method: "POST",
         });
-      } else
-        await request("/account/enroll", acknowledgement, {
-          method: "POST",
-          body: { studentNumber: studentNumber.trim() },
-        });
+      }
       refresh();
     } catch (err) {
       setError(errorText(err));
@@ -70,43 +64,26 @@ export function AccountGate({ account }: { account: AccountData }) {
         <h1>
           {account.deactivated
             ? "Kích hoạt lại tài khoản"
-            : !account.enrolled
-              ? "Xác minh sinh viên UIT"
-              : "Tài khoản đang bị hạn chế"}
+            : "Tài khoản đang bị hạn chế"}
         </h1>
         <p style={{ margin: 0, color: "var(--ink-soft)", lineHeight: 1.55 }}>
           {account.deactivated
             ? "Nhập mật khẩu hiện tại để mở lại tài khoản của bạn."
-            : !account.enrolled
-              ? "Nhập mã số sinh viên trùng khớp với email trường để hoàn tất xác thực."
-              : (statusLabels[account.accountStatus] ??
-                "Tài khoản hiện chưa thể sử dụng các tính năng kết nối.")}
+            : (statusLabels[account.accountStatus] ??
+              "Tài khoản hiện chưa thể sử dụng các tính năng kết nối.")}
         </p>
-        {(account.canReactivate ||
-          (!account.enrolled &&
-            !account.deactivated &&
-            account.accountStatus === "HOAT_DONG")) && (
+        {account.canReactivate && (
           <form className="pilot-form" onSubmit={submit}>
-            {account.deactivated ? (
-              <Field
-                label="Mật khẩu xác nhận"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            ) : (
-              <Field
-                label="Mã số sinh viên"
-                value={studentNumber}
-                onChange={(e) => setStudentNumber(e.target.value)}
-                required
-                maxLength={30}
-              />
-            )}
+            <Field
+              label="Mật khẩu xác nhận"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
             <Button type="submit" disabled={busy}>
-              {account.deactivated ? "Kích hoạt lại" : "Xác minh MSSV"}
+              Kích hoạt lại
             </Button>
           </form>
         )}

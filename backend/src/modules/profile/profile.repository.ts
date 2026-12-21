@@ -5,7 +5,6 @@ import { createDiscoveryService } from '../discovery/discovery.service.js';
 import type { DiscoverySearchCriteria } from '../discovery/discovery.queries.js';
 import { prisma } from '../../database/prisma.js';
 import { AppError } from '../../shared/errors/AppError.js';
-import type { AccountIdentity } from '../account/account.service.js';
 import type {
   UpdateProfileBody,
   UpdatePreferencesBody,
@@ -60,7 +59,6 @@ export interface EditorialProfile {
   displayName: string;
   phone: string | null;
   privacy: Record<string, boolean>;
-  identity: AccountIdentity | null;
   approvedRevision: EditorialRevision | null;
   pendingRevision: EditorialRevision | null;
 }
@@ -70,10 +68,8 @@ async function loadEditorial(
   studentId: string
 ): Promise<EditorialProfile> {
   const [result] = await db.$queryRaw<EditorialProfile[]>`
-    SELECT coalesce(ps.display_name,'Sinh viên UIT') AS "displayName",ps.phone,
+    SELECT coalesce(ps.display_name,'Sinh viên') AS "displayName",ps.phone,
       coalesce(ps.privacy,'{}'::jsonb) AS privacy,
-      CASE WHEN i.student_id IS NOT NULL THEN jsonb_build_object('studentNumber',r.student_number,'fullName',r.full_name,
-        'birthDate',to_char(r.birth_date,'YYYY-MM-DD'),'faculty',r.faculty,'className',r.class_name,'cohort',r.cohort) END AS identity,
       CASE WHEN approved.id IS NOT NULL THEN jsonb_build_object('id',approved.id,'version',approved.version,'bio',approved.bio,
         'avatarAssetId',approved.avatar_asset_id,'avatarModerationHidden',coalesce(approved_asset.moderation_hidden,false),
         'status',approved.status,'reason',approved.reason,'aiStatus',approved.ai_status,'reviewedByAi',approved.reviewed_by_ai) END AS "approvedRevision",
@@ -86,15 +82,13 @@ async function loadEditorial(
     FROM public.profiles p LEFT JOIN student_private.profile_settings ps ON ps.student_id=p.student_id
     LEFT JOIN student_private.profile_revisions approved ON approved.id=ps.approved_revision_id
     LEFT JOIN student_private.media_assets approved_asset ON approved_asset.id=approved.avatar_asset_id
-    LEFT JOIN student_private.student_identities i ON i.student_id=p.student_id
-    LEFT JOIN student_private.student_roster r USING(student_number) WHERE p.student_id=${studentId}::uuid
+    WHERE p.student_id=${studentId}::uuid
   `;
   return (
     result ?? {
-      displayName: 'Sinh viên UIT',
+      displayName: 'Sinh viên',
       phone: null,
       privacy: {},
-      identity: null,
       approvedRevision: null,
       pendingRevision: null,
     }
@@ -194,6 +188,8 @@ export function createProfileRepository(
           where: { studentId },
           data: {
             ...(data.gender !== undefined && { gender: data.gender }),
+            ...(data.faculty !== undefined && { faculty: data.faculty || null }),
+            ...(data.cohort !== undefined && { cohort: data.cohort || null }),
             ...(data.connectionGoal !== undefined && {
               connectionGoal: data.connectionGoal,
             }),

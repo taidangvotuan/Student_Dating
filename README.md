@@ -122,7 +122,7 @@ These accounts exist only in your local Supabase stack. The seed script refuses 
    node test/fixtures/seed-live-pilot.mjs
    ```
 
-   The accounts are email-confirmed and enrolled in the student roster. Their profiles are approved but hidden (`BI_AN`). Signups stay closed.
+   The accounts are email-confirmed. Their profiles are approved but hidden (`BI_AN`). Signup is open to any `.edu.vn` student email and needs the six-digit email code.
 
 2. Optional: fill the app with sample data. In the same PowerShell window, run:
 

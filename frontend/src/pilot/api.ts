@@ -87,14 +87,6 @@ const nullableString = z
   .nullish()
   .transform((value) => value ?? "");
 const interest = z.object({ id: z.string(), name: z.string() });
-export const identitySchema = z.object({
-  studentNumber: z.string(),
-  fullName: z.string(),
-  birthDate: z.string(),
-  faculty: nullableString,
-  className: nullableString,
-  cohort: nullableString,
-});
 export const accountResponse = payload(
   z.object({
     id: z.string(),
@@ -103,8 +95,7 @@ export const accountResponse = payload(
     emailVerified: z.boolean(),
     accountStatus: z.string(),
     deactivated: z.boolean(),
-    enrolled: z.boolean(),
-    identity: identitySchema.nullable(),
+    verified: z.boolean(),
     canReactivate: z.boolean(),
   }),
 );
@@ -157,7 +148,6 @@ export const profileResponse = payload(
       interests: true,
       connectionGoal: true,
     }),
-    identity: identitySchema.nullish(),
     approvedRevision: revisionSchema.nullish(),
     pendingRevision: revisionSchema.nullish(),
   }),
@@ -310,6 +300,9 @@ export const reportsResponse = payload(
   }),
 );
 
-export function isUitEmail(email: string) {
-  return /^[^\s@]+@(?:[a-z0-9-]+\.)*uit\.edu\.vn$/i.test(email.trim());
+/** A student address from any Vietnamese school: name@school.edu.vn or name@sub.school.edu.vn. */
+export function isEduEmail(email: string) {
+  return /^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+edu\.vn$/i.test(
+    email.trim(),
+  );
 }

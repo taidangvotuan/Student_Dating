@@ -11,21 +11,16 @@ Current deployment and acceptance procedure: [staging runbook](staging-runbook.m
 
 ## Control admissions
 
-Signups start closed. Import trusted MSSV–email records into `student_private.student_roster` using Admin roster CSV dry-run/import. Students confirm the six-digit email OTP, then verify their MSSV against the active roster. Successful enrollment creates a link in `student_private.student_identities`. Staff bootstrap invitations use `student_private.pilot_invitations`. Open and pause signup with the following statements.
+Signup is always open to any student email under a `.edu.vn` domain. The database trigger `public.validate_auth_user_signup` rejects other domains, missing names and students under 18. Students confirm the six-digit email OTP; the confirmed `.edu.vn` email is the verification, and there is no roster, MSSV step or admin approval. Since migration `20261218000100_open_edu_signup_privacy.sql`, the legacy roster, identity and invitation tables are no longer read. Admins never see a list of participants' names: the account list masks emails unless an admin searches one exact address.
 
-```sql
-update student_private.pilot_settings set signups_open = true where singleton;
-update student_private.pilot_settings set signups_open = false where singleton;
-```
-
-Pause keeps existing participants active. Student eligibility requires an active linked roster identity; staff invitation eligibility is separate. Deactivation and sanctions immediately revoke API eligibility. App roles live in `public.user_roles`. Moderators and admins only oversee the pilot: they see the moderation, admin and settings pages, never discovery, likes, chat or a dating profile, and the API answers their dating requests with `403 STAFF_NOT_ALLOWED`. A staff member who also wants to take part needs a separate student account. Seed the first staging admin from an eligible, confirmed test account using authorized database access. Subsequent admins can use the role API.
+Student eligibility requires a confirmed `.edu.vn` email, age 18+ and an account that is not deactivated. Deactivation and sanctions immediately revoke API eligibility. App roles live in `public.user_roles`. Moderators and admins only oversee the pilot: they see the moderation, admin and settings pages, never discovery, likes, chat or a dating profile, and the API answers their dating requests with `403 STAFF_NOT_ALLOWED`. A staff member who also wants to take part needs a separate student account. Seed the first staging admin from an eligible, confirmed test account using authorized database access. Subsequent admins can use the role API.
 
 ## Staging acceptance
 
-- Use two distinct roster-enrolled UIT accounts and a moderator. Verify refusal for an unrelated domain, a student email absent from the active roster, an underage student, an unconfirmed email and a mismatched MSSV. Verify that **Khám phá** and **Đã thích** show the **Đã xác minh sinh viên UIT** badge for eligible profiles. Check that discovery requests and results omit GPS and distance fields.
+- Use two distinct `.edu.vn` student accounts and a moderator. Verify refusal for a non-`.edu.vn` domain (for example Gmail), a look-alike such as `fakeedu.vn`, an underage student and an unconfirmed email. Verify that **Khám phá** and **Đã thích** show the **Đã xác thực email sinh viên** badge for eligible profiles. Check that discovery requests and results omit GPS and distance fields.
 - On desktop and mobile, complete profiles, like from both accounts, open the one resulting conversation, exchange messages, and follow a notification. Repeat with parallel likes and after restarting the backend with queued matching work. Disconnect Socket.IO, change state from another client, and check REST synchronization on reconnect.
 - Try reading a conversation with a third account. Block from one participant and check discovery, likes and message sends from both sides. Submit a report without an attachment. Verify ordinary users cannot review it. Apply a suspension, check REST and realtime access, then restore with an admin and check the audit row.
-- Rehearse closing signup and verify a new roster email is rejected while existing enrolled accounts remain eligible.
+- In **Quản trị › Tài khoản**, check that emails are masked and no names are shown, and that **Thống kê** has no per-pair or per-student report.
 
 ## Pilot operations
 
@@ -44,5 +39,5 @@ Alert on repeated API failures, matching retries and pending matching work. Poll
 
 - From `frontend`, run `npm run test:e2e` for the desktop/mobile demo and `npm run test:e2e:pilot` for browser tests with simulated services.
 - The **Pilot E2E with disposable services** CI job starts local Supabase and Redis, applies migrations, creates four synthetic accounts and runs the browser against the real API. The job uses an empty database and makes changes to its fixture accounts.
-- To run the same browser suite against isolated staging, set `PILOT_E2E_LIVE=1`, `PILOT_E2E_WEB_URL`, `PILOT_E2E_API_URL` and the `PILOT_E2E_{A,B,MODERATOR,ADMIN}_{EMAIL,PASSWORD}` pairs through your environment. From `frontend`, run `npx --no-install playwright test --config=playwright.live.config.ts`. Use fresh, email-confirmed, roster-enrolled UIT fixtures with the corresponding roles. A and B must start hidden, with no matches, messages or reports, and no other profiles should be discoverable. Do not use participant accounts. The test modifies visibility, interactions, messages, reports and moderation status, so reset the fixtures before retrying.
+- To run the same browser suite against isolated staging, set `PILOT_E2E_LIVE=1`, `PILOT_E2E_WEB_URL`, `PILOT_E2E_API_URL` and the `PILOT_E2E_{A,B,MODERATOR,ADMIN}_{EMAIL,PASSWORD}` pairs through your environment. From `frontend`, run `npx --no-install playwright test --config=playwright.live.config.ts`. Use fresh, email-confirmed `.edu.vn` fixtures with the corresponding roles. A and B must start hidden, with no matches, messages or reports, and no other profiles should be discoverable. Do not use participant accounts. The test modifies visibility, interactions, messages, reports and moderation status, so reset the fixtures before retrying.
 - The release gate is a passing live run and a separate staging check of confirmation-email delivery, admission pause and recovery after backend restart. Report simulated and live coverage independently.

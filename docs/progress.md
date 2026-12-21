@@ -14,7 +14,7 @@ _Last updated: 2026-12-09_
 | Matching (`src/modules/matching/`) | ✅ Complete | Match lifecycle and conversation coordination |
 | Chat (`src/modules/chat/`) | ✅ Complete | Conversations, messages, and realtime events |
 | Notification (`src/modules/notification/`) | ✅ Complete | Notification inbox and event-driven notifications |
-| Account (`src/modules/account/`) | ✅ Complete | MSSV enrollment, account lifecycle, and identity correction requests |
+| Account (`src/modules/account/`) | ✅ Complete | Email-based student verification status and account lifecycle |
 | User (`src/modules/user/`) | ✅ Complete | Participant information, staff role assignment, and account restoration |
 | Report (`src/modules/report/`) | ✅ Complete | Report tickets, evidence, moderation workflow, and processing history |
 | CI/CD (`.github/workflows/`) | ✅ Complete | Backend quality gates, GHCR image publishing, and Render deployment hook |
@@ -66,7 +66,7 @@ _Last updated: 2026-12-09_
 
 ### Implementation (`src/modules/discovery/`)
 - **Status: ✅ Complete**
-- Returns eligible, published profiles with the roster-based MSSV verification badge. The CR-08 criteria use age, gender, faculty, cohort and interests.
+- Returns eligible, published profiles with the verified `.edu.vn` email badge. The CR-08 criteria use age, gender, faculty, cohort and interests.
 - Excludes profiles that are unavailable, already interacted with, blocked, or already matched.
 - Uses bounded pagination and a single feed query for the discovery results.
 
@@ -93,13 +93,12 @@ _Last updated: 2026-12-09_
 ### Implementation (`src/modules/user/`)
 - **Status: ✅ Complete**
 - Assigns ADMIN/MODERATOR roles behind authenticated ADMIN-only authorization.
-- Supabase Auth confirms ownership of the UIT email via OTP. Account enrollment matches the confirmed email and MSSV against an active roster record, then persists the linked student identity.
-- Staff use their own role and invitation rules. Student verification is sourced from the roster and linked identity.
+- Supabase Auth confirms ownership of a `.edu.vn` student email via OTP; that confirmation is the student verification. Signup is open, with no roster or MSSV step.
+- Staff use their own role. Admins see masked emails and no names in the account list.
 
 | Method | Path | Authorization | Description |
 |--------|------|---------------|-------------|
-| `GET` | `/api/account/status` | Authenticated identity | Get MSSV enrollment, trusted identity and lifecycle state |
-| `POST` | `/api/account/enroll` | Confirmed eligible UIT account with matching MSSV | Enroll against the roster |
+| `GET` | `/api/account/status` | Authenticated identity | Get email verification, role and lifecycle state |
 | `GET` | `/api/users/me`, `/api/users/verification` | Eligible pilot account | Get own ID, role and Auth email confirmation |
 | `PUT` | `/api/users/:userId/role` | ADMIN | Assign ADMIN or MODERATOR role |
 | `POST` | `/api/users/:userId/restore-account` | ADMIN | Restore a temporarily suspended account |

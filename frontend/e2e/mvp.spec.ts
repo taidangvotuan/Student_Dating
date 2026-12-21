@@ -84,7 +84,8 @@ test("coastal welcome keeps its scene, logo and type across auth routes", async 
     "font-family",
     /Be Vietnam Pro/,
   );
-  await expect(page.locator("#welcome-title em")).toHaveCSS(
+  // One sans family across the app: the welcome accent no longer switches to a serif.
+  await expect(page.locator("#welcome-title em")).not.toHaveCSS(
     "font-family",
     /Cormorant Garamond/,
   );

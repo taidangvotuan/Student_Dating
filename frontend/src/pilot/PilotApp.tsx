@@ -333,7 +333,6 @@ function Admission() {
       </main>
     );
   if (
-    (resource.data.role === "USER" && !resource.data.enrolled) ||
     resource.data.deactivated ||
     resource.data.accountStatus !== "HOAT_DONG"
   )
