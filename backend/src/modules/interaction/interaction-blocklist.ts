@@ -20,7 +20,7 @@ export async function listBlockedUsers(
   const rows = await db.$queryRaw<
     { id: string; fullName: string; blockedAt: Date }[]
   >(Prisma.sql`
-    SELECT b.blocked_id::text AS id, coalesce(student_private.public_profile(b.blocked_id)->>'fullName', 'Sinh viên UIT') AS "fullName", b.created_at AS "blockedAt"
+    SELECT b.blocked_id::text AS id, coalesce(student_private.public_profile(b.blocked_id)->>'fullName', 'Sinh viên') AS "fullName", b.created_at AS "blockedAt"
     FROM public.blocks b WHERE b.blocker_id = ${studentId}::uuid
       ${position ? Prisma.sql`AND (b.created_at, b.blocked_id) < (${position.createdAt}, ${cursor}::uuid)` : Prisma.empty}
     ORDER BY b.created_at DESC, b.blocked_id DESC LIMIT ${limit + 1}

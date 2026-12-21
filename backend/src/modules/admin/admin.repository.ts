@@ -2,11 +2,9 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
 import { AppError } from '../../shared/errors/AppError.js';
 import { disconnectPilotAccount } from '../../shared/realtime/realtime.publisher.js';
-import { validateRosterCsv } from './admin.csv.js';
-import type { Page } from './admin.schemas.js';
+import type { AccountsQuery } from './admin.schemas.js';
 import { z } from 'zod';
 import {
-  IdentityReviewSchema,
   InterestPatchSchema,
   RoleSchema,
   SemesterSchema,
@@ -39,6 +37,12 @@ export async function audit(
 ): Promise<void> {
   await db.$executeRaw`INSERT INTO student_private.audit_events(actor_id,subject_id,action,details)
  VALUES(${actor}::uuid,${subject}::uuid,${action},${JSON.stringify(details)}::jsonb)`;
+}
+/** Keeps the first character of the address and its domain: "a***@gm.uit.edu.vn". */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at < 1) return '***';
+  return `${email[0]}***${email.slice(at)}`;
 }
 export function createAdminRepository(db: PrismaClient = prisma) {
   return {
@@ -87,18 +91,35 @@ export function createAdminRepository(db: PrismaClient = prisma) {
         return { id, assignedTo: reviewerId };
       });
     },
-    async accounts(page: Page) {
+    async accounts(page: AccountsQuery) {
+      // Staff manage roles and sanctions without seeing who uses the app:
+      // no names, and only a masked address unless they search for an exact one.
+      const email = page.email ?? null;
       const items = await db.$queryRaw<
-        Record<string, unknown>[]
-      >`SELECT s.id,p.full_name AS "fullName",a.email,coalesce(r.role::text,'USER') AS role,
+        {
+          id: string;
+          email: string;
+          role: string;
+          accountStatus: string;
+          deactivatedAt: Date | null;
+          moderationHidden: boolean;
+        }[]
+      >`SELECT s.id,a.email,coalesce(r.role::text,'USER') AS role,
     s.account_status::text AS "accountStatus",c.deactivated_at AS "deactivatedAt",coalesce(ps.moderation_hidden,false) AS "moderationHidden"
-    FROM public.students s JOIN auth.users a ON a.id=s.id LEFT JOIN public.profiles p ON p.student_id=s.id
+    FROM public.students s JOIN auth.users a ON a.id=s.id
     LEFT JOIN public.user_roles r ON r.user_id=s.id LEFT JOIN student_private.account_controls c ON c.student_id=s.id LEFT JOIN student_private.profile_settings ps ON ps.student_id=s.id
+    WHERE (${email}::text IS NULL OR lower(btrim(a.email))=${email})
     ORDER BY s.created_at,s.id LIMIT ${page.limit} OFFSET ${page.offset}`;
       const [count] = await db.$queryRaw<
         { total: number }[]
-      >`SELECT count(*)::int total FROM public.students`;
-      return { items, total: count.total };
+      >`SELECT count(*)::int total FROM public.students s JOIN auth.users a ON a.id=s.id WHERE (${email}::text IS NULL OR lower(btrim(a.email))=${email})`;
+      return {
+        items: items.map((item) => ({
+          ...item,
+          email: email ? item.email : maskEmail(item.email),
+        })),
+        total: count.total,
+      };
     },
     async assignRole(actor: string, id: string, input: z.infer<typeof RoleSchema>) {
       const value = await db.$transaction(async (tx) => {
@@ -149,57 +170,6 @@ export function createAdminRepository(db: PrismaClient = prisma) {
         await tx.$executeRaw`UPDATE student_private.account_sanctions a SET revoked_at=now() FROM public.reports r WHERE a.report_id=r.id AND a.student_id=${id}::uuid AND a.action='HIDE_CONTENT' AND a.revoked_at IS NULL AND coalesce(r.context->>'type','PROFILE') IN('PROFILE','IMAGE')`;
         await audit(tx, actor, id, 'PROFILE_RESTORED', { reason });
         return { moderationHidden: false };
-      });
-    },
-    async roster(page: Page) {
-      const items = await db.$queryRaw<
-        Record<string, unknown>[]
-      >`SELECT student_number AS "studentNumber",email,full_name AS "fullName",birth_date::text AS "birthDate",faculty,class_name AS "className",cohort,active FROM student_private.student_roster ORDER BY student_number LIMIT ${page.limit} OFFSET ${page.offset}`;
-      const [count] = await db.$queryRaw<
-        { total: number }[]
-      >`SELECT count(*)::int total FROM student_private.student_roster`;
-      return { items, total: count.total };
-    },
-    async importRoster(actor: string, csv: string, dryRun: boolean) {
-      const validated = validateRosterCsv(csv);
-      if (validated.errors.length)
-        return { valid: false, rows: validated.rows.length, errors: validated.errors, imported: 0 };
-      return db.$transaction(async (tx) => {
-        await assertOperator(tx, actor);
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(78914422)::text`;
-        const payload = JSON.stringify(validated.rows);
-        // Lock the same roster records as identity completion before checking linked
-        // identities. This prevents an import racing a newly verified student.
-        await tx.$queryRaw`SELECT r.student_number FROM student_private.student_roster r
-      JOIN jsonb_array_elements(${payload}::jsonb) input ON r.student_number=input->>'studentNumber' OR r.email=input->>'email'
-      ORDER BY r.student_number FOR UPDATE OF r`;
-        const conflicts = await tx.$queryRaw<
-          { row: number }[]
-        >`SELECT DISTINCT (input.position+1)::int AS "row"
-      FROM jsonb_array_elements(${payload}::jsonb) WITH ORDINALITY input(value,position)
-      JOIN student_private.student_roster r ON (r.email=input.value->>'email' AND r.student_number<>input.value->>'studentNumber')
-      OR(r.student_number=input.value->>'studentNumber' AND EXISTS(SELECT 1 FROM student_private.student_identities i WHERE i.student_number=r.student_number)
-       AND (r.email<>input.value->>'email' OR r.full_name<>input.value->>'fullName' OR r.birth_date<>(input.value->>'birthDate')::date
-         OR r.faculty<>input.value->>'faculty' OR r.class_name<>input.value->>'className' OR r.cohort<>input.value->>'cohort')) ORDER BY "row"`;
-        const errors = conflicts.map(({ row }) => ({
-          row,
-          message:
-            'Email belongs to another identity, or linked identity requires a correction request.',
-        }));
-        if (errors.length || dryRun)
-          return { valid: !errors.length, rows: validated.rows.length, errors, imported: 0 };
-        await tx.$executeRaw`INSERT INTO student_private.student_roster(student_number,email,full_name,birth_date,faculty,class_name,cohort)
-      SELECT value->>'studentNumber',value->>'email',value->>'fullName',(value->>'birthDate')::date,value->>'faculty',value->>'className',value->>'cohort'
-      FROM jsonb_array_elements(${payload}::jsonb)
-      ON CONFLICT(student_number) DO UPDATE SET email=excluded.email,full_name=excluded.full_name,birth_date=excluded.birth_date,faculty=excluded.faculty,class_name=excluded.class_name,cohort=excluded.cohort,updated_at=now()`;
-        await tx.$executeRaw`INSERT INTO student_private.pilot_invitations(email) SELECT value->>'email' FROM jsonb_array_elements(${payload}::jsonb) ON CONFLICT DO NOTHING`;
-        await audit(tx, actor, null, 'ROSTER_IMPORTED', { count: validated.rows.length });
-        return {
-          valid: true,
-          rows: validated.rows.length,
-          errors: [],
-          imported: validated.rows.length,
-        };
       });
     },
     async interests() {
@@ -260,17 +230,16 @@ export function createAdminRepository(db: PrismaClient = prisma) {
     async settings() {
       const [settings] = await db.$queryRaw<
         Record<string, unknown>[]
-      >`SELECT a.version,p.signups_open AS "signupsOpen",a.email_domains AS "emailDomains",a.community_rules AS "communityRules",a.ai_moderation_config AS "aiModerationConfig" FROM student_private.application_settings a CROSS JOIN student_private.pilot_settings p WHERE a.singleton AND p.singleton`;
+      >`SELECT a.version,a.community_rules AS "communityRules",a.ai_moderation_config AS "aiModerationConfig" FROM student_private.application_settings a WHERE a.singleton`;
       return settings;
     },
     async updateSettings(actor: string, input: z.infer<typeof SettingsSchema>) {
       return db.$transaction(async (tx) => {
         await assertOperator(tx, actor);
         const changed = input.aiModerationConfig
-          ? await tx.$executeRaw`UPDATE student_private.application_settings SET version=version+1,email_domains=${JSON.stringify([...new Set(input.emailDomains)])}::jsonb,community_rules=${input.communityRules},ai_moderation_config=${JSON.stringify(input.aiModerationConfig)}::jsonb,updated_at=now() WHERE singleton AND version=${input.version}`
-          : await tx.$executeRaw`UPDATE student_private.application_settings SET version=version+1,email_domains=${JSON.stringify([...new Set(input.emailDomains)])}::jsonb,community_rules=${input.communityRules},updated_at=now() WHERE singleton AND version=${input.version}`;
+          ? await tx.$executeRaw`UPDATE student_private.application_settings SET version=version+1,community_rules=${input.communityRules},ai_moderation_config=${JSON.stringify(input.aiModerationConfig)}::jsonb,updated_at=now() WHERE singleton AND version=${input.version}`
+          : await tx.$executeRaw`UPDATE student_private.application_settings SET version=version+1,community_rules=${input.communityRules},updated_at=now() WHERE singleton AND version=${input.version}`;
         if (!changed) throw new AppError(409, 'Settings changed; reload before saving.');
-        await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=${input.signupsOpen} WHERE singleton`;
         await audit(tx, actor, null, 'SETTINGS_CHANGED', { version: input.version + 1 });
         return { ...input, version: input.version + 1 };
       });
@@ -290,55 +259,6 @@ export function createAdminRepository(db: PrismaClient = prisma) {
         >`INSERT INTO student_private.semesters(name,starts_on,ends_on) VALUES(${input.name},${input.startsOn}::date,${input.endsOn}::date) RETURNING id`;
         await audit(tx, actor, null, 'SEMESTER_CREATED', { id: row.id, ...input });
         return row;
-      });
-    },
-    async identityRequests(page: Page) {
-      return {
-        items: await db.$queryRaw<
-          Record<string, unknown>[]
-        >`SELECT id,student_id AS "studentId",changes,reason,status,created_at AS "createdAt" FROM student_private.identity_requests WHERE status='PENDING' ORDER BY created_at,id LIMIT ${page.limit} OFFSET ${page.offset}`,
-      };
-    },
-    async reviewIdentity(actor: string, id: string, input: z.infer<typeof IdentityReviewSchema>) {
-      return db.$transaction(async (tx) => {
-        await assertOperator(tx, actor);
-        await tx.$queryRaw`SELECT s.id FROM public.students s WHERE s.id=(SELECT student_id FROM student_private.identity_requests WHERE id=${id}::uuid) FOR UPDATE`;
-        const [request] = await tx.$queryRaw<
-          { student_id: string; changes: unknown; status: string }[]
-        >`SELECT student_id,changes,status FROM student_private.identity_requests WHERE id=${id}::uuid FOR UPDATE`;
-        if (!request) throw new AppError(404, 'Identity request not found.');
-        if (request.student_id === actor)
-          throw new AppError(403, 'Cannot review your own identity.');
-        if (request.status !== 'PENDING') throw new AppError(409, 'Request already reviewed.');
-        if (input.decision === 'APPROVED') {
-          const changes = z
-            .object({
-              fullName: z.string().trim().min(2).max(200).optional(),
-              birthDate: z.iso.date().optional(),
-              faculty: z.string().trim().min(1).max(200).optional(),
-              className: z.string().trim().min(1).max(200).optional(),
-              cohort: z.string().trim().min(1).max(50).optional(),
-            })
-            .strict()
-            .parse(request.changes);
-          if (changes.birthDate) {
-            const [age] = await tx.$queryRaw<
-              { valid: boolean }[]
-            >`SELECT ${changes.birthDate}::date <= ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - interval '18 years')::date AS valid`;
-            if (!age.valid) throw new AppError(422, 'Student must remain at least 18 years old.');
-          }
-          const changed =
-            await tx.$executeRaw`UPDATE student_private.student_roster r SET full_name=coalesce(${changes.fullName ?? null},r.full_name),birth_date=coalesce(${changes.birthDate ?? null}::date,r.birth_date),faculty=coalesce(${changes.faculty ?? null},r.faculty),class_name=coalesce(${changes.className ?? null},r.class_name),cohort=coalesce(${changes.cohort ?? null},r.cohort),updated_at=now() FROM student_private.student_identities i WHERE i.student_id=${request.student_id}::uuid AND r.student_number=i.student_number`;
-          if (!changed) throw new AppError(409, 'Student identity is not linked to the roster.');
-          await tx.$executeRaw`UPDATE public.profiles SET full_name=coalesce(${changes.fullName ?? null},full_name),birth_date=coalesce(${changes.birthDate ?? null}::date,birth_date),faculty=coalesce(${changes.faculty ?? null},faculty),cohort=coalesce(${changes.cohort ?? null},cohort),updated_at=now() WHERE student_id=${request.student_id}::uuid`;
-        }
-        await tx.$executeRaw`UPDATE student_private.identity_requests SET status=${input.decision},reviewed_by=${actor}::uuid,reviewed_at=now(),review_note=${input.reason} WHERE id=${id}::uuid`;
-        await audit(tx, actor, request.student_id, 'IDENTITY_REVIEWED', {
-          id,
-          decision: input.decision,
-          reason: input.reason,
-        });
-        return { id, status: input.decision };
       });
     },
   };

@@ -376,7 +376,7 @@
   border-top: 1px solid #eee9df;
   list-style: none;
   color: #4f544b;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.4;
 }
 
@@ -759,7 +759,7 @@
   .swipe-action {
     min-height: 40px;
     padding: 0 8px;
-    font-size: 12.5px;
+    font-size: 13px;
     gap: 5px;
   }
 }

@@ -42,13 +42,11 @@ const password = 'Aa1!' + randomBytes(24).toString('base64url');
 const actors = ['a', 'b', 'reviewer'].map((kind) => ({
   kind,
   email: `core-${kind}-${suffix}@gm.uit.edu.vn`,
-  studentNumber: `CORE_${kind}_${suffix}`,
   client: newClient(),
   token: '',
   id: '',
 }));
 let step = 'initialize';
-let originalSignups: boolean | undefined;
 const pass = (name: string) => console.log(`PASS core: ${name}`);
 const png = new Uint8Array(
   Buffer.from(
@@ -111,18 +109,14 @@ async function passwordSignIn(
 }
 
 try {
-  const [settings] = await db.$queryRaw<
-    { signups_open: boolean }[]
-  >`SELECT signups_open FROM student_private.pilot_settings WHERE singleton`;
-  originalSignups = settings.signups_open;
-  await db.$transaction(async (tx) => {
-    for (const actor of actors) {
-      await tx.$executeRaw`INSERT INTO student_private.student_roster(student_number,email,full_name,birth_date,faculty,class_name,cohort)
-        VALUES(${actor.studentNumber},${actor.email},'Synthetic Core Acceptance','2000-01-01'::date,'Core Acceptance','CORE','2022')`;
-      await tx.$executeRaw`INSERT INTO student_private.pilot_invitations(email) VALUES(${actor.email})`;
-    }
-    await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=true WHERE singleton`;
+  step = 'open signup rejects non-student addresses';
+  const outsider = await newClient().auth.signUp({
+    email: `core-outsider-${suffix}@gmail.com`,
+    password,
+    options: { data: { fullname: 'Synthetic outsider', birthday: '2000-01-01' } },
   });
+  assert.ok(outsider.error, 'A non-*.edu.vn address cannot sign up');
+  pass(step);
   const [a, b, reviewer] = actors;
   step = 'real signup and six-digit email confirmation';
   const signup = await a.client.auth.signUp({
@@ -134,7 +128,7 @@ try {
   });
   assert.ok(
     !signup.error && signup.data.user,
-    'Roster-admitted sign-up succeeds'
+    'Any *.edu.vn student can sign up without a roster'
   );
   assert.equal(
     signup.data.session,
@@ -162,27 +156,11 @@ try {
   a.token = verified.data.session.access_token;
   pass(step);
 
-  step = 'trusted enrollment mapping and immutable identity';
+  step = 'confirmed student email is the verification';
   const initial = await api(a.token, '/account/status', 200);
-  assert.equal(initial.enrolled, false);
-  await api(a.token, '/profile', 403);
-  for (const path of ['/users/me', '/users/verification']) {
-    await api(a.token, path, 403);
-  }
-  await api(a.token, '/account/enroll', 403, {
-    studentNumber: b.studentNumber,
-  });
-  const enrolled = await api(a.token, '/account/enroll', 200, {
-    studentNumber: a.studentNumber,
-  });
-  assert.equal(enrolled.enrolled, true);
-  assert.equal(
-    (enrolled.identity as Record<string, unknown>).fullName,
-    'Synthetic Core Acceptance'
-  );
-  await api(a.token, '/account/enroll', 200, {
-    studentNumber: a.studentNumber,
-  });
+  assert.equal(initial.verified, true);
+  assert.equal(Object.hasOwn(initial, 'identity'), false);
+  await api(a.token, '/account/enroll', 404, { studentNumber: 'CORE' });
   for (const path of ['/users/me', '/users/verification']) {
     assert.deepEqual(await api(a.token, path, 200), {
       id: a.id,
@@ -248,9 +226,6 @@ try {
     );
     actor.id = created.data.user.id;
     actor.token = await passwordSignIn(actor.client, actor.email);
-    await api(actor.token, '/account/enroll', 200, {
-      studentNumber: actor.studentNumber,
-    });
   }
   await db.$executeRaw`UPDATE public.user_roles SET role='MODERATOR' WHERE user_id=${reviewer.id}::uuid`;
   pass(step);
@@ -397,7 +372,7 @@ try {
   await api(b.token, `/media/${assetId}`, 404);
   pass(step);
   console.log(
-    'PASS core acceptance: real Auth, email OTP, enrollment, lifecycle, Storage, and reviewer media ACL'
+    'PASS core acceptance: real Auth, email OTP, open *.edu.vn signup, lifecycle, Storage, and reviewer media ACL'
   );
 } catch (error) {
   // Avoid printing response objects, account credentials, signed URLs, email bodies, or tokens.
@@ -410,8 +385,6 @@ try {
   console.error(`FAIL core: ${step}: ${detail}`);
   process.exitCode = 1;
 } finally {
-  if (originalSignups !== undefined)
-    await db.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=${originalSignups} WHERE singleton`;
   // Preserve test audit history and keep synthetic actors outside subsequent discovery runs.
   for (const actor of actors.filter((item) => item.id)) {
     await db.$executeRaw`UPDATE public.profiles SET visibility='BI_AN' WHERE student_id=${actor.id}::uuid`;

@@ -4,7 +4,6 @@ import { supabaseAdmin } from '../../supabase/supabase.js';
 import { authenticateIdentity } from '../../shared/middleware/authenticate.js';
 import { AppError } from '../../shared/errors/AppError.js';
 import { accountService } from './account.service.js';
-import { EnrollSchema, IdentityRequestSchema } from './account.schemas.js';
 import { assertRecentPasswordSignIn } from './account.reauthentication.js';
 const router = Router();
 const EmptyBody = z.object({}).strict();
@@ -14,17 +13,6 @@ router.get('/status', async (req, res, next) => {
     res.json({
       status: 'success',
       data: await accountService.status(req.user!.id),
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-router.post('/enroll', async (req, res, next) => {
-  try {
-    const { studentNumber } = EnrollSchema.parse(req.body);
-    res.json({
-      status: 'success',
-      data: await accountService.enroll(req.user!.id, studentNumber),
     });
   } catch (error) {
     next(error);
@@ -65,21 +53,6 @@ router.post('/reactivate', async (req, res, next) => {
       status: 'success',
       data: await accountService.reactivate(req.user!.id),
     });
-  } catch (error) {
-    next(error);
-  }
-});
-router.post('/identity-requests', async (req, res, next) => {
-  try {
-    res
-      .status(201)
-      .json({
-        status: 'success',
-        data: await accountService.requestIdentity(
-          req.user!.id,
-          IdentityRequestSchema.parse(req.body)
-        ),
-      });
   } catch (error) {
     next(error);
   }

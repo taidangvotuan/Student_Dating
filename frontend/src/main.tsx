@@ -16,6 +16,7 @@ import "@fontsource/inter/vietnamese-700.css";
 import App from "./app/App";
 import "./styles/fonts.css";
 import "./styles/global.css";
+import "./styles/refresh.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

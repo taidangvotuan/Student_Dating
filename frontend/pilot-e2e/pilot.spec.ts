@@ -73,7 +73,6 @@ async function mockAuth(page: Page, { expired = false } = {}) {
 
 interface ApiFixture {
   role?: "USER" | "MODERATOR" | "ADMIN";
-  enrolled?: boolean;
   deactivated?: boolean;
   omitChatFromList?: boolean;
   avatarAssetId?: string;
@@ -215,18 +214,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
           role,
           accountStatus: "HOAT_DONG",
           deactivated,
-          enrolled: options.enrolled ?? true,
-          identity:
-            options.enrolled === false
-              ? null
-              : {
-                  studentNumber: "22520001",
-                  fullName: "Nguyễn Văn A",
-                  birthDate: "2000-01-01",
-                  faculty: "KHMT",
-                  className: "KHMT2022",
-                  cohort: "2022",
-                },
+          verified: true,
           canReactivate: deactivated,
         }),
       );
@@ -639,7 +627,7 @@ async function openNotifications(page: Page) {
 
 async function signIn(page: Page) {
   await page.goto("/login");
-  await page.getByLabel("Email UIT").fill(user.email);
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
 }
@@ -857,7 +845,7 @@ test("recovery requests OTP, handles password errors, and reports remote signout
     failFirstLogout: true,
   });
   await page.goto("/forgot-password");
-  await page.getByLabel("Email UIT").fill(user.email);
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   await page
@@ -914,7 +902,7 @@ for (const callbackLocation of ["?", "#"]) {
       page.getByRole("button", { name: "Gửi mã khôi phục", exact: true }),
     ).toBeEnabled();
     await expect(page).toHaveURL(/\/reset-password$/);
-    await page.getByLabel("Email UIT").fill(user.email);
+    await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
     await page.getByRole("button", { name: "Đã có mã? Nhập mã" }).click();
     await page.getByLabel("Mã khôi phục").fill("000000");
     await page
@@ -957,7 +945,7 @@ test("recovery send failures and rate limits preserve a usable code form", async
     sendStatuses: [500, 429, 200, 500, 200],
   });
   await page.goto("/forgot-password");
-  await page.getByLabel("Email UIT").fill(user.email);
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   await page
@@ -1012,7 +1000,7 @@ test("recovery cannot use an ordinary signed-in session to show a password form"
     page.getByRole("heading", { name: /^Bạn An[ ,]+22/ }),
   ).toBeVisible();
   await page.goto("/reset-password?type=recovery");
-  await expect(page.getByLabel("Email UIT")).toBeVisible();
+  await expect(page.getByLabel("Email sinh viên (.edu.vn)")).toBeVisible();
   await expect(page.getByLabel("Mật khẩu mới")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Gửi mã khôi phục", exact: true }),
@@ -1025,7 +1013,7 @@ test("recovery grant expires and is not restored by reloading a normal session",
 }) => {
   await mockRecovery(page);
   await page.goto("/forgot-password");
-  await page.getByLabel("Email UIT").fill(user.email);
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByRole("button", { name: "Đã có mã? Nhập mã" }).click();
   await page.getByLabel("Mã khôi phục").fill("123456");
   await page.getByRole("button", { name: "Xác minh mã", exact: true }).click();
@@ -1034,7 +1022,7 @@ test("recovery grant expires and is not restored by reloading a normal session",
   await page.reload();
   await expect(page.getByLabel("Mật khẩu mới")).toHaveCount(0);
   await expect(page.getByText(/mã cũ đã được dùng/)).toBeVisible();
-  await page.getByLabel("Email UIT").fill(user.email);
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   await page
@@ -1081,7 +1069,7 @@ test("recovery accepts a valid legacy recovery link event", async ({
     },
   );
   await page.goto("/forgot-password");
-  await page.getByLabel("Email UIT").fill(user.email);
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page
     .getByRole("button", { name: "Gửi mã khôi phục", exact: true })
     .click();
@@ -1102,16 +1090,17 @@ test("recovery accepts a valid legacy recovery link event", async ({
 test("pending email confirmation stays outside the pilot", async ({ page }) => {
   await mockAuth(page);
   await page.goto("/register");
-  await page.getByLabel("Mã số sinh viên").fill("22520001");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
   await page.getByLabel("Ngày sinh").fill("2000-01-01");
-  await page.getByLabel("Email UIT").fill(user.email);
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
   await expect(
-    page.getByRole("heading", { name: "Xác minh email UIT" }),
+    page.getByRole("heading", { name: "Xác minh email sinh viên" }),
   ).toBeVisible();
-  await expect(page.getByText(/Kiểm tra hộp thư UIT và thư rác/)).toBeVisible();
+  await expect(
+    page.getByText(/Kiểm tra hộp thư trường và thư rác/),
+  ).toBeVisible();
   await expect(page.getByLabel("Mã xác minh")).toBeVisible();
   await expect(page).toHaveURL(/\/register$/);
   await expect(page.getByRole("navigation")).toHaveCount(0);
@@ -1169,10 +1158,9 @@ for (const response of [
       );
     });
     await page.goto("/register");
-    await page.getByLabel("Mã số sinh viên").fill("22520001");
     await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
     await page.getByLabel("Ngày sinh").fill("2000-01-01");
-    await page.getByLabel("Email UIT").fill(user.email);
+    await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
     await page.getByLabel("Mật khẩu").fill("test-password");
     await page.getByRole("button", { name: "Tạo tài khoản" }).click();
     await expect(page.getByRole("alert")).toHaveText(
@@ -1193,7 +1181,9 @@ for (const response of [
       page.getByRole("link", { name: "Quên mật khẩu?" }),
     ).toHaveAttribute("href", "/forgot-password");
 
-    await page.getByLabel("Email UIT").fill("new-student@gm.uit.edu.vn");
+    await page
+      .getByLabel("Email sinh viên (.edu.vn)")
+      .fill("new-student@gm.uit.edu.vn");
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "Quên mật khẩu?" }),
@@ -1201,7 +1191,7 @@ for (const response of [
     await page.getByLabel("Mật khẩu").fill("test-password");
     await page.getByRole("button", { name: "Tạo tài khoản" }).click();
     await expect(
-      page.getByRole("heading", { name: "Xác minh email UIT" }),
+      page.getByRole("heading", { name: "Xác minh email sinh viên" }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: /^Gửi lại mã sau \d+ giây$/ }),
@@ -1225,14 +1215,13 @@ test("pending invited signup with empty identities can verify its email", async 
         }),
   );
   await page.goto("/register");
-  await page.getByLabel("Mã số sinh viên").fill("22520001");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
   await page.getByLabel("Ngày sinh").fill("2000-01-01");
-  await page.getByLabel("Email UIT").fill(user.email);
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
   await expect(
-    page.getByRole("heading", { name: "Xác minh email UIT" }),
+    page.getByRole("heading", { name: "Xác minh email sinh viên" }),
   ).toBeVisible();
   await expect(page.getByLabel("Mã xác minh")).toBeVisible();
   await expect(
@@ -1252,7 +1241,6 @@ test("pilot signs in, finds a match, sends chat, and moderates a report", async 
     page.getByRole("heading", { name: /^Bạn An[ ,]+22/ }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Hồ sơ", exact: true }).click();
-  await expect(page.getByLabel("Ngày sinh")).toHaveAttribute("readonly", "");
   const hidden = page.getByRole("checkbox", { name: "Ẩn hồ sơ khỏi Khám phá" });
   await expect(hidden).toBeChecked();
   await hidden.uncheck();
@@ -1261,7 +1249,7 @@ test("pilot signs in, finds a match, sends chat, and moderates a report", async 
   await page.getByRole("link", { name: "Khám phá" }).click();
   await expect(page.getByRole("button", { name: "Thích" })).toBeInViewport();
   await page.getByRole("button", { name: "Thích" }).click();
-  await expect(page.getByText("Đã gửi lượt thích.")).toBeVisible();
+  await expect(page.getByText(/^Đã thích .+ghép đôi/)).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Bắt đầu trò chuyện" }),
   ).toBeVisible();
@@ -1291,7 +1279,7 @@ test("pilot signs in, finds a match, sends chat, and moderates a report", async 
   await expect(page.getByText("Đã lưu quyết định.")).toBeVisible();
 });
 
-test("registration validates UIT email and adult birth date before calling Auth", async ({
+test("registration validates the .edu.vn email and adult birth date before calling Auth", async ({
   page,
 }) => {
   const signupRequests: string[] = [];
@@ -1304,17 +1292,16 @@ test("registration validates UIT email and adult birth date before calling Auth"
   });
   await mockAuth(page);
   await page.goto("/register");
-  await page.getByLabel("Mã số sinh viên").fill("22520001");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
   await page.getByLabel("Ngày sinh").fill("2020-01-01");
-  await page.getByLabel("Email UIT").fill("student@example.edu.vn");
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill("student@gmail.com");
   await page.getByLabel("Mật khẩu").fill("test-password");
   const submit = page.getByRole("button", { name: "Tạo tài khoản" });
   await submit.click();
   await expect(page.getByRole("alert")).toContainText(
-    "Vui lòng dùng email UIT",
+    "Vui lòng dùng email sinh viên có đuôi .edu.vn",
   );
-  await page.getByLabel("Email UIT").fill(user.email);
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await submit.click();
   await expect(page.getByRole("alert")).toContainText("18");
@@ -1440,7 +1427,7 @@ test("discovery swipe prevents duplicate requests, keeps a failed card and retri
   await expect(like).toBeEnabled();
   expect(fixture.actions).toEqual([]);
   await like.click();
-  await expect(page.getByText("Đã gửi lượt thích.")).toBeVisible();
+  await expect(page.getByText(/^Đã thích .+ghép đôi/)).toBeVisible();
   await expect(
     page.getByRole("heading", { name: /^Bạn An[ ,]+22/ }),
   ).toHaveCount(0);
@@ -1461,7 +1448,7 @@ test("discovery validates and persists criteria, lets a user skip or block, and 
     page.getByRole("heading", { name: /^Bạn An[ ,]+22/ }),
   ).toBeVisible();
   await expect(
-    page.getByRole("img", { name: "Đã xác minh sinh viên UIT", exact: true }),
+    page.getByRole("img", { name: "Đã xác thực email sinh viên", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Bộ lọc", exact: true }).click();
   const filters = page.getByRole("dialog");
@@ -1515,25 +1502,23 @@ test("discovery validates and persists criteria, lets a user skip or block, and 
   expect(actions).toEqual(["criteria", "skip", "block"]);
 });
 
-test("profile exposes read-only admission fields, shows partial save and persists interests on retry", async ({
+test("profile shows account facts as read-only text, shows partial save and persists interests on retry", async ({
   page,
 }) => {
   await mockAuth(page);
   await mockApi(page, { role: "USER", failInterestSave: true });
   await signIn(page);
   await page.getByRole("link", { name: "Hồ sơ", exact: true }).click();
-  await expect(page.getByLabel("Email UIT đã xác minh")).toHaveAttribute(
-    "readonly",
-    "",
-  );
-  await expect(page.getByLabel("Email UIT đã xác minh")).toHaveValue(
-    user.email,
-  );
-  await expect(page.getByLabel("Ngày sinh")).toHaveAttribute("readonly", "");
-  await expect(page.getByLabel("Họ và tên")).toHaveAttribute("readonly", "");
+  const account = page.getByRole("complementary", {
+    name: "Xem trước và tài khoản",
+  });
+  await expect(account).toContainText(user.email);
+  await expect(account).toContainText("Đã xác thực");
+  await expect(page.getByLabel("Họ và tên")).toHaveCount(0);
+  await expect(page.getByLabel("Ngày sinh")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Gửi yêu cầu sửa" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await page
     .getByLabel("Giới thiệu bản thân")
     .fill("Mình muốn gặp bạn cùng khoa");
@@ -1864,10 +1849,9 @@ test("OTP starts a cooldown on signup, resends after expiry, and verifies the em
     });
   });
   await page.goto("/register");
-  await page.getByLabel("Mã số sinh viên").fill("22520001");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
   await page.getByLabel("Ngày sinh").fill("2000-01-01");
-  await page.getByLabel("Email UIT").fill(user.email);
+  await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
@@ -1917,27 +1901,28 @@ test("OTP starts a cooldown on signup, resends after expiry, and verifies the em
   ).toBeVisible();
 });
 
-test("admin validates CSV before import and sends the settings version", async ({
+test("admin sees masked accounts, searches by exact email and saves the settings version", async ({
   page,
 }, info) => {
   await mockAuth(page);
   await mockApi(page, { role: "ADMIN" });
-  const imports: boolean[] = [];
   let settingsVersion = 1;
-  let rosterImported = false;
+  const searches: (string | null)[] = [];
   await page.route("https://api.pilot.test/api/admin/**", (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     const method = route.request().method();
     if (method === "OPTIONS") return reply(route, {});
-    if (path === "/api/admin/accounts")
+    if (path === "/api/admin/accounts") {
+      const email = url.searchParams.get("email");
+      searches.push(email);
       return reply(
         route,
         success({
           items: [
             {
               id: otherId,
-              fullName: "Bạn An",
-              email: "an@gm.uit.edu.vn",
+              email: email ?? "a***@gm.uit.edu.vn",
               role: "USER",
               accountStatus: "HOAT_DONG",
               deactivatedAt: null,
@@ -1946,52 +1931,24 @@ test("admin validates CSV before import and sends the settings version", async (
           total: 1,
         }),
       );
-    if (path === "/api/admin/roster")
-      return reply(
-        route,
-        success({
-          items: rosterImported
-            ? [
-                {
-                  studentNumber: "22520001",
-                  email: user.email,
-                  fullName: "Nguyễn Văn A",
-                  birthDate: "2000-01-01",
-                  faculty: "KHMT",
-                  className: "KHMT2022",
-                  cohort: "2022",
-                  active: true,
-                },
-              ]
-            : [],
-          total: rosterImported ? 1 : 0,
-        }),
-      );
-    if (path === "/api/admin/roster/import") {
-      const { dryRun, csv } = route.request().postDataJSON();
-      expect(csv).toContain("22520001");
-      imports.push(dryRun);
-      if (!dryRun) rosterImported = true;
-      return reply(
-        route,
-        success({ valid: true, rows: 1, errors: [], imported: dryRun ? 0 : 1 }),
-      );
     }
+    if (path === "/api/admin/roster" || path.startsWith("/api/admin/identity"))
+      throw new Error(`Removed admin endpoint called: ${path}`);
     if (path === "/api/admin/settings") {
       if (method === "PUT") {
-        expect(route.request().postDataJSON()).toMatchObject({
+        const body = route.request().postDataJSON();
+        expect(body).toMatchObject({
           version: 1,
-          signupsOpen: false,
           communityRules: "Tôn trọng nhau.",
         });
+        expect(body).not.toHaveProperty("signupsOpen");
+        expect(body).not.toHaveProperty("emailDomains");
         settingsVersion++;
       }
       return reply(
         route,
         success({
           version: settingsVersion,
-          signupsOpen: settingsVersion === 1,
-          emailDomains: ["gm.uit.edu.vn"],
           communityRules: "Tôn trọng nhau.",
         }),
       );
@@ -2003,8 +1960,12 @@ test("admin validates CSV before import and sends the settings version", async (
   await signIn(page);
   await page.getByRole("link", { name: "Quản trị", exact: true }).click();
   await expect(
-    page.getByRole("cell", { name: "an@gm.uit.edu.vn", exact: true }),
+    page.getByRole("cell", { name: "a***@gm.uit.edu.vn", exact: true }),
   ).toBeVisible();
+  await expect(page.getByText("Bạn An")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Sinh viên", exact: true }),
+  ).toHaveCount(0);
   await expect(page.locator(".topbar .brand")).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.getByRole("heading", { name: "Quản trị", exact: true }).click();
@@ -2014,34 +1975,17 @@ test("admin validates CSV before import and sends the settings version", async (
     fullPage: true,
     animations: "disabled",
   });
-  await page.getByRole("button", { name: "Sinh viên", exact: true }).click();
-  const csv =
-    "studentNumber,email,fullName,birthDate,faculty,className,cohort\n22520001,student@gm.uit.edu.vn,Nguyễn Văn A,2000-01-01,KHMT,KHMT2022,2022";
-  await page.getByLabel("Nội dung CSV").fill(csv);
-  const apply = page.getByRole("button", {
-    name: "Nhập danh sách đã kiểm tra",
-  });
-  await expect(apply).toBeDisabled();
-  await page.getByRole("button", { name: "Kiểm tra trước khi nhập" }).click();
-  await expect(apply).toBeEnabled();
-  await page.getByLabel("Nội dung CSV").fill(csv + "\n");
-  await expect(apply).toBeDisabled();
-  await page.getByRole("button", { name: "Kiểm tra trước khi nhập" }).click();
-  await apply.click();
-  await expect(page.getByText(/Đã nhập 1/)).toBeVisible();
-  expect(imports).toEqual([true, true, false]);
+  await page.getByLabel(/email chính xác/i).fill("an@gm.uit.edu.vn");
+  await page.getByRole("button", { name: "Tìm", exact: true }).click();
   await expect(
-    page.getByRole("cell", { name: "22520001", exact: true }),
+    page.getByRole("cell", { name: "an@gm.uit.edu.vn", exact: true }),
   ).toBeVisible();
-  await page.getByRole("heading", { name: "Quản trị", exact: true }).click();
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  await page.screenshot({
-    path: info.outputPath("admin-roster-desktop.png"),
-    fullPage: true,
-    animations: "disabled",
-  });
+  expect(searches).toContain("an@gm.uit.edu.vn");
   await page.getByRole("button", { name: "Cấu hình", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Mở đăng ký" }).uncheck();
+  await expect(page.getByText(/Đăng ký luôn mở/)).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Mở đăng ký" })).toHaveCount(
+    0,
+  );
   await page.getByRole("button", { name: "Lưu cấu hình" }).click();
   await expect(page.getByText("Phiên bản 2")).toBeVisible();
   await page.getByRole("heading", { name: "Quản trị", exact: true }).click();
@@ -2128,7 +2072,9 @@ test("admin renders all ten analytics reports and exports applied filters", asyn
   await page
     .getByRole("button", { name: "Tải CSV theo bộ lọc đang áp dụng" })
     .click();
-  expect((await download).suggestedFilename()).toBe("uit-analytics.csv");
+  expect((await download).suggestedFilename()).toBe(
+    "student-dating-analytics.csv",
+  );
   expect(exported).toContain("from=2026-01-01");
   expect(exported).toContain("faculty=KHMT");
   await page.getByRole("heading", { name: "Quản trị", exact: true }).click();
@@ -2308,69 +2254,6 @@ test("admin updates an account role in its dialog and restores focus on close", 
   await expect(
     page.getByRole("cell", { name: "Kiểm duyệt viên", exact: true }),
   ).toBeVisible();
-});
-
-test("admin reviews translated identity changes with a required reason", async ({
-  page,
-}, info) => {
-  await mockAuth(page);
-  await mockApi(page, { role: "ADMIN" });
-  const identity = {
-    id: secondId,
-    studentId: otherId,
-    changes: {
-      fullName: "Nguyễn Minh An",
-      birthDate: "2003-05-12",
-      faculty: "KHMT",
-    },
-    reason: "Cập nhật thông tin theo hồ sơ sinh viên.",
-    status: "PENDING",
-    createdAt: sentAt,
-  };
-  let decision: unknown;
-  await page.route("https://api.pilot.test/api/admin/**", (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (route.request().method() === "OPTIONS") return reply(route, {});
-    if (path === "/api/admin/accounts")
-      return reply(route, success({ items: [], total: 0 }));
-    if (path === "/api/admin/identity-requests")
-      return reply(route, success({ items: [identity] }));
-    if (path === `/api/admin/identity-requests/${secondId}/review`) {
-      decision = route.request().postDataJSON();
-      identity.status = "APPROVED";
-      return reply(route, success({}));
-    }
-    return reply(route, { message: "Unexpected identity request" }, 404);
-  });
-  await signIn(page);
-  await page.getByRole("link", { name: "Quản trị", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Sửa định danh", exact: true })
-    .click();
-  await expect(page.getByText("Chờ duyệt", { exact: true })).toBeVisible();
-  await expect(page.getByText("Họ và tên", { exact: true })).toBeVisible();
-  await expect(page.getByText("Ngày sinh", { exact: true })).toBeVisible();
-  await expect(page.getByText("12/05/2003", { exact: true })).toBeVisible();
-  await expect(page.getByText("Nguyễn Minh An", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Duyệt sửa" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Từ chối" })).toBeDisabled();
-  await page.getByLabel(`Lý do xử lý ${secondId}`).fill("   ");
-  await expect(page.getByRole("button", { name: "Duyệt sửa" })).toBeDisabled();
-  await page.getByLabel(`Lý do xử lý ${secondId}`).fill("Đã đối chiếu hồ sơ.");
-  await page.getByRole("heading", { name: "Quản trị", exact: true }).click();
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  await page.screenshot({
-    path: info.outputPath("admin-identities-desktop.png"),
-    fullPage: true,
-    animations: "disabled",
-  });
-  await page.getByRole("button", { name: "Duyệt sửa" }).click();
-  await expect(page.getByText("Đã duyệt", { exact: true })).toBeVisible();
-  expect(decision).toEqual({
-    decision: "APPROVED",
-    reason: "Đã đối chiếu hồ sơ.",
-  });
-  await expect(page.getByRole("button", { name: "Duyệt sửa" })).toHaveCount(0);
 });
 
 test("moderator claims a redacted profile before reviewing its version", async ({
@@ -2705,37 +2588,20 @@ test("claiming a redacted report preserves its queue status and unlocks evidence
   expect(detailReads).toBeGreaterThan(0);
 });
 
-for (const role of ["USER", "ADMIN"] as const) {
-  test(`unenrolled ${role} follows the correct identity gate`, async ({
-    page,
-  }) => {
-    await mockAuth(page);
-    await mockApi(page, { role, enrolled: false });
-    await page.route("https://api.pilot.test/api/admin/accounts*", (route) =>
-      reply(route, success({ items: [], total: 0 })),
-    );
-    await signIn(page);
-    if (role === "USER") {
-      await expect(
-        page.getByRole("heading", { name: "Xác minh sinh viên UIT" }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Xác minh MSSV", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("link", { name: "Quản trị", exact: true }),
-      ).toHaveCount(0);
-    } else {
-      await page.getByRole("link", { name: "Quản trị", exact: true }).click();
-      await expect(
-        page.getByRole("heading", { name: "Quản trị", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("heading", { name: "Xác minh sinh viên UIT" }),
-      ).toHaveCount(0);
-    }
-  });
-}
+test("a verified student email opens the app without a student-number step", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  await mockApi(page, { role: "USER" });
+  await signIn(page);
+  await expect(page.getByLabel("Mã số sinh viên")).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Quản trị", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Khám phá", exact: true }).first(),
+  ).toBeVisible();
+});
 
 for (const width of [390, 1440]) {
   test(`outgoing likes and notification preview at ${width}px`, async ({
@@ -2769,7 +2635,10 @@ for (const width of [390, 1440]) {
       .getByRole("link", { name: "Lượt thích", exact: true })
       .click();
     await expect(
-      page.getByRole("img", { name: "Đã xác minh sinh viên UIT", exact: true }),
+      page.getByRole("img", {
+        name: "Đã xác thực email sinh viên",
+        exact: true,
+      }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Xem hồ sơ Bạn An" }).click();
     const profile = page.getByRole("dialog", { name: "Hồ sơ đã thích" });

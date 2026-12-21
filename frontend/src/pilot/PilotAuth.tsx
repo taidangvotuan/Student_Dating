@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { Button, Field } from "../components/ui";
 import { birthDateError } from "../services/auth";
-import { isUitEmail } from "./api";
+import { isEduEmail } from "./api";
 import { AuthAlert } from "./AuthAlert";
 import { usePilot } from "./PilotProvider";
 import { OtpResendButton, useOtpCooldown } from "./OtpResend";
@@ -30,7 +30,6 @@ function PilotCredentials({ signup }: { signup: boolean }) {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [birthDate, setBirthDate] = useState("");
-  const [studentNumber, setStudentNumber] = useState("");
   const [otp, setOtp] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -50,14 +49,15 @@ function PilotCredentials({ signup }: { signup: boolean }) {
     setError("");
     setNotice("");
     setAlreadyRegistered(false);
-    if (!isUitEmail(address))
-      return setError("Vui lòng dùng email UIT được mời.");
+    if (!isEduEmail(address))
+      return setError(
+        "Vui lòng dùng email sinh viên có đuôi .edu.vn (ví dụ: ten@gm.uit.edu.vn).",
+      );
     if (signup && !pending) {
       const dateError = birthDateError(birthDate);
       if (dateError) return setError(dateError);
       if (name.trim().length < 2)
         return setError("Họ và tên cần ít nhất 2 ký tự.");
-      if (!studentNumber.trim()) return setError("Vui lòng nhập MSSV.");
     }
     setBusy(true);
     try {
@@ -80,7 +80,6 @@ function PilotCredentials({ signup }: { signup: boolean }) {
                 data: {
                   fullname: name.trim(),
                   birthday: birthDate,
-                  student_number: studentNumber.trim(),
                 },
                 emailRedirectTo: new URL("/login", window.location.origin).href,
               },
@@ -107,14 +106,14 @@ function PilotCredentials({ signup }: { signup: boolean }) {
           else
             setError(
               signup
-                ? "Chưa thể tạo tài khoản. Kiểm tra lại danh sách tham gia, email và mật khẩu."
+                ? "Chưa thể tạo tài khoản. Kiểm tra lại email .edu.vn, ngày sinh (từ 18 tuổi) và mật khẩu."
                 : "Email hoặc mật khẩu chưa đúng.",
             );
         } else if (signup && !result.data.session) {
           setConfirmEmail(true);
           startResendCooldown();
           setNotice(
-            "Yêu cầu gửi mã đã được tiếp nhận. Kiểm tra hộp thư UIT hoặc thư rác.",
+            "Yêu cầu gửi mã đã được tiếp nhận. Kiểm tra hộp thư trường hoặc thư rác.",
           );
         }
       }
@@ -142,7 +141,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
       else {
         startResendCooldown();
         setNotice(
-          "Yêu cầu gửi mã đã được tiếp nhận. Kiểm tra hộp thư UIT hoặc thư rác.",
+          "Yêu cầu gửi mã đã được tiếp nhận. Kiểm tra hộp thư trường hoặc thư rác.",
         );
       }
     } catch {
@@ -163,7 +162,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
     <section className="coastal-form-content">
       <h1>
         {pending
-          ? "Xác minh email UIT"
+          ? "Xác minh email sinh viên"
           : signup
             ? "Tạo tài khoản"
             : "Đăng nhập"}
@@ -171,8 +170,8 @@ function PilotCredentials({ signup }: { signup: boolean }) {
       {!pending && (
         <p className="coastal-form-intro">
           {signup
-            ? "Dành cho sinh viên UIT từ 18 tuổi có trong danh sách tham gia."
-            : "Sử dụng tài khoản sinh viên UIT của bạn."}
+            ? "Dành cho sinh viên từ 18 tuổi có email trường .edu.vn. Chúng tôi gửi mã 6 số để xác thực email."
+            : "Đăng nhập bằng email sinh viên .edu.vn của bạn."}
         </p>
       )}
       {(error || authError) && <AuthAlert message={error || authError} />}
@@ -181,11 +180,11 @@ function PilotCredentials({ signup }: { signup: boolean }) {
         {pending ? (
           <>
             <p>
-              Kiểm tra hộp thư UIT và thư rác để lấy mã xác minh. Nếu đã xác
+              Kiểm tra hộp thư trường và thư rác để lấy mã xác minh. Nếu đã xác
               minh email trước đó, hãy đăng nhập.
             </p>
             <Field
-              label="Email UIT"
+              label="Email sinh viên (.edu.vn)"
               type="email"
               value={address}
               onChange={(e) => setEmail(e.target.value)}
@@ -232,11 +231,12 @@ function PilotCredentials({ signup }: { signup: boolean }) {
               <>
                 <div className="form-grid">
                   <Field
-                    label="Mã số sinh viên"
-                    value={studentNumber}
-                    onChange={(e) => setStudentNumber(e.target.value)}
+                    label="Họ và tên"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
                     required
-                    maxLength={30}
+                    maxLength={80}
                   />
                   <Field
                     label="Ngày sinh"
@@ -246,19 +246,12 @@ function PilotCredentials({ signup }: { signup: boolean }) {
                     required
                   />
                 </div>
-                <Field
-                  label="Họ và tên"
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  maxLength={80}
-                />
               </>
             )}
             <Field
-              label="Email UIT"
+              label="Email sinh viên (.edu.vn)"
               type="email"
+              placeholder="ten@truong.edu.vn"
               autoComplete="username"
               value={email}
               disabled={busy}
@@ -289,7 +282,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
                   ? "Đăng nhập"
                   : signup
                     ? "Đăng nhập"
-                    : "Đã được mời? Tạo tài khoản"}
+                    : "Chưa có tài khoản? Đăng ký"}
               </Link>
               {(alreadyRegistered || !signup) && (
                 <Link to="/forgot-password">Quên mật khẩu?</Link>

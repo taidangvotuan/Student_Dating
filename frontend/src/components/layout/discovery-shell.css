@@ -161,13 +161,13 @@
   background: transparent;
   color: var(--ink-soft, #545850);
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .app-shell.coastal-shell .page-footer {
   background: transparent;
   border-top-color: var(--line, #dedad1);
-  font-size: 12px;
+  font-size: 13px;
   padding: 16px 32px;
 }
 
@@ -218,7 +218,7 @@
   border: 1px solid var(--line, #dedad1);
   color: var(--ink-soft, #545850);
   border-radius: 5px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .app-shell.coastal-shell .completion-panel {
@@ -315,7 +315,7 @@
 }
 
 .app-shell.coastal-shell .conversation-title time {
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .app-shell.coastal-shell .chat-thread {
@@ -424,7 +424,7 @@
 
 .app-shell.coastal-shell .pilot-notification small {
   color: var(--ink-soft, #545850);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .app-shell.coastal-shell.discovery-shell {
@@ -507,7 +507,7 @@
     padding: 6px 0;
     gap: 3px;
     border-radius: 0;
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.35;
     isolation: isolate;
   }

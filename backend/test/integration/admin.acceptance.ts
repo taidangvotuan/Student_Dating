@@ -49,21 +49,14 @@ const adminRepo = createAdminRepository(db),
   reportService = createReportService(reportRepo);
 try {
   await db.$transaction(async (tx) => {
-    const [originalSettings] = await tx.$queryRaw<
-      { signups_open: boolean }[]
-    >`SELECT signups_open FROM student_private.pilot_settings WHERE singleton FOR UPDATE`;
-    await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=true WHERE singleton`;
     for (const [index, id] of ids.entries()) {
       const number = id.replaceAll('-', '').slice(0, 20),
         email = number + '@uit.edu.vn';
-      await tx.$executeRaw`INSERT INTO student_private.student_roster(student_number,email,full_name,birth_date,faculty,class_name,cohort) VALUES(${number},${email},'Synthetic Acceptance','2000-01-01',${faculty},'TEST-A','TEST-2026')`;
-      await tx.$executeRaw`INSERT INTO auth.users(id,email,email_confirmed_at,raw_user_meta_data) VALUES(${id}::uuid,${email},now(),' {"fullname":"Synthetic Acceptance","birthdate":"2000-01-01"}'::jsonb)`;
+      await tx.$executeRaw`INSERT INTO auth.users(id,email,email_confirmed_at,raw_user_meta_data) VALUES(${id}::uuid,${email},now(),jsonb_build_object('fullname','Synthetic Acceptance','birthdate','2000-01-01','faculty',${faculty}::text,'cohort','TEST-2026'))`;
       await tx.$executeRaw`UPDATE public.user_roles SET role=${roles[index]}::public."UserRole" WHERE user_id=${id}::uuid`;
-      await tx.$executeRaw`INSERT INTO student_private.student_identities(student_id,student_number) VALUES(${id}::uuid,${number})`;
       await tx.$executeRaw`INSERT INTO student_private.profile_settings(student_id) VALUES(${id}::uuid) ON CONFLICT DO NOTHING`;
       await tx.$executeRaw`INSERT INTO student_private.account_controls(student_id) VALUES(${id}::uuid) ON CONFLICT DO NOTHING`;
     }
-    await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=${originalSettings.signups_open} WHERE singleton`;
   });
   const [match] = await db.$queryRaw<
     { id: string }[]
@@ -183,9 +176,7 @@ try {
   await assert.rejects(
     adminRepo.updateSettings(admin2, {
       version: 1,
-      emailDomains: ['uit.edu.vn'],
       communityRules: 'Rule',
-      signupsOpen: true,
     }),
     code(403)
   );
@@ -216,10 +207,10 @@ try {
   assert.equal(before.summary.verified, 7);
   assert.equal(before.summary.conversations, 1);
   await db.match.update({ where: { id: match.id }, data: { status: 'DA_GHEP_DOI' } });
-  const after = await getAnalytics({ faculty, className: 'TEST-A', cohort: 'TEST-2026' }, db);
+  const after = await getAnalytics({ faculty, cohort: 'TEST-2026' }, db);
   assert.equal(after.summary.reconnections, 1);
   assert.equal(after.summary.likes, 2);
-  assert.equal((await getAnalytics({ faculty, className: 'NOT-MATCHING' }, db)).summary.likes, 0);
+  assert.equal((await getAnalytics({ faculty, cohort: 'NOT-MATCHING' }, db)).summary.likes, 0);
   log('ten analytics reports preserve likes/matches and count a reconnection once');
   const boundaryFaculty = 'Boundary-' + faculty;
   await db.$executeRaw`INSERT INTO student_private.activity_events(student_id,kind,resource_id,faculty,occurred_at) VALUES(${first}::uuid,'LIKE','before-midnight',${boundaryFaculty},'2026-12-03T16:59:59Z'),(${first}::uuid,'LIKE','after-midnight',${boundaryFaculty},'2026-12-03T17:00:00Z')`;
@@ -326,27 +317,11 @@ try {
   ]);
   assert.equal(settingsWrites.filter((value) => value.status === 'fulfilled').length, 1);
   log('settings optimistic concurrency rejects a lost update');
-  const rosterNumber = randomUUID().replaceAll('-', '').slice(0, 20);
-  const csv =
-    'studentNumber,email,fullName,birthDate,faculty,className,cohort\n' +
-    `${rosterNumber},${rosterNumber}@uit.edu.vn,Synthetic Roster,2000-01-01,${faculty},TEST-A,TEST-2026`;
-  assert.equal((await adminRepo.importRoster(admin, csv, true)).imported, 0);
-  const [dryCount] = await db.$queryRaw<
-    { count: number }[]
-  >`SELECT count(*)::int count FROM student_private.student_roster WHERE student_number=${rosterNumber}`;
-  assert.equal(dryCount.count, 0);
-  assert.equal((await adminRepo.importRoster(admin, csv, false)).imported, 1);
-  log('roster dry run writes nothing and confirmed import persists');
-  const bulkPrefix = randomUUID().replaceAll('-', '').slice(0, 16);
-  const bulkCsv =
-    'studentNumber,email,fullName,birthDate,faculty,className,cohort\n' +
-    Array.from(
-      { length: 5000 },
-      (_, index) =>
-        `${bulkPrefix}${index},${bulkPrefix}${index}@uit.edu.vn,Synthetic Bulk,2000-01-01,${faculty},TEST-A,TEST-2026`
-    ).join('\n');
-  assert.equal((await adminRepo.importRoster(admin, bulkCsv, false)).imported, 5000);
-  log('bulk roster import handles its 5000-row supported limit');
+  const listed = await adminRepo.accounts({ limit: 100, offset: 0 });
+  assert.ok(listed.items.every((item) => /^.\*\*\*@/.test(item.email) && !('fullName' in item)));
+  const searched = await adminRepo.accounts({ limit: 10, offset: 0, email: `${first.replaceAll('-', '').slice(0, 20)}@uit.edu.vn` });
+  assert.equal(searched.total, 1);
+  log('account list masks every address and finds one exact address');
   await adminRepo.assignCase(admin, 'report', raceReport.id, moderator2, 'Balance review queue');
   await assert.rejects(reportService.getReport(moderator, raceReport.id), code(403));
   assert.equal((await reportService.getReport(moderator2, raceReport.id)).id, raceReport.id);
@@ -398,21 +373,9 @@ try {
   assert.ok(
     (await getAnalytics({ faculty, semesterId: semester.id }, db)).reports
       .find((report) => report.key === 'semesters')
-      ?.rows.some((row) => row.semesterId === semester.id)
+      ?.rows.some((row) => row.name === faculty)
   );
-  const [correction] = await db.$queryRaw<
-    { id: string }[]
-  >`INSERT INTO student_private.identity_requests(student_id,changes,reason) VALUES(${first}::uuid,'{"fullName":"Corrected Identity","className":"TEST-B"}'::jsonb,'Administrative correction') RETURNING id`;
-  await adminRepo.reviewIdentity(admin, correction.id, {
-    decision: 'APPROVED',
-    reason: 'Trusted roster reviewed',
-  });
-  const [corrected] = await db.$queryRaw<
-    { name: string; className: string }[]
-  >`SELECT p.full_name name,r.class_name AS "className" FROM public.profiles p JOIN student_private.student_identities i ON i.student_id=p.student_id JOIN student_private.student_roster r USING(student_number) WHERE p.student_id=${first}::uuid`;
-  assert.equal(corrected.name, 'Corrected Identity');
-  assert.equal(corrected.className, 'TEST-B');
-  log('catalog retirement, semester filtering and approved identity correction');
+  log('catalog retirement and semester filtering');
   await db.$executeRaw`UPDATE student_private.account_controls SET deactivated_at=now() WHERE student_id=${first}::uuid`;
   const [deactivated] = await db.$queryRaw<
     { account_status: string }[]

@@ -43,34 +43,23 @@ const accounts = [
   ...account,
   email: env[`PILOT_E2E_${account.key}_EMAIL`],
   password: env[`PILOT_E2E_${account.key}_PASSWORD`],
-  studentNumber: `FIXTURE_${account.key}`,
 }));
 
-let signupsOpened = false;
 try {
   const [state] = await prisma.$queryRaw`
-    SELECT
-      (SELECT count(*)::int FROM public.students) AS students,
-      (SELECT count(*)::int FROM student_private.pilot_invitations) AS invitations
+    SELECT (SELECT count(*)::int FROM public.students) AS students
   `;
-  if (state.students !== 0 || state.invitations !== 0) {
+  if (state.students !== 0) {
     throw new Error('Fixture seeding requires an empty pilot database.');
   }
-  await prisma.$transaction(async (tx) => {
-    for (const { email, password, name, studentNumber } of accounts) {
-      if (!email?.endsWith('@gm.uit.edu.vn') || !password) {
-        throw new Error('A synthetic UIT account is missing credentials.');
-      }
-      await tx.$executeRaw`INSERT INTO student_private.pilot_invitations (email) VALUES (${email})`;
-      await tx.$executeRaw`INSERT INTO student_private.student_roster
-        (student_number,email,full_name,birth_date,faculty,class_name,cohort)
-        VALUES(${studentNumber},${email},${name},'2000-01-01'::date,'Software Engineering','SE01','2022')`;
+  for (const { email, password } of accounts) {
+    if (!email?.endsWith('@gm.uit.edu.vn') || !password) {
+      throw new Error('A synthetic UIT account is missing credentials.');
     }
-    await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open = true WHERE singleton`;
-  });
+  }
 
-  signupsOpened = true;
-  for (const { key, email, password, name, role, studentNumber } of accounts) {
+  // Signup is open to every *.edu.vn address; there is no roster to prepare.
+  for (const { key, email, password, name, role } of accounts) {
     const { data, error } = await supabase.auth.admin.createUser({
       email,
       password,
@@ -88,11 +77,8 @@ try {
       `;
     }
     await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`INSERT INTO student_private.student_identities(student_id,student_number)
-        VALUES(${data.user.id}::uuid,${studentNumber})`;
-      await tx.$executeRaw`INSERT INTO student_private.account_controls(student_id) VALUES(${data.user.id}::uuid)`;
-      await tx.$executeRaw`INSERT INTO student_private.profile_settings(student_id,display_name)
-        VALUES(${data.user.id}::uuid,${name})`;
+      await tx.$executeRaw`UPDATE student_private.profile_settings SET display_name=${name}
+        WHERE student_id=${data.user.id}::uuid`;
       await tx.$executeRaw`UPDATE public.profiles SET full_name=${name},birth_date='2000-01-01'::date,
         faculty='Software Engineering',cohort='2022',visibility='BI_AN'
         WHERE student_id=${data.user.id}::uuid`;
@@ -104,11 +90,5 @@ try {
     });
   }
 } finally {
-  try {
-    if (signupsOpened) {
-      await prisma.$executeRaw`UPDATE student_private.pilot_settings SET signups_open = false WHERE singleton`;
-    }
-  } finally {
-    await prisma.$disconnect();
-  }
+  await prisma.$disconnect();
 }

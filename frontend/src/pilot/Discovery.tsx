@@ -6,7 +6,17 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
-import { BadgeCheck, SlidersHorizontal } from "lucide-react";
+import {
+  BadgeCheck,
+  GraduationCap,
+  Heart,
+  MessageCircle,
+  SlidersHorizontal,
+  Sparkles,
+  Target,
+  Users,
+  X,
+} from "lucide-react";
 import DiscoveryDeck from "../components/DiscoveryDeck";
 import { Button, Field, Modal, SelectField } from "../components/ui";
 import {
@@ -176,6 +186,95 @@ function CriteriaForm({
   );
 }
 
+/** Wide screens: the details and the next steps beside the card, instead of empty margins. */
+function CandidatePanel({
+  person,
+  remaining,
+}: {
+  person: Candidate;
+  remaining: number;
+}) {
+  const study = [person.faculty, person.cohort && `Khóa ${person.cohort}`]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <aside
+      className="discovery-panel"
+      aria-label={`Thông tin ${person.fullName}`}
+    >
+      <section className="discovery-panel-card">
+        <h2>Về {person.fullName}</h2>
+        <dl className="discovery-facts">
+          {study && (
+            <div>
+              <dt>
+                <GraduationCap size={16} aria-hidden="true" /> Học tập
+              </dt>
+              <dd>{study}</dd>
+            </div>
+          )}
+          {person.connectionGoal && (
+            <div>
+              <dt>
+                <Target size={16} aria-hidden="true" /> Mong muốn
+              </dt>
+              <dd>{person.connectionGoal}</dd>
+            </div>
+          )}
+          {person.verified && (
+            <div>
+              <dt>
+                <BadgeCheck size={16} aria-hidden="true" /> Xác thực
+              </dt>
+              <dd>Email sinh viên .edu.vn</dd>
+            </div>
+          )}
+        </dl>
+        {person.interests.length > 0 && (
+          <div className="discovery-panel-interests">
+            <h3>
+              <Sparkles size={16} aria-hidden="true" /> Sở thích
+            </h3>
+            <ul>
+              {person.interests.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+      <section className="discovery-panel-card">
+        <h2>Cách ghép đôi</h2>
+        <ol className="discovery-steps">
+          <li>
+            <Heart size={16} aria-hidden="true" />
+            <span>
+              <strong>Thích</strong> người bạn muốn làm quen. Họ chỉ biết khi
+              cũng thích lại bạn.
+            </span>
+          </li>
+          <li>
+            <Users size={16} aria-hidden="true" />
+            <span>
+              <strong>Ghép đôi</strong> khi cả hai cùng thích. Xem ai đã thích
+              bạn ở mục Lượt thích.
+            </span>
+          </li>
+          <li>
+            <MessageCircle size={16} aria-hidden="true" />
+            <span>
+              <strong>Trò chuyện</strong> mở ngay sau khi ghép đôi.
+            </span>
+          </li>
+        </ol>
+        <p className="discovery-panel-note">
+          Còn {remaining} hồ sơ phù hợp trong lượt này.
+        </p>
+      </section>
+    </aside>
+  );
+}
+
 export function Discovery({
   notificationControl,
 }: {
@@ -227,7 +326,7 @@ export function Discovery({
       setDetails(null);
       setNotice(
         action === "like"
-          ? "Đã gửi lượt thích."
+          ? `Đã thích ${person.fullName}. Nếu bạn ấy cũng thích bạn, hai bạn sẽ được ghép đôi và có thể trò chuyện ngay.`
           : action === "block"
             ? "Đã chặn hồ sơ."
             : "Đã bỏ qua hồ sơ.",
@@ -277,50 +376,55 @@ export function Discovery({
         </p>
       )}
       <LoadFeedback {...resource} loading={resource.loading && !current} />
-      <div className="discovery-stage">
-        {current ? (
-          <DiscoveryDeck
-            profileId={current.studentId}
-            name={current.fullName}
-            age={current.age}
-            photo={
-              <AssetImage
-                id={current.avatarAssetId}
-                alt={`Ảnh đại diện ${current.fullName}`}
-              />
-            }
-            subtitle={[
-              current.faculty,
-              current.cohort && `Khóa ${current.cohort}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-            bio={current.bio}
-            goal={current.connectionGoal}
-            interests={current.interests}
-            hasNext={remaining.length > 1}
-            verified={current.verified}
-            verificationLabel="Đã xác minh sinh viên UIT"
-            busy={busy}
-            onSkip={() => act(current, "skip")}
-            onLike={() => act(current, "like")}
-            onDetails={() => setDetails(current)}
-          />
-        ) : (
-          resource.data &&
-          !resource.loading &&
-          !resource.error && (
-            <div className="discovery-empty">
-              <h2>Bạn đã xem hết hồ sơ phù hợp</h2>
-              <p>Thử nới bộ lọc hoặc ghé lại sau khi có thêm hồ sơ mới.</p>
-              <div className="discovery-empty-actions">
-                <Button variant="secondary" onClick={() => setFilters(true)}>
-                  Điều chỉnh bộ lọc
-                </Button>
-                <Link to="/profile">Xem hồ sơ của tôi</Link>
+      <div className={`discovery-layout${current ? " has-panel" : ""}`}>
+        <div className="discovery-stage">
+          {current ? (
+            <DiscoveryDeck
+              profileId={current.studentId}
+              name={current.fullName}
+              age={current.age}
+              photo={
+                <AssetImage
+                  id={current.avatarAssetId}
+                  alt={`Ảnh đại diện ${current.fullName}`}
+                />
+              }
+              subtitle={[
+                current.faculty,
+                current.cohort && `Khóa ${current.cohort}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              bio={current.bio}
+              goal={current.connectionGoal}
+              interests={current.interests}
+              hasNext={remaining.length > 1}
+              verified={current.verified}
+              verificationLabel="Đã xác thực email sinh viên"
+              busy={busy}
+              onSkip={() => act(current, "skip")}
+              onLike={() => act(current, "like")}
+              onDetails={() => setDetails(current)}
+            />
+          ) : (
+            resource.data &&
+            !resource.loading &&
+            !resource.error && (
+              <div className="discovery-empty">
+                <h2>Bạn đã xem hết hồ sơ phù hợp</h2>
+                <p>Thử nới bộ lọc hoặc ghé lại sau khi có thêm hồ sơ mới.</p>
+                <div className="discovery-empty-actions">
+                  <Button variant="secondary" onClick={() => setFilters(true)}>
+                    Điều chỉnh bộ lọc
+                  </Button>
+                  <Link to="/profile">Xem hồ sơ của tôi</Link>
+                </div>
               </div>
-            </div>
-          )
+            )
+          )}
+        </div>
+        {current && (
+          <CandidatePanel person={current} remaining={remaining.length} />
         )}
       </div>
       {filters && resource.data && (
@@ -355,7 +459,7 @@ export function Discovery({
                 <BadgeCheck
                   size={18}
                   role="img"
-                  aria-label="Đã xác minh sinh viên UIT"
+                  aria-label="Đã xác thực email sinh viên"
                 />
               )}
             </div>
@@ -378,7 +482,19 @@ export function Discovery({
               )}
             </dl>
           )}
-          <div className="pilot-inline-actions">
+          <div className="modal-actions detail-decision">
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void act(details, "skip")}
+            >
+              <X size={16} aria-hidden="true" /> Bỏ qua
+            </Button>
+            <Button disabled={busy} onClick={() => void act(details, "like")}>
+              <Heart size={16} fill="currentColor" aria-hidden="true" /> Thích
+            </Button>
+          </div>
+          <div className="pilot-inline-actions detail-safety">
             <Button
               variant="ghost"
               onClick={() => {

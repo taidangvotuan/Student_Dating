@@ -33,18 +33,11 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
   let lastIncomingMessageId = "";
   try {
     await db.$transaction(async (tx) => {
-      const [settings] = await tx.$queryRaw<
-        { signups_open: boolean }[]
-      >`SELECT signups_open FROM student_private.pilot_settings WHERE singleton FOR UPDATE`;
-      await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=true WHERE singleton`;
       for (const [index, id] of ids.entries()) {
         const number = `race${id.replaceAll("-", "").slice(0, 12)}`;
         const email = `${number}@gm.uit.edu.vn`;
-        await tx.$executeRaw`INSERT INTO student_private.student_roster(student_number,email,full_name,birth_date,faculty,class_name,cohort)
-          VALUES(${number},${email},'PRIVATE LEGAL NAME','2000-01-01','Fixture faculty','Fixture class','Fixture cohort')`;
         await tx.$executeRaw`INSERT INTO auth.users(id,email,email_confirmed_at,raw_user_meta_data)
           VALUES(${id}::uuid,${email},now(),'{"fullname":"PRIVATE LEGAL NAME","birthday":"2000-01-01"}'::jsonb)`;
-        await tx.$executeRaw`INSERT INTO student_private.student_identities(student_id,student_number) VALUES(${id}::uuid,${number})`;
         await tx.$executeRaw`INSERT INTO student_private.account_controls(student_id) VALUES(${id}::uuid) ON CONFLICT DO NOTHING`;
         await tx.$executeRaw`INSERT INTO student_private.profile_settings(student_id,display_name)
           VALUES(${id}::uuid,${`Public ${index}`}) ON CONFLICT(student_id) DO UPDATE SET display_name=excluded.display_name`;
@@ -54,7 +47,6 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
         await tx.$executeRaw`UPDATE student_private.profile_settings SET approved_revision_id=${revisionId}::uuid WHERE student_id=${id}::uuid`;
         await tx.$executeRaw`UPDATE public.profiles SET visibility='CON_HOAT_DONG',faculty='Fixture faculty',cohort='Fixture cohort' WHERE student_id=${id}::uuid`;
       }
-      await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=${settings.signups_open} WHERE singleton`;
       await tx.interest.create({
         data: { id: interestId, name: `Shared ${interestId}` },
       });

@@ -267,7 +267,7 @@ describe("Notification Repository", () => {
     assert.equal(result!.status, NotificationStatus.DA_DOC);
     assert.equal(
       result!.notification.actor?.profile?.fullName,
-      "Sinh viên UIT",
+      "Sinh viên",
     );
   });
 

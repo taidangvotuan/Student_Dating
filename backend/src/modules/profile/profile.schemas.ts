@@ -19,6 +19,8 @@ export const UpdateProfileSchema = z
     privacy: PrivacySchema.optional(),
     avatarAssetId: z.string().uuid().nullable().optional(),
     gender: z.string().trim().max(50).optional(),
+    faculty: z.string().trim().max(100).optional(),
+    cohort: z.string().trim().max(50).optional(),
     bio: z
       .string()
       .trim()

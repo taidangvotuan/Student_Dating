@@ -196,7 +196,7 @@ function LikesList({ tab }: { tab: LikesTab }) {
                             <BadgeCheck
                               size={17}
                               role="img"
-                              aria-label="Đã xác minh sinh viên UIT"
+                              aria-label="Đã xác thực email sinh viên"
                             />
                           )}
                         </div>

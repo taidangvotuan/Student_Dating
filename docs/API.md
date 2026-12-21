@@ -26,7 +26,7 @@ The backend **never** handles signup or login. All user authentication is manage
 
 ### Frontend Signup Flow
 
-Students sign up with an admitted UIT roster email, `fullname` and `birthday` (`YYYY-MM-DD`), confirm the six-digit signup OTP, then call `POST /api/account/enroll` with `studentNumber`. Enrollment requires the exact verified email–MSSV mapping and age 18+ from the trusted roster. Use `GET /api/account/status` for enrollment/lifecycle/role, including deactivated users. Participant APIs and Socket.IO require current active membership. Legal name, birth date, faculty, class and cohort are read-only identity fields; request correction via `/api/account/identity-requests`. Staff invitations alone do not certify a student identity.
+Signup is open to any student email under a `.edu.vn` domain (for example `ten@gm.uit.edu.vn` or `ten@hcmut.edu.vn`). Students sign up with that email, `fullname` and `birthday` (`YYYY-MM-DD`, age 18+), and confirm the six-digit signup OTP; the confirmed `.edu.vn` email is the student verification. There is no roster, MSSV step or admin approval. Use `GET /api/account/status` for verification/lifecycle/role, including deactivated users. Participant APIs and Socket.IO require current active membership. Faculty and cohort are self-declared profile fields the student can edit.
 
 ### Authenticating API Requests
 
@@ -159,7 +159,7 @@ All `/api/profile` endpoints require `Authorization: Bearer <token>`.
 
 ### `GET /api/profile`
 
-Retrieve the authenticated user's profile. The response contains profile fields directly under `data`, including `studentId`, `fullName`, `birthDate`, and `visibility`. Joined interests are in `profileInterests[].interest`, preferences are in `searchPreference` (nullable), and account status is in `student.accountStatus`. Read MSSV enrollment through `GET /api/account/status`.
+Retrieve the authenticated user's profile. The response contains profile fields directly under `data`, including `studentId`, `fullName`, `birthDate`, and `visibility`. Joined interests are in `profileInterests[].interest`, preferences are in `searchPreference` (nullable), and account status is in `student.accountStatus`. Read email verification through `GET /api/account/status`.
 
 ---
 
@@ -263,7 +263,7 @@ Upsert the authenticated user's search preferences.
 
 ---
 
-Discovery returns eligible, published profiles. The `verified` badge reflects the student identity linked by MSSV enrollment to an active roster record matching the confirmed UIT email. The outgoing likes endpoint uses the same public profile projection and verification flag. Age, gender, faculty, cohort and selected interests are strict filters. Every selected interest must be public and active. Ranking counts shared public interests with stable student-ID tie-breaks. Hidden fields are null. Hidden ages participate only in the default 18–100 range.
+Discovery returns eligible, published profiles. The `verified` badge means the account's `.edu.vn` email is confirmed. The outgoing likes endpoint uses the same public profile projection and verification flag. Age, gender, faculty, cohort and selected interests are strict filters. Every selected interest must be public and active. Ranking counts shared public interests with stable student-ID tie-breaks. Hidden fields are null. Hidden ages participate only in the default 18–100 range.
 
 ### `GET /api/discovery/criteria`
 
@@ -804,9 +804,8 @@ Both routes require an eligible pilot account and return the same `200` payload.
 
 `id` is the caller's student/account UUID, `role` is the database-assigned role
 (`USER`, `MODERATOR` or `ADMIN`), and `emailVerified` reports the Supabase Auth
-email confirmation required for access. For MSSV enrollment, read `enrolled`
-and `identity` from `GET /api/account/status` and submit `studentNumber` to
-`POST /api/account/enroll`.
+email confirmation required for access. `GET /api/account/status` also returns
+`verified`, true once the confirmed email is a `.edu.vn` student address.
 
 `GET /api/users/pilot/operations` requires a moderator or admin and returns aggregate counts for pending and retrying match jobs and reports overdue for an initial response.
 
@@ -913,7 +912,7 @@ For an image report, `HIDE_CONTENT` removes the reported asset from public proje
 | `ReportStatus` | `CHO_DUYET`, `DANG_XU_LY`, `DA_XU_LY`, `BAC_BO` |
 
 `XAC_THUC_CHO_DUYET`, `XAC_THUC_DUYET` and `XAC_THUC_TU_CHOI` are read-only
-types for historical notification records. MSSV enrollment creates no card
+types for historical notification records. Email verification creates no card
 verification notifications.
 
 ## Account, moderation and administration additions (December 2026)
@@ -922,11 +921,9 @@ All responses use `{status:"success",data:...}`. Role checks use the database, i
 
 | Endpoint | Behavior |
 | --- | --- |
-| `GET /api/account/status` | Confirmed identity session: enrollment, role, trusted identity, deactivation, eligibility to reactivate |
-| `POST /api/account/enroll` | `{studentNumber}`; exact confirmed email/roster match, persistent unique identity |
+| `GET /api/account/status` | Confirmed session: `verified` (confirmed `.edu.vn` email), role, deactivation, eligibility to reactivate |
 | `POST /api/account/deactivate` | Hide from eligibility and disconnect sockets; preserve history |
 | `POST /api/account/reactivate` | Empty body; password reauthentication within five minutes verified against JWT AMR and Auth; sanctions cannot be bypassed |
-| `POST /api/account/identity-requests` | `{changes,reason}`; only allowed identity correction fields, one pending request |
 | `GET /api/interactions/blocks` | `{items:[{id,fullName,blockedAt}],nextCursor}`; own blocks only |
 | `DELETE /api/chat/:id` / `POST /api/chat/:id/restore` | Hide/restore for caller only; history remains readable |
 | `GET /api/chat/hidden` | Same `{conversations,nextCursor}` shape; cursor invalidated on hide/restore |
@@ -938,17 +935,15 @@ All responses use `{status:"success",data:...}`. Role checks use the database, i
 | `POST /api/moderation/profiles/:id/review` | `{version,decision:"APPROVED"|"REJECTED",reason}`; stale version returns409 |
 | `POST /api/reports/:id/claim` | Claim before full report/evidence access |
 | `PATCH /api/reports/:id/status` | `version` is exact previous `updatedAt` ISO value; resolved report needs action WARN/HIDE_CONTENT/SUSPEND/BAN/CLOSE; SUSPEND needs future `endsAt` |
-| `GET /api/admin/accounts` | Admin-only account list; role changes via `PUT /:id/role {role,reason}` |
+| `GET /api/admin/accounts?email=` | Admin-only account list. Emails are masked (`a***@gm.uit.edu.vn`) and no names are returned; an exact `email` search shows that one address in full. Role changes via `PUT /:id/role {role,reason}` |
 | `POST /api/admin/accounts/:id/restore` | Revoke active sanctions with audit; self-deactivation remains separate |
 | `POST /api/admin/accounts/:id/restore-profile` | Remove moderation hide with reason/audit |
-| `GET /api/admin/roster` / `POST /api/admin/roster/import` | CSV `{csv,dryRun}`; max5000 rows, row errors, linked identity cannot be overwritten |
 | `GET/POST/PATCH /api/admin/interests` | Catalog CRUD/activation; groups via `/interest-groups` |
-| `GET/PUT /api/admin/settings` | Versioned signup/email-domain/community rules settings |
+| `GET/PUT /api/admin/settings` | Versioned community rules and AI moderation settings |
 | `GET/POST /api/admin/semesters` | Semester dates; end must follow start |
-| `GET /api/admin/identity-requests` / `POST /:id/review` | Audited trusted identity corrections |
 | `POST /api/admin/reports/:id/assign` / `POST /api/admin/profiles/:id/assign` | Explicit reviewer assignment `{reviewerId,reason}` |
 | `GET /api/admin/analytics` / `GET /api/admin/analytics/export` | Ten reports; CSV safe against formula injection |
 
-Discovery criteria also accept `preferredCohort` and `interestIds` (max20 unique UUIDs). Chat detail includes the caller's `lastReadMessageId` and the peer's `otherLastReadAt` and `otherLastReadMessageId`. Both peer fields are null when communication is inactive. All public names come from the public projection, never the legal roster name. New messages or reconnection reveal hidden conversations. Read receipts, sends and recalls cannot notify an inactive/blocked relationship.
+Discovery criteria also accept `preferredCohort` and `interestIds` (max20 unique UUIDs). Chat detail includes the caller's `lastReadMessageId` and the peer's `otherLastReadAt` and `otherLastReadMessageId`. Both peer fields are null when communication is inactive. All public names come from the public projection, never the legal name. New messages or reconnection reveal hidden conversations. Read receipts, sends and recalls cannot notify an inactive/blocked relationship.
 
-Analytics filters: `from`, `to` (inclusive calendar dates in Asia/Ho_Chi_Minh), `faculty`, `className`, `cohort`, `accountStatus`, `semesterId`. Response includes `coverageStart`, `asOf`, definitions, summary and ten report groups. Immutable events preserve likes/matches after unmatch; rematches are distinct. Historical metrics before `coverageStart` are unavailable. Profile/interest reports describe current state of accounts registered in the selected period.
+Analytics filters: `from`, `to` (inclusive calendar dates in Asia/Ho_Chi_Minh), `faculty`, `cohort`, `accountStatus`, `semesterId`. Response includes `coverageStart`, `asOf`, definitions, summary and ten report groups. Reports are aggregates only: activity events store no pair of student IDs, so no report can show who liked, matched or talked with whom. Pair metrics (first matches, reconnections, conversations) count each pair once. Immutable events preserve likes/matches after unmatch; rematches are distinct. Historical metrics before `coverageStart` are unavailable. Profile/interest reports describe current state of accounts registered in the selected period.

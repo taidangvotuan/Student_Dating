@@ -147,7 +147,7 @@
     min-height: 48px;
     gap: 8px;
     padding-inline: 16px;
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .pilot-account-role {
@@ -544,7 +544,7 @@
 
 .pilot-notification-meta {
   color: #555950;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -577,7 +577,7 @@
 
   .pilot-shell .main-nav .nav-item {
     min-width: 0;
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
   }
 
   .pilot-shell .main-nav .nav-item span {

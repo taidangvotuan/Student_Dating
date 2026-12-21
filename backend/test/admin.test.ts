@@ -1,30 +1,35 @@
 import { describe,it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PrismaClient } from '@prisma/client';
-import { parseCsv,validateRosterCsv,analyticsCsv } from '../src/modules/admin/admin.csv.js';
-import { createAdminRepository } from '../src/modules/admin/admin.repository.js';
+import { analyticsCsv } from '../src/modules/admin/admin.csv.js';
+import { createAdminRepository,maskEmail } from '../src/modules/admin/admin.repository.js';
 import { createModerationRepository } from '../src/modules/admin/admin.moderation.js';
 import { expireSuspensions } from '../src/modules/admin/admin.worker.js';
 import { AppError } from '../src/shared/errors/AppError.js';
 const actor='00000000-0000-4000-8000-000000000001';
 const target='00000000-0000-4000-8000-000000000002';
-const header='studentNumber,email,fullName,birthDate,faculty,className,cohort';
-const row='22520001,22520001@gm.uit.edu.vn,Student Test,2000-01-01,CS,CS01,2022';
 describe('Administrative input and exports',()=>{
- it('parses quoted commas, multiline cells, escaped quotes and CRLF',()=>{
-  assert.deepEqual(parseCsv('a,b\r\n"A,B","line1\nline2 ""quoted"""\r\n'),[['a','b'],['A,B','line1\nline2 "quoted"']]);
-  assert.throws(()=>parseCsv('"not closed'));assert.throws(()=>parseCsv('"closed"garbage'));
- });
- it('validates normalized identities, duplicates and exact CSV headers',()=>{
-  assert.equal(validateRosterCsv(header+'\n'+row).errors.length,0);
-  assert.equal(validateRosterCsv(header+'\n'+row+'\n'+row).errors.length,1);
-  assert.ok(validateRosterCsv(header+'\n'+row.replace('@gm.uit.edu.vn','@example.com')).errors.length);
-  assert.ok(validateRosterCsv(header+'\n'+row.replace('22520001,','bad space,')).errors.length);
-  assert.ok(validateRosterCsv(header+',extra\n'+row+',x').errors.length);
- });
  it('neutralizes spreadsheet formulas and preserves quotes/unicode',()=>{
   const csv=analyticsCsv([{key:'test',title:'Thử',rows:[{value:' =HYPERLINK("x")',normal:'Sinh viên'}]}]);
   assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\' =HYPERLINK(""x"")"'));assert.ok(csv.includes('Sinh viên'));
+ });
+});
+describe('Account privacy',()=>{
+ it('masks addresses so the account list does not reveal who uses the app',()=>{
+  assert.equal(maskEmail('nguyen.van.a@gm.uit.edu.vn'),'n***@gm.uit.edu.vn');
+  assert.equal(maskEmail('b@hcmut.edu.vn'),'b***@hcmut.edu.vn');
+  assert.equal(maskEmail('broken'),'***');
+ });
+ it('lists accounts without names and masks every address unless one exact address is searched',async()=>{
+  const queries:string[]=[];
+  const row={id:target,email:'student.one@gm.uit.edu.vn',role:'USER',accountStatus:'HOAT_DONG',deactivatedAt:null,moderationHidden:false};
+  const db={async $queryRaw(parts:TemplateStringsArray){const sql=parts.join('?');queries.push(sql);return sql.includes('count(*)')?[{total:1}]:[row];}} as unknown as PrismaClient;
+  const listed=await createAdminRepository(db).accounts({limit:50,offset:0});
+  assert.equal(listed.items[0].email,'s***@gm.uit.edu.vn');
+  assert.equal('fullName' in listed.items[0],false);
+  assert.ok(!queries[0].includes('full_name'));
+  const found=await createAdminRepository(db).accounts({limit:50,offset:0,email:'student.one@gm.uit.edu.vn'});
+  assert.equal(found.items[0].email,'student.one@gm.uit.edu.vn');
  });
 });
 describe('Admin transaction guards',()=>{

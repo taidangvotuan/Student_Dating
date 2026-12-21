@@ -70,12 +70,17 @@ describe('Profile Module', () => {
       assert.equal(result.success, false);
     });
 
+    it('accepts self-declared faculty and cohort', () => {
+      assert.equal(
+        UpdateProfileSchema.safeParse({ faculty: 'Khoa học Máy tính', cohort: '2023' }).success,
+        true
+      );
+    });
+
     it('rejects all trusted identity and moderation fields', () => {
       for (const field of [
         'fullName',
         'birthDate',
-        'faculty',
-        'cohort',
         'studentNumber',
         'approvedRevisionId',
         'moderationHidden',
@@ -180,7 +185,6 @@ describe('Profile Module', () => {
         displayName: 'Nickname',
         phone: null,
         privacy: {},
-        identity: null,
         approvedRevision: {
           id: 'approved',
           bio: 'Approved public bio',

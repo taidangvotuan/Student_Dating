@@ -5,14 +5,14 @@
 - Dùng **Supabase project mới, riêng biệt**, không dùng database sản xuất hoặc dữ liệu sinh viên thật để nghiệm thu.
 - Frontend React/Vite, API Node và Redis-compatible Key Value được khai báo trong `render.yaml`. Blueprint chưa tạo tài nguyên cho đến khi được chạy trong tài khoản Render.
 - Bộ seed tự động chỉ chạy trên database loopback rỗng và yêu cầu `PILOT_E2E_DISPOSABLE=1`. Không dùng seed đó trên staging.
-- MSSV/email phải khớp roster được quản trị viên nhập. Nhân sự nghiệp vụ có thể dùng invitation riêng. Giữ tài khoản và audit; dùng deactivate/reactivate, không hard delete.
+- Đăng ký mở cho mọi email sinh viên `.edu.vn`, xác thực bằng mã OTP 6 số; không có roster/MSSV hay bước admin duyệt. Tài khoản quản trị cũng phải dùng email `.edu.vn`. Giữ tài khoản và audit; dùng deactivate/reactivate, không hard delete.
 
 ## Thiết lập Supabase
 
 1. Tạo project staging trong tài khoản được chọn; lưu credentials trong secret manager/Render Dashboard. Không đưa service-role key vào frontend, Git hoặc chat.
 2. Link đúng project bằng Supabase CLI và xem trước migration trước khi áp dụng. Thư mục làm việc là `backend`. Các migration trong `supabase/migrations` là nguồn schema; **không chạy `prisma db push` hoặc `prisma migrate dev` trên staging**.
 3. Cài toàn bộ migration theo thứ tự. Khi nâng cấp database cũ, xác minh bảng lịch sử migration trước: file role hook đã đổi từ timestamp trùng `20261105010000` sang `20261105010100`. Không chạy lại hook/schema theo phỏng đoán; đối chiếu function đang có và lịch sử SQL.
-4. Auth: chỉ bật email/password; email confirmation bắt buộc; OTP dài 6 chữ số, hết hạn 600 giây. Cài nội dung `backend/supabase/templates/confirmation.html` vào Confirmation email template và `backend/supabase/templates/recovery.html` vào Reset password template (subject: `Mã đặt lại mật khẩu Student Dating UIT`). Recovery gửi mã qua `resetPasswordForEmail`, xác minh bằng `verifyOtp` với `type: "recovery"`, rồi mới hiện form mật khẩu mới. Bật Custom Access Token hook trỏ `public.custom_access_token_hook`.
+4. Auth: chỉ bật email/password; email confirmation bắt buộc; OTP dài 6 chữ số, hết hạn 600 giây. Cài nội dung `backend/supabase/templates/confirmation.html` vào Confirmation email template và `backend/supabase/templates/recovery.html` vào Reset password template (subject: `Mã đặt lại mật khẩu Student Dating`). Recovery gửi mã qua `resetPasswordForEmail`, xác minh bằng `verifyOtp` với `type: "recovery"`, rồi mới hiện form mật khẩu mới. Bật Custom Access Token hook trỏ `public.custom_access_token_hook`.
 5. Cấu hình SMTP thật trên Supabase Dashboard, rồi kiểm tra thư đến inbox UIT được phép. Local dùng Mailpit chỉ chứng minh luồng local, không chứng minh khả năng giao thư SMTP thật.
 6. Đặt Auth Site URL bằng URL frontend HTTPS thực tế. Cho phép redirect chính xác `/login` và `/reset-password` trên domain đó.
 7. Migration tạo bucket `media-content` **private**, tối đa 5 MB, JPEG/PNG/WebP. Không thêm policy đọc công khai hoặc upload trực tiếp. API cấp signed URL, finalize kiểm tra bytes, quyền đọc được kiểm tra trước mỗi URL (hiệu lực 60 giây).
@@ -21,12 +21,11 @@
 
 Thao tác một lần trong SQL Editor của **project staging đã xác nhận đúng**:
 
-1. Thêm email UIT của quản trị viên vào `student_private.pilot_invitations`; mở `pilot_settings.signups_open` tạm thời.
-2. Chủ email đăng ký qua giao diện và xác thực OTP.
-3. Trong transaction, khóa hàng `students` và `user_roles` của đúng `auth.users.id` đã xác thực; đổi role thành `ADMIN`; ghi `student_private.audit_events` action `ADMIN_BOOTSTRAPPED` với subject là UUID đó và lý do triển khai. Đóng signup nếu chưa nhập roster.
-4. Đăng nhập lại; kiểm tra `/api/account/status` trả role `ADMIN`, emailVerified=true. Nhập roster CSV bằng màn hình quản trị: dry-run trước, xử lý lỗi theo dòng, rồi import. Roster đã liên kết cần đi qua identity correction, không overwrite identity bằng import.
+1. Chủ email `.edu.vn` của quản trị viên đăng ký qua giao diện và xác thực OTP.
+2. Trong transaction, khóa hàng `students` và `user_roles` của đúng `auth.users.id` đã xác thực; đổi role thành `ADMIN`; ghi `student_private.audit_events` action `ADMIN_BOOTSTRAPPED` với subject là UUID đó và lý do triển khai.
+3. Đăng nhập lại; kiểm tra `/api/account/status` trả role `ADMIN`, emailVerified=true.
 
-CSV header: `studentNumber,email,fullName,birthDate,faculty,className,cohort`. Ngày sinh `YYYY-MM-DD`; chỉ 18+ được enrollment. Bật signup sau khi roster, SMTP và rule đã sẵn sàng. Tạo ít nhất hai admin trước khi bàn giao vận hành; hệ thống ngăn thu hồi/ngưng admin hoạt động cuối cùng.
+Chỉ công bố link đăng ký sau khi SMTP và quy tắc cộng đồng đã sẵn sàng. Tạo ít nhất hai admin trước khi bàn giao vận hành; hệ thống ngăn thu hồi/ngưng admin hoạt động cuối cùng.
 
 ## Triển khai Render
 
@@ -40,9 +39,9 @@ Blueprint theo [Render YAML reference](https://render.com/docs/blueprint-spec); 
 
 ## Nghiệm thu và phục hồi
 
-- Dùng bốn tài khoản tổng hợp A/B/MODERATOR/ADMIN mới, A/B đã enrollment nhưng hồ sơ BI_AN, không có match/chat/report. Truyền `PILOT_E2E_LIVE=1`, `PILOT_E2E_WEB_URL`, `PILOT_E2E_API_URL`, `PILOT_E2E_{A,B,MODERATOR,ADMIN}_{EMAIL,PASSWORD}` qua môi trường an toàn; chạy `npm exec -- playwright test --config=playwright.live.config.ts` từ `frontend`.
+- Dùng bốn tài khoản tổng hợp A/B/MODERATOR/ADMIN mới, A/B đã xác thực email `.edu.vn` nhưng hồ sơ BI_AN, không có match/chat/report. Truyền `PILOT_E2E_LIVE=1`, `PILOT_E2E_WEB_URL`, `PILOT_E2E_API_URL`, `PILOT_E2E_{A,B,MODERATOR,ADMIN}_{EMAIL,PASSWORD}` qua môi trường an toàn; chạy `npm exec -- playwright test --config=playwright.live.config.ts` từ `frontend`.
 - Bộ browser này thay đổi dữ liệu; không chạy trên tài khoản người tham gia thật. Không dùng fixture cũ có unread notification/report để chạy lại; tạo bộ dữ liệu nghiệm thu riêng mới.
-- Xác minh riêng SMTP: signup OTP đúng/sai/hết hạn/resend, password recovery, email trường và mapping MSSV. Kiểm tra mobile, hai trình duyệt, mất/kết nối lại Socket.IO, refresh deep-link chat.
+- Xác minh riêng SMTP: signup OTP đúng/sai/hết hạn/resend, password recovery, từ chối email không phải `.edu.vn`. Kiểm tra mobile, hai trình duyệt, mất/kết nối lại Socket.IO, refresh deep-link chat.
 - Nghiệm thu nghiệp vụ: profile/ảnh chờ duyệt; reject giữ bản duyệt; không lộ identity; thích một phía không báo; hai phía tạo một chat; unmatch + hai likes mới dùng lại chat; block/unblock không tự rematch; hide chỉ ảnh hưởng một bên; report snapshot còn sau recall; claim/scope và revoke role; suspension tự hết hạn; 10 báo cáo và CSV.
 - Trước nâng cấp có dữ liệu thật: backup/snapshot, dry-run trên bản sao. Rollback ứng dụng về bản đã kiểm chứng; không chạy SQL down xóa dữ liệu. Nếu có lỗi quyền/identity: đóng signup, ẩn discovery qua quản trị, giữ audit, sửa migration tiến tới và chạy lại checks.
 - Chỉ ghi staging **PASS** khi có URL, thời điểm, migration version và kết quả browser/SMTP thực tế. Chưa có tài khoản/project access thì staging là **chưa xác minh**, không suy từ kết quả local.

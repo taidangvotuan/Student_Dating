@@ -88,12 +88,6 @@ const STUDENTS = [
   { key: 'minhchau', name: 'Hồ Minh Châu', gender: 'Khác', faculty: 'KHMT', cohort: '2023', birth: '2005-09-09', goal: 'Bạn bè', bio: 'Thích vẽ, viết truyện ngắn và làm game indie. Đang tìm bạn cùng tham gia game jam.', interests: ['Sáng tạo nội dung', 'Gaming', 'Văn học', 'Phát triển phần mềm'], state: 'hidden' },
   { key: 'huuphuc', name: 'Nguyễn Hữu Phúc', gender: 'Nam', faculty: 'KHMT', cohort: '2022', birth: '2004-10-10', goal: 'Tìm hiểu nghiêm túc', bio: 'Thích chạy bộ, đọc sách tài chính và nấu ăn healthy. Tìm người cùng đi chợ cuối tuần.', interests: ['Chạy bộ', 'Nấu ăn', 'Sức khỏe tinh thần', 'Văn học'], state: 'pending-new', noAvatar: true },
 ];
-// Roster rows for students who have not signed up yet.
-const UNREGISTERED = [
-  { name: 'Phạm Thị Hồng Nhung', faculty: 'HTTT', cohort: '2025', birth: '2007-03-14' },
-  { name: 'Lê Hoàng Long', faculty: 'KHMT', cohort: '2025', birth: '2007-06-02' },
-  { name: 'Trần Bảo Châu', faculty: 'KTPM', cohort: '2024', birth: '2006-01-25' },
-];
 const FIXTURE_PROFILES = {
   A: { gender: 'Nam', goal: 'Tìm hiểu nghiêm túc', bio: 'Tài khoản demo A. Thích bóng rổ, cà phê và mấy buổi hội sách cuối tuần.', interests: ['Bóng rổ', 'Phát triển phần mềm', 'Văn học'] },
   B: { gender: 'Nữ', goal: 'Bạn bè', bio: 'Tài khoản demo B. Đang ôn IELTS, thích phượt và chụp ảnh phong cảnh.', interests: ['Ngoại ngữ', 'Phượt xe máy/ô tô', 'Nhiếp ảnh'] },
@@ -168,10 +162,6 @@ const REPORTS = [
   { reporter: 'khanhlinh', reported: 'thanhdat', category: 'LUA_DAO', note: 'Liên tục xin số điện thoại và mời tham gia nhóm đầu tư lãi 30%/tháng, đòi chuyển tiền giữ chỗ.', context: 'last-message', assignTo: 'MODERATOR', daysAgo: 4.5 },
   { reporter: 'phuongthao', reported: 'anhtuan', category: 'GIA_MAO', note: 'Ảnh đại diện hình như lấy từ trên mạng, không phải bạn ấy.', context: 'profile', daysAgo: 1 },
   { reporter: 'thaovy', reported: 'tuankiet', category: 'KHAC', note: 'Mình nghĩ tài khoản này dùng tên giả.', context: 'profile', daysAgo: 0.5 },
-];
-const IDENTITY_REQUESTS = [
-  { student: 'hoaithuong', changes: { birthDate: '2006-05-03' }, reason: 'Ngày sinh trong danh sách bị nhầm thành 30/05, đúng là 03/05/2006.' },
-  { student: 'ngoctram', changes: { className: 'HTTT2021.1' }, reason: 'Mình đã chuyển lớp sinh hoạt từ học kỳ trước.' },
 ];
 
 // ---------------------------------------------------------------- helpers
@@ -283,19 +273,24 @@ async function setInterests(tx, studentId, names, interestIds) {
 }
 
 // ---------------------------------------------------------------- seeding
-let signupsOpened = false;
 try {
+  const fixtureEmails = {
+    A: 'local-student-a@gm.uit.edu.vn',
+    B: 'local-student-b@gm.uit.edu.vn',
+    MODERATOR: 'local-moderator@gm.uit.edu.vn',
+    ADMIN: 'local-admin@gm.uit.edu.vn',
+  };
   const fixtures = new Map(
     (await prisma.$queryRaw`
-      SELECT student_number, student_id::text FROM student_private.student_identities
-      WHERE student_number IN ('FIXTURE_A','FIXTURE_B','FIXTURE_MODERATOR','FIXTURE_ADMIN')
-    `).map((row) => [row.student_number.replace('FIXTURE_', ''), row.student_id])
+      SELECT lower(email) AS email, id::text AS student_id FROM auth.users
+      WHERE lower(email) IN (${fixtureEmails.A},${fixtureEmails.B},${fixtureEmails.MODERATOR},${fixtureEmails.ADMIN})
+    `).map((row) => [Object.keys(fixtureEmails).find((key) => fixtureEmails[key] === row.email), row.student_id])
   );
   if (fixtures.size !== 4) {
     throw new Error('Run seed-live-pilot.mjs first: the four local demo accounts are missing.');
   }
   const [{ existing }] = await prisma.$queryRaw`
-    SELECT count(*)::int AS existing FROM student_private.student_roster WHERE student_number LIKE 'DEMO%'`;
+    SELECT count(*)::int AS existing FROM auth.users WHERE email LIKE 'demo.%@gm.uit.edu.vn'`;
   if (existing !== 0) {
     throw new Error('Demo data already exists. Run `npx supabase@3 db reset`, then both seed scripts again.');
   }
@@ -321,29 +316,12 @@ try {
     }
   });
 
-  // Roster rows for every demo student, plus a few who have not signed up.
-  const roster = [...STUDENTS, ...UNREGISTERED].map((student, index) => {
-    const number = `DEMO${student.cohort.slice(2)}52${String(index + 1).padStart(4, '0')}`;
-    return {
-      ...student,
-      studentNumber: number,
-      email: student.key ? `demo.${student.key}@gm.uit.edu.vn` : `${number.toLowerCase()}@gm.uit.edu.vn`,
-      className: `${student.faculty}${student.cohort}.${(index % 3) + 1}`,
-    };
-  });
-  await prisma.$transaction(async (tx) => {
-    for (const row of roster) {
-      await tx.$executeRaw`INSERT INTO student_private.student_roster
-        (student_number,email,full_name,birth_date,faculty,class_name,cohort)
-        VALUES(${row.studentNumber},${row.email},${row.name},${row.birth}::date,${FACULTY[row.faculty]},${row.className},${row.cohort})`;
-    }
-    await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open = true WHERE singleton`;
-  });
-  signupsOpened = true;
+  // Signup is open to *.edu.vn addresses: every demo student simply registers.
+  const roster = STUDENTS.map((student) => ({ ...student, email: `demo.${student.key}@gm.uit.edu.vn` }));
 
   // Accounts and profiles.
   const ids = new Map([['A', fixtures.get('A')], ['B', fixtures.get('B')]]);
-  const registered = roster.filter((row) => row.key);
+  const registered = roster;
   for (const [index, student] of registered.entries()) {
     const { data, error } = await supabase.auth.admin.createUser({
       email: student.email,
@@ -365,13 +343,12 @@ try {
     const joined = daysAgo(30 - index);
     const state = student.state ?? 'published';
     await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`INSERT INTO student_private.student_identities(student_id,student_number,verified_at)
-        VALUES(${studentId}::uuid,${student.studentNumber},${joined})`;
-      await tx.$executeRaw`INSERT INTO student_private.account_controls(student_id,deactivated_at)
-        VALUES(${studentId}::uuid,${state === 'deactivated' ? daysAgo(5) : null})`;
+      if (state === 'deactivated')
+        await tx.$executeRaw`UPDATE student_private.account_controls SET deactivated_at=${daysAgo(5)}
+          WHERE student_id=${studentId}::uuid`;
       const privacy = { age: !student.hideAge, gender: true, faculty: true, cohort: true, interests: true, connectionGoal: true };
-      await tx.$executeRaw`INSERT INTO student_private.profile_settings(student_id,display_name,privacy)
-        VALUES(${studentId}::uuid,${student.name.split(' ').slice(-2).join(' ')},${JSON.stringify(privacy)}::jsonb)`;
+      await tx.$executeRaw`UPDATE student_private.profile_settings SET display_name=${student.name.split(' ').slice(-2).join(' ')},
+        privacy=${JSON.stringify(privacy)}::jsonb WHERE student_id=${studentId}::uuid`;
       await tx.$executeRaw`UPDATE public.profiles SET connection_goal=${student.goal},
         visibility=${state === 'hidden' ? 'BI_AN' : 'CON_HOAT_DONG'}::public."ProfileVisibility"
         WHERE student_id=${studentId}::uuid`;
@@ -394,8 +371,6 @@ try {
   for (const [key, profile] of Object.entries(FIXTURE_PROFILES)) {
     const studentId = ids.get(key);
     await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`UPDATE student_private.student_roster SET faculty=${FACULTY.KTPM},class_name='KTPM2022.1'
-        WHERE student_number=${`FIXTURE_${key}`}`;
       await tx.$executeRaw`UPDATE public.profiles SET gender=${profile.gender},connection_goal=${profile.goal},
         faculty=${FACULTY.KTPM},visibility='CON_HOAT_DONG'::public."ProfileVisibility" WHERE student_id=${studentId}::uuid`;
       await setInterests(tx, studentId, profile.interests, interestIds);
@@ -408,8 +383,6 @@ try {
       });
     });
   }
-  await prisma.$executeRaw`UPDATE student_private.pilot_settings SET signups_open = false WHERE singleton`;
-  signupsOpened = false;
 
   // Social graph, chats, notifications, reports and moderation work.
   const id = (key) => {
@@ -551,20 +524,9 @@ try {
     await tx.$executeRaw`INSERT INTO student_private.audit_events(actor_id,subject_id,action,details)
       VALUES(${adminId}::uuid,${giahuy}::uuid,'PROFILE_ASSIGNED',
         ${JSON.stringify({ id: pending.id, reviewerId: moderatorId, reason: 'Phân công duyệt hồ sơ cập nhật' })}::jsonb)`;
-
-    for (const request of IDENTITY_REQUESTS) {
-      await tx.$executeRaw`INSERT INTO student_private.identity_requests(student_id,changes,reason,created_at)
-        VALUES(${id(request.student)}::uuid,${JSON.stringify(request.changes)}::jsonb,${request.reason},${daysAgo(2)})`;
-    }
   }, { timeout: 60_000 });
 
   console.log(`Demo data ready: ${registered.length} students, ${MATCHES.length} matches, ${REPORTS.length} reports.`);
 } finally {
-  try {
-    if (signupsOpened) {
-      await prisma.$executeRaw`UPDATE student_private.pilot_settings SET signups_open = false WHERE singleton`;
-    }
-  } finally {
-    await prisma.$disconnect();
-  }
+  await prisma.$disconnect();
 }

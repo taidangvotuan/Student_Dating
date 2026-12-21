@@ -32,21 +32,13 @@ test('A send blocked behind deactivation rechecks the committed lifecycle state'
   let blockerPid = 0;
   try {
     const conversationId = await db.$transaction(async (tx) => {
-      const [settings] = await tx.$queryRaw<
-        { signups_open: boolean }[]
-      >`SELECT signups_open FROM student_private.pilot_settings WHERE singleton FOR UPDATE`;
-      await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=true WHERE singleton`;
       for (const id of ids) {
         const number = `lock${id.replaceAll('-', '').slice(0, 14)}`;
         const email = `${number}@gm.uit.edu.vn`;
-        await tx.$executeRaw`INSERT INTO student_private.student_roster(student_number,email,full_name,birth_date,faculty,class_name,cohort)
-          VALUES(${number},${email},'Synthetic lifecycle race','2000-01-01','Fixture','Fixture','Fixture')`;
         await tx.$executeRaw`INSERT INTO auth.users(id,email,email_confirmed_at,raw_user_meta_data)
           VALUES(${id}::uuid,${email},now(),'{"fullname":"Synthetic lifecycle race","birthday":"2000-01-01"}'::jsonb)`;
-        await tx.$executeRaw`INSERT INTO student_private.student_identities(student_id,student_number) VALUES(${id}::uuid,${number})`;
-        await tx.$executeRaw`INSERT INTO student_private.account_controls(student_id) VALUES(${id}::uuid)`;
+        await tx.$executeRaw`INSERT INTO student_private.account_controls(student_id) VALUES(${id}::uuid) ON CONFLICT DO NOTHING`;
       }
-      await tx.$executeRaw`UPDATE student_private.pilot_settings SET signups_open=${settings.signups_open} WHERE singleton`;
       const match = await tx.match.create({
         data: { studentAId: sender, studentBId: recipient },
       });

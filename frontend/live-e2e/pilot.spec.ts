@@ -76,7 +76,7 @@ async function signIn(
     );
   }
   try {
-    await page.getByLabel("Email UIT").fill(fixture.email);
+    await page.getByLabel("Email sinh viên (.edu.vn)").fill(fixture.email);
     await page.getByLabel("Mật khẩu").fill(fixture.password);
   } catch {
     throw new Error(`Could not fill the staging ${role} login form.`);
@@ -107,11 +107,11 @@ async function signIn(
   });
   expect(account.status).toBe(200);
   const body = (await account.json()) as {
-    data: { id: string; role: Role; emailVerified: boolean; enrolled: boolean };
+    data: { id: string; role: Role; emailVerified: boolean; verified: boolean };
   };
   expect(body.data.role).toBe(role);
   expect(body.data.emailVerified).toBe(true);
-  expect(body.data.enrolled).toBe(true);
+  expect(body.data.verified).toBe(true);
   return {
     id: body.data.id,
     call(path: string, options: { method?: string; body?: object } = {}) {
@@ -131,10 +131,8 @@ async function signIn(
 
 async function publishProfile(page: Page, name: string) {
   await mainNav(page, "Hồ sơ").click();
-  await expect(page.getByLabel("Ngày sinh")).toHaveAttribute("readonly", "");
   const hidden = page.getByRole("checkbox", { name: "Ẩn hồ sơ khỏi Khám phá" });
   await expect(hidden).toBeChecked();
-  await expect(page.getByLabel("Họ và tên")).toHaveAttribute("readonly", "");
   await page.getByLabel("Tên hiển thị").fill(name);
   await page.getByLabel("Giới thiệu bản thân").fill(`Kết nối cùng ${name}`);
   await hidden.uncheck();
@@ -337,7 +335,10 @@ test("UIT pilot journey on real auth, API, database and realtime", async ({
         b.getByRole("heading", { name: new RegExp(nameA) }),
       ).toBeVisible();
       await expect(
-        a.getByRole("img", { name: "Đã xác minh sinh viên UIT", exact: true }),
+        a.getByRole("img", {
+          name: "Đã xác thực email sinh viên",
+          exact: true,
+        }),
       ).toBeVisible();
       const likeB = a.getByRole("button", {
         name: `Thích ${nameB}`,

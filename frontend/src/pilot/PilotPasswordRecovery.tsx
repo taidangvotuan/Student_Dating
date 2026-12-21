@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Button, Field } from "../components/ui";
-import { isUitEmail } from "./api";
+import { isEduEmail } from "./api";
 import { AuthAlert } from "./AuthAlert";
 import { OtpResendButton, useOtpCooldown } from "./OtpResend";
 import { usePilot } from "./PilotProvider";
@@ -75,8 +75,8 @@ export function PilotPasswordRecovery() {
   }, [callbackError, clearRecovery]);
 
   function enterCode() {
-    if (!isUitEmail(address)) {
-      setError("Vui lòng nhập email UIT của tài khoản.");
+    if (!isEduEmail(address)) {
+      setError("Vui lòng nhập email sinh viên của tài khoản.");
       return;
     }
     clearRecovery();
@@ -89,8 +89,8 @@ export function PilotPasswordRecovery() {
 
   async function sendCode() {
     if (busy || cooldown.isCoolingDown()) return;
-    if (!isUitEmail(address)) {
-      setError("Vui lòng nhập email UIT của tài khoản.");
+    if (!isEduEmail(address)) {
+      setError("Vui lòng nhập email sinh viên của tài khoản.");
       return;
     }
     clearRecovery();
@@ -120,7 +120,7 @@ export function PilotPasswordRecovery() {
       setCode("");
       setStage("code");
       setNotice(
-        "Mã khôi phục 6 chữ số đã được gửi nếu email hợp lệ. Kiểm tra hộp thư UIT hoặc thư rác (mã có hiệu lực 10 phút).",
+        "Mã khôi phục 6 chữ số đã được gửi nếu email hợp lệ. Kiểm tra hộp thư trường hoặc thư rác (mã có hiệu lực 10 phút).",
       );
     } catch {
       setError("Không kết nối được với dịch vụ gửi mã. Vui lòng thử lại.");
@@ -130,8 +130,8 @@ export function PilotPasswordRecovery() {
   }
 
   async function verifyCode() {
-    if (!isUitEmail(address) || !/^\d{6}$/.test(code.trim())) {
-      setCodeError("Nhập email UIT và mã khôi phục gồm 6 chữ số.");
+    if (!isEduEmail(address) || !/^\d{6}$/.test(code.trim())) {
+      setCodeError("Nhập email sinh viên và mã khôi phục gồm 6 chữ số.");
       return;
     }
     setBusy("verify");
@@ -299,12 +299,12 @@ export function PilotPasswordRecovery() {
             <>
               {stage === "request" && (
                 <p>
-                  Nhập email UIT để nhận mã 6 chữ số. Nếu tải lại trang sau khi
+                  Nhập email sinh viên để nhận mã 6 chữ số. Nếu tải lại trang sau khi
                   xác minh, hãy gửi mã mới vì mã cũ đã được dùng.
                 </p>
               )}
               <Field
-                label="Email UIT"
+                label="Email sinh viên (.edu.vn)"
                 type="email"
                 autoComplete="username"
                 value={email}

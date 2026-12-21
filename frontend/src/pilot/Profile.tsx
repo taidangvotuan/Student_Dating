@@ -1,3 +1,14 @@
+import {
+  BadgeCheck,
+  CalendarDays,
+  Eye,
+  EyeOff,
+  GraduationCap,
+  Mail,
+  Search,
+  Target,
+  UserRound,
+} from "lucide-react";
 import { useCallback, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { z } from "zod";
@@ -51,8 +62,8 @@ const pilotFolioStyles = `
   }
   .pilot-folio-subhead {
     margin: 0;
-    font-family: var(--font-display);
-    font-size: 22px;
+    font-family: var(--font-ui);
+    font-size: var(--type-section, 20px);
     font-weight: 600;
     letter-spacing: -0.015em;
     line-height: 1.2;
@@ -113,6 +124,8 @@ function ProfileForm({
     displayName: profile.displayName || profile.fullName,
     phone: profile.phone,
     gender: profile.gender,
+    faculty: profile.faculty,
+    cohort: profile.cohort,
     bio: profile.pendingRevision?.bio ?? profile.bio,
     connectionGoal: profile.connectionGoal,
     visibility: profile.visibility === "BI_AN" ? "BI_AN" : "CON_HOAT_DONG",
@@ -130,9 +143,7 @@ function ProfileForm({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [identityField, setIdentityField] = useState("fullName");
-  const [identityValue, setIdentityValue] = useState("");
-  const [identityReason, setIdentityReason] = useState("");
+  const [interestFilter, setInterestFilter] = useState("");
 
   async function upload(file: File | undefined) {
     if (!file) return;
@@ -216,28 +227,6 @@ function ProfileForm({
     }
   }
 
-  async function requestIdentity(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await request("/account/identity-requests", acknowledgement, {
-        method: "POST",
-        body: {
-          changes: { [identityField]: identityValue.trim() },
-          reason: identityReason.trim(),
-        },
-      });
-      setNotice("Đã gửi đề nghị cập nhật thông tin sinh viên.");
-      setIdentityValue("");
-      setIdentityReason("");
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const sectionStyle = {
     borderTop: "1px solid #e6e0d5",
     paddingTop: "24px",
@@ -253,16 +242,29 @@ function ProfileForm({
     minWidth: 0,
   } as const;
 
+  const selectedInterests = interests.filter((item) =>
+    selected.includes(item.id),
+  );
+  const query = interestFilter.trim().toLowerCase();
+  const catalog = query
+    ? interests.filter((item) => item.name.toLowerCase().includes(query))
+    : interests;
+  const age = ageFrom(profile.birthDate);
+  const previewAvatar =
+    assetId ??
+    (profile.pendingRevision?.avatarModerationHidden
+      ? null
+      : profile.pendingRevision?.avatarAssetId) ??
+    (profile.approvedRevision?.avatarModerationHidden
+      ? null
+      : profile.approvedRevision?.avatarAssetId);
+  const previewMeta = [
+    draft.privacy.faculty && draft.faculty,
+    draft.privacy.cohort && draft.cohort && `Khóa ${draft.cohort}`,
+  ].filter(Boolean);
+
   return (
-    <div
-      className="pilot-folio-scope"
-      style={{
-        display: "grid",
-        gap: "24px",
-        maxWidth: "50rem",
-        minWidth: 0,
-      }}
-    >
+    <div className="pilot-folio-scope pilot-profile-layout">
       <style>{pilotFolioStyles}</style>
       <form
         className="pilot-form pilot-profile-form pilot-folio-sheet"
@@ -272,27 +274,14 @@ function ProfileForm({
         <section style={{ display: "grid", gap: "16px", minWidth: 0 }}>
           <div>
             <h2 className="pilot-folio-subhead">Hồ sơ hiển thị</h2>
-            <p
-              className="muted"
-              style={{ margin: "4px 0 0", fontSize: "13px" }}
-            >
+            <p className="muted pilot-folio-note">
               Kiểm duyệt viên sẽ xem xét ảnh đại diện và phần giới thiệu mới
               trước khi công khai. Hệ thống AI kiểm duyệt (có thể do bên thứ ba
               như Google cung cấp) có thể phân tích trước nội dung này.
             </p>
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gap: "14px",
-              padding: "16px",
-              border: "1px solid #e4ded3",
-              borderRadius: "12px",
-              background: "#faf7f1",
-              minWidth: 0,
-            }}
-          >
+          <div className="pilot-avatar-panel">
             <div
               style={{
                 display: "flex",
@@ -343,14 +332,7 @@ function ProfileForm({
               }}
             >
               {profile.pendingRevision ? (
-                <p
-                  role="status"
-                  style={{
-                    margin: 0,
-                    fontSize: "13px",
-                    color: "var(--ink-soft)",
-                  }}
-                >
+                <p role="status" className="pilot-folio-note">
                   Bản cập nhật #{profile.pendingRevision.version}:{" "}
                   {revisionLabels[profile.pendingRevision.status] ??
                     profile.pendingRevision.status}
@@ -360,10 +342,6 @@ function ProfileForm({
                   {profile.pendingRevision.reviewedByAi && " (AI)"}
                   {profile.pendingRevision.reason &&
                     ` — ${profile.pendingRevision.reason}`}
-                </p>
-              ) : profile.approvedRevision?.bio ? (
-                <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
-                  Đang hiển thị: {profile.approvedRevision.bio}
                 </p>
               ) : (
                 <span />
@@ -404,6 +382,20 @@ function ProfileForm({
               <option>Khác</option>
             </SelectField>
             <Field
+              label="Khoa / ngành"
+              value={draft.faculty}
+              onChange={(e) => setDraft({ ...draft, faculty: e.target.value })}
+              placeholder="Ví dụ: Công nghệ Phần mềm"
+              maxLength={100}
+            />
+            <Field
+              label="Khóa"
+              value={draft.cohort}
+              onChange={(e) => setDraft({ ...draft, cohort: e.target.value })}
+              placeholder="Ví dụ: 2023"
+              maxLength={50}
+            />
+            <Field
               label="Mục tiêu kết nối"
               value={draft.connectionGoal}
               onChange={(e) =>
@@ -435,15 +427,62 @@ function ProfileForm({
         </section>
 
         <section style={sectionStyle}>
-          <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-            <legend
-              className="pilot-folio-subhead"
-              style={{ marginBottom: "12px", padding: 0 }}
+          <div className="pilot-folio-row">
+            <h2 className="pilot-folio-subhead">Sở thích</h2>
+            <span className="muted pilot-folio-note">
+              Đã chọn {selected.length}/20
+            </span>
+          </div>
+          {selectedInterests.length > 0 && (
+            <ul
+              className="pilot-selected-interests"
+              aria-label="Sở thích đã chọn"
             >
-              Sở thích
-            </legend>
+              {selectedInterests.map(({ id, name }) => {
+                const isHidden = hiddenInterests.includes(id);
+                return (
+                  <li key={id} data-hidden={isHidden || undefined}>
+                    <span>{name}</span>
+                    <button
+                      type="button"
+                      aria-pressed={isHidden}
+                      aria-label={isHidden ? `Hiện ${name}` : `Ẩn ${name}`}
+                      title={
+                        isHidden ? "Đang ẩn trên hồ sơ" : "Đang hiện trên hồ sơ"
+                      }
+                      onClick={() =>
+                        setHiddenInterests(
+                          isHidden
+                            ? hiddenInterests.filter((value) => value !== id)
+                            : [...hiddenInterests, id],
+                        )
+                      }
+                    >
+                      {isHidden ? (
+                        <EyeOff size={15} aria-hidden="true" />
+                      ) : (
+                        <Eye size={15} aria-hidden="true" />
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+            <legend className="sr-only">Chọn sở thích</legend>
+            <label className="pilot-interest-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Lọc sở thích"
+                placeholder="Tìm sở thích…"
+                value={interestFilter}
+                onChange={(e) => setInterestFilter(e.target.value)}
+              />
+            </label>
             <div className="pilot-interests" style={{ gap: "8px" }}>
-              {interests.map(({ id, name }) => {
+              {catalog.map(({ id, name }) => {
                 const isChecked = selected.includes(id);
                 return (
                   <label
@@ -467,53 +506,13 @@ function ProfileForm({
                   </label>
                 );
               })}
+              {catalog.length === 0 && (
+                <p className="muted pilot-folio-note">
+                  Không có sở thích nào khớp “{interestFilter}”.
+                </p>
+              )}
             </div>
           </fieldset>
-
-          {selected.length > 0 && (
-            <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-              <legend
-                style={{
-                  fontSize: "14px",
-                  fontWeight: 500,
-                  color: "var(--ink-soft)",
-                  marginBottom: "10px",
-                  padding: 0,
-                }}
-              >
-                Ẩn từng sở thích trên hồ sơ
-              </legend>
-              <div className="pilot-interests" style={{ gap: "8px" }}>
-                {interests
-                  .filter((item) => selected.includes(item.id))
-                  .map(({ id, name }) => {
-                    const isHidden = hiddenInterests.includes(id);
-                    return (
-                      <label
-                        key={id}
-                        className={`pilot-folio-chip ${isHidden ? "is-checked" : ""}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isHidden}
-                          style={{ accentColor: "var(--green)", margin: 0 }}
-                          onChange={(e) =>
-                            setHiddenInterests(
-                              e.target.checked
-                                ? [...hiddenInterests, id]
-                                : hiddenInterests.filter(
-                                    (value) => value !== id,
-                                  ),
-                            )
-                          }
-                        />
-                        Ẩn {name}
-                      </label>
-                    );
-                  })}
-              </div>
-            </fieldset>
-          )}
         </section>
 
         <section style={sectionStyle}>
@@ -571,76 +570,13 @@ function ProfileForm({
           </label>
         </section>
 
-        <section style={sectionStyle}>
-          <div>
-            <h2 className="pilot-folio-subhead">
-              Thông tin sinh viên đã xác minh
-            </h2>
-            <p
-              className="muted"
-              style={{ margin: "4px 0 0", fontSize: "13px" }}
-            >
-              Dữ liệu đối chiếu từ trường. Nếu có sai sót, bạn có thể gửi đề
-              nghị cập nhật bên dưới.
-            </p>
-          </div>
-          <div className="pilot-identity-grid" style={gridStyle}>
-            <Field
-              label="Họ và tên"
-              value={profile.identity?.fullName ?? profile.fullName}
-              readOnly
-            />
-            <Field
-              label="Email UIT đã xác minh"
-              value={session?.user.email ?? ""}
-              readOnly
-            />
-            <Field
-              label="Mã số sinh viên"
-              value={profile.identity?.studentNumber ?? ""}
-              readOnly
-            />
-            <Field
-              label="Ngày sinh"
-              type="date"
-              value={(profile.identity?.birthDate ?? profile.birthDate).slice(
-                0,
-                10,
-              )}
-              readOnly
-            />
-            <Field
-              label="Khoa"
-              value={profile.identity?.faculty ?? profile.faculty}
-              readOnly
-            />
-            <Field
-              label="Lớp"
-              value={profile.identity?.className ?? ""}
-              readOnly
-            />
-            <Field
-              label="Khóa"
-              value={profile.identity?.cohort ?? profile.cohort}
-              readOnly
-            />
-          </div>
-        </section>
-
         {error && (
           <p role="alert" className="error" style={{ margin: 0 }}>
             {error}
           </p>
         )}
         {notice && (
-          <p
-            role="status"
-            style={{
-              margin: 0,
-              fontSize: "14px",
-              color: "var(--green)",
-            }}
-          >
+          <p role="status" className="pilot-folio-success">
             {notice}
           </p>
         )}
@@ -656,64 +592,117 @@ function ProfileForm({
           <Button type="submit" disabled={busy}>
             Lưu hồ sơ
           </Button>
-          <Link
-            to="/settings"
-            style={{ fontSize: "14px", textDecoration: "underline" }}
-          >
+          <Link to="/settings" className="pilot-folio-link">
             Cài đặt tài khoản & danh sách chặn
           </Link>
         </div>
       </form>
 
-      <form
-        className="pilot-form pilot-folio-sheet"
-        onSubmit={requestIdentity}
-        style={{ gap: "14px" }}
+      <aside
+        className="pilot-profile-aside"
+        aria-label="Xem trước và tài khoản"
       >
-        <div>
-          <h2 className="pilot-folio-subhead">
-            Đề nghị sửa thông tin sinh viên
-          </h2>
-          <p className="muted" style={{ margin: "4px 0 0", fontSize: "13px" }}>
-            Quản trị viên sẽ đối chiếu hồ sơ trường trước khi cập nhật.
+        <section className="pilot-folio-sheet pilot-profile-preview">
+          <h2 className="pilot-folio-subhead">Người khác sẽ thấy</h2>
+          <div className="pilot-preview-card">
+            <div className="pilot-preview-photo">
+              {previewAvatar ? (
+                <AssetImage id={previewAvatar} alt="" />
+              ) : (
+                <UserRound size={56} aria-hidden="true" />
+              )}
+            </div>
+            <div className="pilot-preview-body">
+              <p className="pilot-preview-name">
+                {draft.displayName || "Tên hiển thị"}
+                {draft.privacy.age && age !== null && <span>, {age}</span>}
+                <BadgeCheck
+                  size={18}
+                  aria-label="Đã xác thực email sinh viên"
+                  role="img"
+                />
+              </p>
+              {previewMeta.length > 0 && (
+                <p className="pilot-preview-meta">
+                  <GraduationCap size={15} aria-hidden="true" />
+                  {previewMeta.join(" · ")}
+                </p>
+              )}
+              {draft.privacy.connectionGoal && draft.connectionGoal && (
+                <p className="pilot-preview-meta">
+                  <Target size={15} aria-hidden="true" />
+                  {draft.connectionGoal}
+                </p>
+              )}
+              {draft.privacy.interests && (
+                <ul className="pilot-preview-tags">
+                  {selectedInterests
+                    .filter((item) => !hiddenInterests.includes(item.id))
+                    .slice(0, 6)
+                    .map((item) => (
+                      <li key={item.id}>{item.name}</li>
+                    ))}
+                </ul>
+              )}
+            </div>
+          </div>
+          <p className="muted pilot-folio-note">
+            Ảnh và giới thiệu mới chỉ hiện sau khi được duyệt.
           </p>
-        </div>
-        <div style={gridStyle}>
-          <SelectField
-            label="Thông tin cần sửa"
-            value={identityField}
-            onChange={(e) => setIdentityField(e.target.value)}
-          >
-            <option value="fullName">Họ và tên</option>
-            <option value="birthDate">Ngày sinh</option>
-            <option value="faculty">Khoa</option>
-            <option value="className">Lớp</option>
-            <option value="cohort">Khóa</option>
-          </SelectField>
-          <Field
-            label="Giá trị đề nghị"
-            type={identityField === "birthDate" ? "date" : "text"}
-            value={identityValue}
-            onChange={(e) => setIdentityValue(e.target.value)}
-            required
-          />
-        </div>
-        <Field
-          label="Lý do đề nghị"
-          value={identityReason}
-          onChange={(e) => setIdentityReason(e.target.value)}
-          required
-          maxLength={1000}
-          placeholder="Ví dụ: Cập nhật theo quyết định chuyển ngành…"
-        />
-        <div>
-          <Button type="submit" variant="secondary" disabled={busy}>
-            Gửi yêu cầu sửa
-          </Button>
-        </div>
-      </form>
+        </section>
+
+        <section className="pilot-folio-sheet pilot-account-facts">
+          <h2 className="pilot-folio-subhead">Tài khoản</h2>
+          <dl>
+            <div>
+              <dt>
+                <UserRound size={16} aria-hidden="true" /> Họ và tên
+              </dt>
+              <dd>{profile.fullName}</dd>
+            </div>
+            <div>
+              <dt>
+                <Mail size={16} aria-hidden="true" /> Email sinh viên
+              </dt>
+              <dd>
+                {session?.user.email}
+                <span className="pilot-verified-pill">
+                  <BadgeCheck size={14} aria-hidden="true" /> Đã xác thực
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>
+                <CalendarDays size={16} aria-hidden="true" /> Ngày sinh
+              </dt>
+              <dd>{formatDate(profile.birthDate)}</dd>
+            </div>
+          </dl>
+          <p className="muted pilot-folio-note">
+            Họ tên, email và ngày sinh chỉ dùng để xác thực, không hiển thị cho
+            người khác và không được dùng để lập danh sách người tham gia.
+          </p>
+        </section>
+      </aside>
     </div>
   );
+}
+
+function ageFrom(birthDate: string): number | null {
+  const born = new Date(`${birthDate.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(born.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - born.getFullYear();
+  const beforeBirthday =
+    today.getMonth() < born.getMonth() ||
+    (today.getMonth() === born.getMonth() && today.getDate() < born.getDate());
+  if (beforeBirthday) age -= 1;
+  return age;
+}
+
+function formatDate(value: string): string {
+  const [year, month, day] = value.slice(0, 10).split("-");
+  return year && month && day ? `${day}/${month}/${year}` : value;
 }
 
 export function Profile() {
