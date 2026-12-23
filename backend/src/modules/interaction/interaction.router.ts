@@ -3,7 +3,11 @@ import { authenticate } from "../../shared/middleware/authenticate.js";
 import { requireStudent } from "../../shared/middleware/rbac.js";
 import { z } from "zod";
 import { listBlockedUsers } from "./interaction-blocklist.js";
-import { listLikedProfiles, listReceivedLikes } from "./interaction-likes.js";
+import {
+  listLikedProfiles,
+  listReceivedLikes,
+  listSkippedProfiles,
+} from "./interaction-likes.js";
 import { LikedProfilesQuerySchema } from "./interaction.schemas.js";
 import * as InteractionController from "./interaction.controller.js";
 
@@ -32,6 +36,17 @@ router.get("/likes", async (req, res, next) => {
     next(error);
   }
 });
+router.get("/skips", async (req, res, next) => {
+  try {
+    const query = LikedProfilesQuerySchema.parse(req.query);
+    res.json({
+      status: "success",
+      data: await listSkippedProfiles(req.user!.id, query.limit, query.cursor),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 router.get("/blocks", async (req, res, next) => {
   try {
     const query = z
@@ -50,6 +65,7 @@ router.get("/blocks", async (req, res, next) => {
 });
 router.post("/:targetId/like", InteractionController.like);
 router.post("/:targetId/skip", InteractionController.skip);
+router.delete("/:targetId/skip", InteractionController.undoSkip);
 router.post("/:targetId/block", InteractionController.block);
 router.post("/:targetId/unmatch", InteractionController.unmatch);
 router.delete("/:targetId/block", InteractionController.unblock);

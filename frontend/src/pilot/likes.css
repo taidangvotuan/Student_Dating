@@ -75,6 +75,11 @@
 }
 
 .pilot-likes-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
   margin: 0 0 18px;
   padding: 10px 14px;
   border-radius: 10px;
@@ -82,6 +87,17 @@
   background: #eef7f2;
   color: var(--brand-dark, #105347);
   font-size: 14px;
+}
+
+.pilot-likes-feedback p {
+  margin: 0;
+}
+
+.pilot-likes-feedback .button {
+  min-height: 36px;
+  padding: 6px 12px;
+  color: inherit;
+  font-weight: 600;
 }
 
 .pilot-likes-feedback[data-tone="danger"] {

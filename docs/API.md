@@ -314,6 +314,14 @@ excluded once the viewer likes or skips them, when the pair has any match
 blocked the other, and when the liker's profile is hidden, unpublished, inactive
 or ineligible. Answer with `POST /api/interactions/:targetId/like` or `/skip`.
 
+### `GET /api/interactions/skips`
+
+Lists profiles the authenticated student skipped, for the **Đã bỏ qua** tab, so a
+skip can be revisited. Accepts the same `limit` and `cursor` (target UUID) and
+returns the same shape and exclusions as `GET /api/interactions/likes`. Change the
+decision with `POST /api/interactions/:targetId/like`, or withdraw the skip with
+`DELETE /api/interactions/:targetId/skip`.
+
 ### `POST /api/interactions/:targetId/like`
 ### `POST /api/interactions/:targetId/skip`
 ### `POST /api/interactions/:targetId/block`
@@ -369,6 +377,21 @@ the connection. Repeating the request for an already cancelled match is a no-op.
 {
   "status": "success",
   "data": { "action": "HUY_KET_NOI", "matched": false, "matchId": null }
+}
+```
+
+### `DELETE /api/interactions/:targetId/skip`
+
+Withdraw the authenticated student's skip of the target. No request body is
+needed. The target can appear in Discovery again, and an unanswered first like
+from the target returns to **Thích bạn** (its notification stays read). A like is
+never removed by this endpoint. Nobody is notified. Repeating the request is safe.
+
+**Response `200`:**
+```json
+{
+  "status": "success",
+  "data": { "action": "HUY_BO_QUA", "matched": false, "matchId": null }
 }
 ```
 

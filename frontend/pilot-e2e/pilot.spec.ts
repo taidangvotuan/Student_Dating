@@ -106,6 +106,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
   let selectedInterests: string[] = [];
   const actions: string[] = [];
   const dismissed = new Set<string>();
+  const skipped = new Set<string>();
   const defaultCriteria = {
     minAge: 18,
     maxAge: 100,
@@ -274,6 +275,31 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
           nextCursor: null,
         }),
       );
+    if (path === "/api/interactions/skips")
+      return reply(
+        route,
+        success({
+          items:
+            skipped.has(otherId) && !blocked
+              ? [
+                  {
+                    studentId: otherId,
+                    avatarAssetId: options.avatarAssetId ?? null,
+                    fullName: "Bạn An",
+                    age: 22,
+                    gender: "Nữ",
+                    bio: "Mình thích đọc sách",
+                    faculty: "Khoa học máy tính",
+                    cohort: null,
+                    connectionGoal: "Bạn bè",
+                    interests: ["Sách"],
+                    verified: true,
+                  },
+                ]
+              : [],
+          nextCursor: null,
+        }),
+      );
     if (path === "/api/interactions/blocks")
       return reply(
         route,
@@ -362,8 +388,15 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
       return reply(route, success(criteria));
     }
     if (path === `/api/interactions/${otherId}/skip`) {
+      if (method === "DELETE") {
+        actions.push("unskip");
+        skipped.delete(otherId);
+        dismissed.delete(otherId);
+        return reply(route, success({ action: "HUY_BO_QUA" }));
+      }
       actions.push("skip");
       dismissed.add(otherId);
+      skipped.add(otherId);
       return reply(route, success({ action: "BO_QUA" }));
     }
     if (
@@ -395,6 +428,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
     if (path === `/api/interactions/${otherId}/like`) {
       if (blocked) return reply(route, { message: "Blocked" }, 403);
       actions.push("like");
+      skipped.delete(otherId);
       hasLiked = true;
       matched = peerLiked || !hasConversation;
       if (matched) {
@@ -2752,6 +2786,83 @@ test("skipping an incoming like removes it from the list", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Chưa có ai thích bạn" }),
   ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Hoàn tác bỏ qua Bạn An", exact: true })
+    .click();
+  expect(actions).toContain("unskip");
+  await expect(
+    page.getByText("Đã hoàn tác. Bạn An đã trở lại danh sách.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Người đã thích bạn" }),
+  ).toContainText("Bạn An");
+});
+
+test("a skip can be undone in Discovery and revisited from Lượt thích", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  const { actions } = await mockApi(page, {
+    role: "USER",
+    additionalCandidate: true,
+  });
+  await signIn(page);
+  const skipAn = page.getByRole("button", {
+    name: "Bỏ qua Bạn An",
+    exact: true,
+  });
+  await skipAn.click();
+  await expect(page.getByText("Đã bỏ qua hồ sơ.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /^Bạn Bình[ ,]+24/ }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Hoàn tác bỏ qua Bạn An", exact: true })
+    .click();
+  await expect(page.getByText("Đã đưa Bạn An trở lại.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /^Bạn An[ ,]+22/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Hoàn tác bỏ qua Bạn An" }),
+  ).toHaveCount(0);
+
+  await skipAn.click();
+  await page.getByRole("link", { name: "Xem mục Đã bỏ qua" }).click();
+  await expect(page).toHaveURL(/\/likes\?tab=skipped$/);
+  await expect(
+    page.getByRole("button", { name: "Đã bỏ qua", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  const skippedList = page.getByRole("list", { name: "Hồ sơ đã bỏ qua" });
+  await expect(skippedList).toContainText("Bạn An");
+  await skippedList
+    .getByRole("button", { name: "Đưa Bạn An trở lại Khám phá" })
+    .click();
+  await expect(
+    page.getByText("Bạn An sẽ xuất hiện lại trong Khám phá.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Bạn chưa bỏ qua ai" }),
+  ).toBeVisible();
+  await page.goto("/discover");
+  await expect(
+    page.getByRole("heading", { name: /^Bạn An[ ,]+22/ }),
+  ).toBeVisible();
+
+  await skipAn.click();
+  await page.goto("/likes?tab=skipped");
+  await page.getByRole("button", { name: "Xem hồ sơ Bạn An" }).click();
+  await page
+    .getByRole("dialog", { name: "Hồ sơ đã bỏ qua" })
+    .getByRole("button", { name: "Thích Bạn An", exact: true })
+    .click();
+  await expect(page.getByText(/^Đã thích Bạn An\. /)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Bạn chưa bỏ qua ai" }),
+  ).toBeVisible();
+  expect(actions).toEqual(["skip", "unskip", "skip", "unskip", "skip", "like"]);
 });
 
 test("notification preview retains unread item after a failed read and allows retry", async ({

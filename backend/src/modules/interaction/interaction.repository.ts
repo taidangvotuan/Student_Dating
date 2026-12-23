@@ -22,6 +22,8 @@ export interface InteractionRepository {
   blockPair(actorId: string, targetId: string): Promise<readonly string[]>;
   unmatchPair(actorId: string, targetId: string): Promise<readonly string[]>;
   unblockPair(actorId: string, targetId: string): Promise<void>;
+  /** Withdraws the actor's skip of the target. A like is never removed here. */
+  removeSkip(actorId: string, targetId: string): Promise<void>;
 }
 
 export function createInteractionRepository(client: PrismaClient = prisma): InteractionRepository {
@@ -193,6 +195,16 @@ export function createInteractionRepository(client: PrismaClient = prisma): Inte
         await lockInteractionPair(transaction, actorId, targetId);
         await transaction.block.deleteMany({
           where: { blockerId: actorId, blockedId: targetId },
+        });
+      });
+    },
+
+    async removeSkip(actorId, targetId) {
+      await client.$transaction(async (transaction) => {
+        await lockInteractionPair(transaction, actorId, targetId);
+        // The target returns to Discovery, and an unanswered like from them returns to "Thích bạn".
+        await transaction.interaction.deleteMany({
+          where: { actorId, targetId, kind: InteractionKind.BO_QUA },
         });
       });
     },

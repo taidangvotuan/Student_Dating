@@ -17,8 +17,10 @@ import { LikedProfilesQuerySchema } from '../src/modules/interaction/interaction
 import {
   buildLikedProfilesQuery,
   buildReceivedLikesQuery,
+  buildSkippedProfilesQuery,
   listLikedProfiles,
   listReceivedLikes,
+  listSkippedProfiles,
 } from '../src/modules/interaction/interaction-likes.js';
 import type { Prisma } from '@prisma/client';
 
@@ -69,6 +71,32 @@ describe('Outgoing liked profiles', () => {
   it('returns an empty list without a cursor when no visible outgoing likes remain', async () => {
     const db = { $queryRaw: async () => [] };
     assert.deepEqual(await listLikedProfiles(actorId, 20, undefined, db as unknown as Pick<Prisma.TransactionClient, '$queryRaw'>), { items: [], nextCursor: null });
+  });
+});
+
+describe('Skipped profiles', () => {
+  it('lists only the viewer skips with the same public profile and block guards as likes', () => {
+    const query = buildSkippedProfilesQuery(actorId, 20, targetId);
+    assert.match(query.sql, /interaction\.actor_id = \?::uuid AND interaction\.kind = 'BO_QUA'/);
+    assert.doesNotMatch(query.sql, /'THICH'/);
+    assert.match(query.sql, /student_private\.public_profile\(candidate\.student_id\)/);
+    assert.match(query.sql, /candidate\.visibility = 'CON_HOAT_DONG'/);
+    assert.match(query.sql, /student_private\.is_profile_published\(candidate\.student_id\)/);
+    assert.match(query.sql, /block\.blocker_id = candidate\.student_id AND block\.blocked_id = interaction\.actor_id/);
+    assert.match(query.sql, /interaction\.target_id > \?::uuid/);
+    assert.deepEqual(query.values, [actorId, targetId, 21]);
+    assert.doesNotMatch(query.sql, /candidate\.(full_name|birth_date|email|phone)/);
+    // Liked profiles keep their own filter.
+    assert.match(buildLikedProfilesQuery(actorId, 20).sql, /interaction\.kind = 'THICH'/);
+  });
+
+  it('returns a bounded page with a keyset cursor', async () => {
+    const rows = [{ studentId: actorId }, { studentId: targetId }];
+    const db = { $queryRaw: async () => rows };
+    assert.deepEqual(
+      await listSkippedProfiles(actorId, 1, undefined, db as unknown as Pick<Prisma.TransactionClient, '$queryRaw'>),
+      { items: [rows[0]], nextCursor: actorId },
+    );
   });
 });
 
@@ -213,6 +241,7 @@ function createInteractionRepositoryStub(
     blockPair: async () => [],
     unmatchPair: async () => [],
     unblockPair: async () => {},
+    removeSkip: async () => {},
     saveInteraction: async () => ({ likeNotified: false }),
     ...overrides,
   };
@@ -450,6 +479,31 @@ describe('InteractionRepository', () => {
     assert.deepEqual(steps, ['begin', 'save', 'settle', 'commit']);
   });
 
+  it('undoing a skip deletes only the actor skip of that target, under the pair lock', async () => {
+    const steps: string[] = [];
+    const deleted: unknown[] = [];
+    const transaction = {
+      $queryRaw: async (query: TemplateStringsArray) => {
+        assert.match(query.join(''), /pg_advisory_xact_lock/);
+        steps.push('lock');
+        return [];
+      },
+      interaction: {
+        deleteMany: async (args: unknown) => {
+          deleted.push(args);
+          steps.push('delete');
+          return { count: 1 };
+        },
+      },
+    };
+    const repository = createPrismaInteractionRepository({
+      $transaction: (operation: (tx: typeof transaction) => Promise<unknown>) => operation(transaction),
+    } as unknown as PrismaClient);
+    await repository.removeSkip(actorId, targetId);
+    assert.deepEqual(steps, ['lock', 'delete']);
+    assert.deepEqual(deleted, [{ where: { actorId, targetId, kind: InteractionKind.BO_QUA } }]);
+  });
+
   it('withdraws liked-you notifications in both directions when a pair is blocked', async () => {
     const statements: { sql: string; values: unknown[] }[] = [];
     const transaction = {
@@ -486,6 +540,7 @@ describe('InteractionController', () => {
     const controller = createInteractionController({
       likeInteraction: createAction('like', { action: 'THICH' as const }),
       skipInteraction: createAction('skip', { action: 'BO_QUA' as const, matched: false, matchId: null }),
+      undoSkipInteraction: createAction('undoSkip', { action: 'HUY_BO_QUA' as const, matched: false, matchId: null }),
       blockInteraction: createAction('block', { action: 'CHAN' as const, matched: false, matchId: null }),
       unmatchInteraction: createAction('unmatch', { action: 'HUY_KET_NOI' as const, matched: false, matchId: null }),
       unblockInteraction: createAction('unblock', { action: 'BO_CHAN' as const, matched: false, matchId: null }),
@@ -506,6 +561,7 @@ describe('InteractionController', () => {
 
     await controller.like(req, res, next);
     await controller.skip(req, res, next);
+    await controller.undoSkip(req, res, next);
     await controller.block(req, res, next);
     await controller.unmatch(req, res, next);
     await controller.unblock(req, res, next);
@@ -513,6 +569,7 @@ describe('InteractionController', () => {
     assert.deepEqual(calls, [
       { method: 'like', actorId, targetId },
       { method: 'skip', actorId, targetId },
+      { method: 'undoSkip', actorId, targetId },
       { method: 'block', actorId, targetId },
       { method: 'unmatch', actorId, targetId },
       { method: 'unblock', actorId, targetId },
@@ -545,6 +602,24 @@ describe('InteractionService', () => {
       action: 'BO_CHAN', matched: false, matchId: null,
     });
     assert.deepEqual(steps, ['unmatch-commit', 'publish', 'unblock-commit']);
+  });
+
+  it('acknowledges an undone skip only after it commits, without notifying anyone', async () => {
+    const steps: string[] = [];
+    const service = createInteractionService(createInteractionRepositoryStub({
+      removeSkip: async (actor, target) => {
+        assert.deepEqual([actor, target], [actorId, targetId]);
+        steps.push('remove-commit');
+      },
+    }), {
+      publishToUsers: () => assert.fail('Undoing a skip must not notify the other participant'),
+    });
+    assert.deepEqual(await service.undoSkip(actorId, targetId), {
+      action: 'HUY_BO_QUA', matched: false, matchId: null,
+    });
+    assert.deepEqual(steps, ['remove-commit']);
+    await assert.rejects(service.undoSkip(actorId, actorId),
+      (error: unknown) => error instanceof AppError && error.statusCode === 422);
   });
 
   it('keeps a like private when the repository did not announce it, such as a reconnect like', async () => {

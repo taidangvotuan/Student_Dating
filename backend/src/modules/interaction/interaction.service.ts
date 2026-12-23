@@ -47,6 +47,17 @@ export function createInteractionService(
     return { action: 'BO_QUA' as const, matched: false, matchId: null };
   }
 
+  async function undoSkip(actorId: string, targetId: string) {
+    validateTarget(actorId, targetId);
+    await repository.removeSkip(actorId, targetId);
+    logger.info('[Interaction Service] Skip removed', {
+      action: 'interaction.skip.removed',
+      actorId,
+      targetId,
+    });
+    return { action: 'HUY_BO_QUA' as const, matched: false, matchId: null };
+  }
+
   function publishCancellation(actorId: string, targetId: string, matchIds: readonly string[]) {
     if (matchIds.length > 0) {
       try {
@@ -91,13 +102,14 @@ export function createInteractionService(
     return { action: 'BO_CHAN' as const, matched: false, matchId: null };
   }
 
-  return { like, skip, block, unmatch, unblock };
+  return { like, skip, undoSkip, block, unmatch, unblock };
 }
 
 const interactionService = createInteractionService(interactionRepository);
 
 export const likeInteraction = interactionService.like;
 export const skipInteraction = interactionService.skip;
+export const undoSkipInteraction = interactionService.undoSkip;
 export const blockInteraction = interactionService.block;
 export const unmatchInteraction = interactionService.unmatch;
 export const unblockInteraction = interactionService.unblock;

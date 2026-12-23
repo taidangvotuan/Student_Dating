@@ -5,7 +5,16 @@ import {
   type DiscoveryFeedRow,
 } from '../discovery/discovery.queries.js';
 
-export function buildLikedProfilesQuery(studentId: string, limit: number, cursor?: string): Prisma.Sql {
+const LIKED = Prisma.sql`interaction.kind = 'THICH'`;
+const SKIPPED = Prisma.sql`interaction.kind = 'BO_QUA'`;
+
+/** Visible profiles the viewer answered with one kind (liked or skipped), ordered by target ID. */
+function buildAnsweredProfilesQuery(
+  studentId: string,
+  kind: Prisma.Sql,
+  limit: number,
+  cursor?: string,
+): Prisma.Sql {
   return Prisma.sql`
     SELECT candidate.student_id::text AS "studentId",
       shown.profile->>'fullName' AS "fullName", (shown.profile->>'age')::int AS age,
@@ -19,7 +28,7 @@ export function buildLikedProfilesQuery(studentId: string, limit: number, cursor
     JOIN public.profiles candidate ON candidate.student_id = interaction.target_id
     JOIN public.students student ON student.id = candidate.student_id
     CROSS JOIN LATERAL (SELECT student_private.public_profile(candidate.student_id) AS profile) shown
-    WHERE interaction.actor_id = ${studentId}::uuid AND interaction.kind = 'THICH'
+    WHERE interaction.actor_id = ${studentId}::uuid AND ${kind}
       AND candidate.visibility = 'CON_HOAT_DONG' AND student.account_status = 'HOAT_DONG'
       AND student_private.is_pilot_member(candidate.student_id)
       AND student_private.is_profile_published(candidate.student_id)
@@ -29,6 +38,15 @@ export function buildLikedProfilesQuery(studentId: string, limit: number, cursor
       ${cursor ? Prisma.sql`AND interaction.target_id > ${cursor}::uuid` : Prisma.empty}
     ORDER BY interaction.target_id ASC LIMIT ${limit + 1}
   `;
+}
+
+export function buildLikedProfilesQuery(studentId: string, limit: number, cursor?: string): Prisma.Sql {
+  return buildAnsweredProfilesQuery(studentId, LIKED, limit, cursor);
+}
+
+/** Profiles the viewer skipped, kept so the student can change their mind later. */
+export function buildSkippedProfilesQuery(studentId: string, limit: number, cursor?: string): Prisma.Sql {
+  return buildAnsweredProfilesQuery(studentId, SKIPPED, limit, cursor);
 }
 
 /**
@@ -66,26 +84,39 @@ export function buildReceivedLikesQuery(studentId: string, limit: number, cursor
   `;
 }
 
+type QueryClient = Pick<Prisma.TransactionClient, '$queryRaw'>;
+
+/** Runs a query that fetched one extra row and returns the page with its keyset cursor. */
+async function readPage(db: QueryClient, query: Prisma.Sql, limit: number) {
+  const rows = await db.$queryRaw<DiscoveryFeedRow[]>(query);
+  const more = rows.length > limit;
+  const items = more ? rows.slice(0, limit) : rows;
+  return { items, nextCursor: more ? items.at(-1)!.studentId : null };
+}
+
 export async function listReceivedLikes(
   studentId: string,
   limit: number,
   cursor?: string,
-  db: Pick<Prisma.TransactionClient, '$queryRaw'> = prisma,
+  db: QueryClient = prisma,
 ) {
-  const rows = await db.$queryRaw<DiscoveryFeedRow[]>(buildReceivedLikesQuery(studentId, limit, cursor));
-  const more = rows.length > limit;
-  const items = more ? rows.slice(0, limit) : rows;
-  return { items, nextCursor: more ? items.at(-1)!.studentId : null };
+  return readPage(db, buildReceivedLikesQuery(studentId, limit, cursor), limit);
 }
 
 export async function listLikedProfiles(
   studentId: string,
   limit: number,
   cursor?: string,
-  db: Pick<Prisma.TransactionClient, '$queryRaw'> = prisma,
+  db: QueryClient = prisma,
 ) {
-  const rows = await db.$queryRaw<DiscoveryFeedRow[]>(buildLikedProfilesQuery(studentId, limit, cursor));
-  const more = rows.length > limit;
-  const items = more ? rows.slice(0, limit) : rows;
-  return { items, nextCursor: more ? items.at(-1)!.studentId : null };
+  return readPage(db, buildLikedProfilesQuery(studentId, limit, cursor), limit);
+}
+
+export async function listSkippedProfiles(
+  studentId: string,
+  limit: number,
+  cursor?: string,
+  db: QueryClient = prisma,
+) {
+  return readPage(db, buildSkippedProfilesQuery(studentId, limit, cursor), limit);
 }
