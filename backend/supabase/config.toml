@@ -36,6 +36,17 @@ content_path = "./supabase/templates/confirmation.html"
 subject = "Mã đặt lại mật khẩu Student Dating"
 content_path = "./supabase/templates/recovery.html"
 
+# Off by default, so local mail stays in Mailpit (CI relies on it). To deliver
+# real mail through Gmail, see supabase/.env.example.
+[auth.email.smtp]
+enabled = false
+host = "smtp.gmail.com"
+port = 587
+user = "env(SMTP_USER)"
+pass = "env(SMTP_PASS)"
+admin_email = "env(SMTP_USER)"
+sender_name = "Student Dating"
+
 [auth.sms]
 enable_signup = false
 
