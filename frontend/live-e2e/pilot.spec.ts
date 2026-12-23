@@ -328,11 +328,12 @@ test("UIT pilot journey on real auth, API, database and realtime", async ({
       await expect
         .poll(() => socketB.connected, { timeout: 20_000 })
         .toBe(true);
+      // Anchored: the side panel also has a "Về <name>" heading.
       await expect(
-        a.getByRole("heading", { name: new RegExp(nameB) }),
+        a.getByRole("heading", { name: new RegExp(`^${nameB}`) }),
       ).toBeVisible();
       await expect(
-        b.getByRole("heading", { name: new RegExp(nameA) }),
+        b.getByRole("heading", { name: new RegExp(`^${nameA}`) }),
       ).toBeVisible();
       await expect(
         a.getByRole("img", {
