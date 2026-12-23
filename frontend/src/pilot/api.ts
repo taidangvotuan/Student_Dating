@@ -300,9 +300,4 @@ export const reportsResponse = payload(
   }),
 );
 
-/** A student address from any Vietnamese school: name@school.edu.vn or name@sub.school.edu.vn. */
-export function isEduEmail(email: string) {
-  return /^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+edu\.vn$/i.test(
-    email.trim(),
-  );
-}
+export { isEduEmail } from "../services/auth";
