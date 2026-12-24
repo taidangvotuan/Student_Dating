@@ -2,12 +2,14 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
 } from "react";
-import { Heart, X, Compass } from "lucide-react";
+import { CalendarDays, Heart, X, Compass } from "lucide-react";
+import { formatDay, maskDay, parseDay } from "../../services/dates";
 
 export function Brand() {
   return (
@@ -69,6 +71,145 @@ export function Field({
           {error || hint}
         </small>
       )}
+    </div>
+  );
+}
+
+/** Browsers that can open their calendar from a button, beside the typed date. */
+const canOpenCalendar =
+  typeof HTMLInputElement !== "undefined" &&
+  "showPicker" in HTMLInputElement.prototype;
+
+/**
+ * A date typed as dd/mm/yyyy whatever the browser's language: `<input type="date">` shows
+ * mm/dd/yyyy in an English browser. `value` and `onChange` use yyyy-mm-dd; text that is not a
+ * whole, real day yet is passed on as typed, so a validator reports it as invalid.
+ */
+export function DateField({
+  label,
+  value,
+  onChange,
+  error,
+  hint,
+  min,
+  max,
+  required,
+  disabled,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  hint?: string;
+  /** Limits for the calendar (yyyy-mm-dd); the form still checks typed dates. */
+  min?: string;
+  max?: string;
+  required?: boolean;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  const calendar = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(() => formatDay(value));
+  const [shownValue, setShownValue] = useState(value);
+  // Follow a value set from outside (a loaded profile, a reset form), not one this field sent.
+  if (value !== shownValue) {
+    setShownValue(value);
+    if ((parseDay(text) ?? text) !== value) setText(formatDay(value));
+  }
+  const day = parseDay(text);
+  // The calendar input sits in the form, so a day outside its limits would block submit
+  // without a message; it opens empty then, and the form reports the typed date.
+  const calendarDay =
+    day && (!min || day >= min) && (!max || day <= max) ? day : "";
+  const describedBy = [error || hint ? `${id}-help` : "", `${id}-format`]
+    .filter(Boolean)
+    .join(" ");
+
+  function change(next: string) {
+    setText(next);
+    const sent = parseDay(next) ?? next;
+    setShownValue(sent);
+    onChange(sent);
+  }
+
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="date-field-control">
+        <input
+          id={id}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="dd/mm/yyyy"
+          maxLength={10}
+          value={text}
+          required={required}
+          disabled={disabled}
+          aria-invalid={!!error}
+          aria-describedby={describedBy}
+          style={canOpenCalendar ? { paddingRight: 46 } : undefined}
+          onChange={(event) => change(maskDay(event.target.value))}
+          onBlur={() => {
+            if (day && formatDay(day) !== text) setText(formatDay(day));
+          }}
+        />
+        {canOpenCalendar && (
+          <>
+            <button
+              type="button"
+              className="date-field-calendar"
+              aria-label={`Mở lịch – ${label}`}
+              disabled={disabled}
+              onClick={() => {
+                try {
+                  calendar.current?.showPicker();
+                } catch {
+                  // Typing the date still works when the browser refuses to open it.
+                }
+              }}
+            >
+              <CalendarDays size={18} aria-hidden="true" />
+            </button>
+            <input
+              ref={calendar}
+              type="date"
+              tabIndex={-1}
+              aria-hidden="true"
+              value={calendarDay}
+              min={min}
+              max={max}
+              disabled={disabled}
+              // Inline, so no form stylesheet can make this helper input show.
+              style={{
+                position: "absolute",
+                right: 0,
+                bottom: 0,
+                width: 1,
+                height: 1,
+                minHeight: 0,
+                margin: 0,
+                padding: 0,
+                border: 0,
+                opacity: 0,
+                pointerEvents: "none",
+              }}
+              onChange={(event) => {
+                if (!event.target.value) return;
+                change(formatDay(event.target.value));
+              }}
+            />
+          </>
+        )}
+      </div>
+      {(error || hint) && (
+        <small className={error ? "error" : "muted"} id={`${id}-help`}>
+          {error || hint}
+        </small>
+      )}
+      <span className="sr-only" id={`${id}-format`}>
+        Nhập theo dạng ngày/tháng/năm, ví dụ 05/09/2004.
+      </span>
     </div>
   );
 }

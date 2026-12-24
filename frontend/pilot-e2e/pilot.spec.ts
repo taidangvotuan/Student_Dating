@@ -82,6 +82,8 @@ interface ApiFixture {
   failInterestSave?: boolean;
   omitRelationshipFlags?: boolean;
   incomingLike?: boolean;
+  /** The student's own profile is unpublished, so the API holds their likes back. */
+  heldLike?: boolean;
 }
 
 async function mockApi(page: Page, options: ApiFixture = {}) {
@@ -106,6 +108,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
   let selectedInterests: string[] = [];
   const actions: string[] = [];
   const dismissed = new Set<string>();
+  const skipped = new Set<string>();
   const defaultCriteria = {
     minAge: 18,
     maxAge: 100,
@@ -274,6 +277,31 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
           nextCursor: null,
         }),
       );
+    if (path === "/api/interactions/skips")
+      return reply(
+        route,
+        success({
+          items:
+            skipped.has(otherId) && !blocked
+              ? [
+                  {
+                    studentId: otherId,
+                    avatarAssetId: options.avatarAssetId ?? null,
+                    fullName: "Bạn An",
+                    age: 22,
+                    gender: "Nữ",
+                    bio: "Mình thích đọc sách",
+                    faculty: "Khoa học máy tính",
+                    cohort: null,
+                    connectionGoal: "Bạn bè",
+                    interests: ["Sách"],
+                    verified: true,
+                  },
+                ]
+              : [],
+          nextCursor: null,
+        }),
+      );
     if (path === "/api/interactions/blocks")
       return reply(
         route,
@@ -362,8 +390,17 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
       return reply(route, success(criteria));
     }
     if (path === `/api/interactions/${otherId}/skip`) {
+      if (method === "DELETE") {
+        actions.push("unskip");
+        skipped.delete(otherId);
+        dismissed.delete(otherId);
+        return reply(route, success({ action: "HUY_BO_QUA" }));
+      }
       actions.push("skip");
       dismissed.add(otherId);
+      skipped.add(otherId);
+      // Answering an incoming like settles its notification, as the API does.
+      if (options.incomingLike) read = true;
       return reply(route, success({ action: "BO_QUA" }));
     }
     if (
@@ -395,13 +432,23 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
     if (path === `/api/interactions/${otherId}/like`) {
       if (blocked) return reply(route, { message: "Blocked" }, 403);
       actions.push("like");
+      skipped.delete(otherId);
       hasLiked = true;
+      if (options.incomingLike) read = true;
+      if (options.heldLike)
+        return reply(
+          route,
+          success({ action: "THICH", heldUntilPublished: true }),
+        );
       matched = peerLiked || !hasConversation;
       if (matched) {
         hasConversation = true;
         announceMatch?.();
       }
-      return reply(route, success({ action: "THICH" }));
+      return reply(
+        route,
+        success({ action: "THICH", heldUntilPublished: false }),
+      );
     }
     if (path === `/api/chat/${conversationId}` && method === "DELETE") {
       chatHidden = true;
@@ -530,6 +577,8 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
               status: read ? "DA_DOC" : "CHUA_DOC",
               createdAt: sentAt,
               references: { actorId: otherId },
+              actorProfile: { fullName: "Bạn An" },
+              canRespond: !hasLiked && !skipped.has(otherId),
             },
           ],
           unreadCount: read ? 0 : 1,
@@ -1091,7 +1140,7 @@ test("pending email confirmation stays outside the pilot", async ({ page }) => {
   await mockAuth(page);
   await page.goto("/register");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
-  await page.getByLabel("Ngày sinh").fill("2000-01-01");
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
@@ -1159,7 +1208,7 @@ for (const response of [
     });
     await page.goto("/register");
     await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
-    await page.getByLabel("Ngày sinh").fill("2000-01-01");
+    await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
     await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
     await page.getByLabel("Mật khẩu").fill("test-password");
     await page.getByRole("button", { name: "Tạo tài khoản" }).click();
@@ -1216,7 +1265,7 @@ test("pending invited signup with empty identities can verify its email", async 
   );
   await page.goto("/register");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
-  await page.getByLabel("Ngày sinh").fill("2000-01-01");
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
@@ -1271,7 +1320,8 @@ test("pilot signs in, finds a match, sends chat, and moderates a report", async 
   await expect(page).toHaveURL(/\/moderation$/);
   await page.getByRole("button", { name: /Quấy rối/ }).click();
   await page.getByLabel("Quyết định").selectOption("SUSPEND");
-  await page.getByLabel("Tạm khóa đến").fill("2099-01-01T12:00");
+  await page.getByLabel("Tạm khóa đến", { exact: true }).fill("01/01/2099");
+  await page.getByLabel("Hết tạm khóa lúc").fill("12:00");
   await page
     .getByLabel("Lý do xử lý")
     .fill("Xác nhận vi phạm qua nội dung cuộc trò chuyện");
@@ -1293,7 +1343,7 @@ test("registration validates the .edu.vn email and adult birth date before calli
   await mockAuth(page);
   await page.goto("/register");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
-  await page.getByLabel("Ngày sinh").fill("2020-01-01");
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2020");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill("student@gmail.com");
   await page.getByLabel("Mật khẩu").fill("test-password");
   const submit = page.getByRole("button", { name: "Tạo tài khoản" });
@@ -1305,6 +1355,19 @@ test("registration validates the .edu.vn email and adult birth date before calli
   await page.getByLabel("Mật khẩu").fill("test-password");
   await submit.click();
   await expect(page.getByRole("alert")).toContainText("18");
+  // The date reads dd/mm/yyyy in any browser language: digits get their slashes.
+  const birthDate = page.getByLabel("Ngày sinh", { exact: true });
+  await birthDate.fill("31022004");
+  await expect(birthDate).toHaveValue("31/02/2004");
+  await expect(birthDate).toHaveAttribute("placeholder", "dd/mm/yyyy");
+  await expect(
+    page.getByRole("button", { name: "Mở lịch – Ngày sinh" }),
+  ).toBeVisible();
+  await page.getByLabel("Mật khẩu").fill("test-password");
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Vui lòng nhập ngày sinh hợp lệ.",
+  );
   expect(signupRequests).toEqual([]);
 });
 
@@ -1850,7 +1913,7 @@ test("OTP starts a cooldown on signup, resends after expiry, and verifies the em
   });
   await page.goto("/register");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
-  await page.getByLabel("Ngày sinh").fill("2000-01-01");
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await page.clock.install();
@@ -2065,7 +2128,20 @@ test("admin renders all ten analytics reports and exports applied filters", asyn
   await expect(page.getByRole("heading", { name: /Báo cáo số/ })).toHaveCount(
     10,
   );
-  await page.getByLabel("Từ ngày").fill("2026-01-01");
+  await expect(
+    page.getByText(
+      /^Tính đến \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} · từ \d{2}\/\d{2}\/\d{4}$/,
+    ),
+  ).toBeVisible();
+  await page.getByLabel("Đến ngày", { exact: true }).fill("31/12/2025");
+  await page.getByLabel("Từ ngày", { exact: true }).fill("01/01/2026");
+  await page.getByRole("button", { name: "Áp dụng bộ lọc thống kê" }).click();
+  await expect(
+    page.getByText("Ngày kết thúc phải từ ngày bắt đầu trở đi.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByLabel("Đến ngày", { exact: true }).fill("");
   await page.getByLabel("Khoa", { exact: true }).fill("KHMT");
   await page.getByRole("button", { name: "Áp dụng bộ lọc thống kê" }).click();
   const download = page.waitForEvent("download");
@@ -2737,6 +2813,100 @@ for (const width of [390, 1440]) {
   });
 }
 
+test("a liked-you notification is answered with a like back from the bell", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  const { actions } = await mockApi(page, { role: "USER", incomingLike: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page
+    .getByRole("button", { name: "Thông báo nhanh, 1 chưa đọc" })
+    .filter({ visible: true })
+    .click();
+  const preview = page.getByRole("dialog", { name: "Thông báo", exact: true });
+  const answer = preview.getByRole("group", {
+    name: "Trả lời lượt thích của Bạn An",
+  });
+  await expect(answer).toBeVisible();
+  await expect(
+    preview.getByRole("button", { name: /Có người thích bạn/ }),
+  ).toContainText("Bạn An đã thích bạn.");
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await answer
+    .getByRole("button", { name: "Thích lại Bạn An", exact: true })
+    .click();
+  expect(actions).toContain("like");
+  // Replying keeps the menu open and does not count as opening the notice.
+  expect(actions).not.toContain("notification-read");
+  await expect(
+    preview.getByText(
+      "Bạn đã thích lại Bạn An. Hai bạn sẽ được ghép đôi trong giây lát.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(answer).toHaveCount(0);
+  // The buttons are gone, so focus moves to the result instead of the page.
+  await expect(page.locator(":focus")).toContainText("Bạn đã thích lại Bạn An");
+  await page.keyboard.press("Escape");
+  await expect(preview).not.toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Bắt đầu trò chuyện" }),
+  ).toBeVisible();
+});
+
+test("a liked-you notification can be skipped from the notifications page and revisited", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  const { actions } = await mockApi(page, { role: "USER", incomingLike: true });
+  await signIn(page);
+  await openNotifications(page);
+  const answer = page.getByRole("group", {
+    name: "Trả lời lượt thích của Bạn An",
+  });
+  await expect(answer).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await answer
+    .getByRole("button", { name: "Bỏ qua Bạn An", exact: true })
+    .click();
+  expect(actions).toContain("skip");
+  await expect(
+    page.getByText("Đã bỏ qua Bạn An.", { exact: true }),
+  ).toBeVisible();
+  await expect(answer).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /Có người thích bạn/ }),
+  ).toContainText("Đã đọc");
+  await page.getByRole("link", { name: "Đổi ý trong mục Đã bỏ qua" }).click();
+  await expect(page).toHaveURL(/\/likes\?tab=skipped$/);
+  await expect(
+    page.getByRole("list", { name: "Hồ sơ đã bỏ qua" }),
+  ).toContainText("Bạn An");
+});
+
+test("a like held by the student's unpublished profile says when it will be sent", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  const { actions } = await mockApi(page, { role: "USER", heldLike: true });
+  await signIn(page);
+  await page.goto("/discover");
+  await page.getByRole("button", { name: "Thích Bạn An", exact: true }).click();
+  expect(actions).toContain("like");
+  await expect(
+    page.getByText(
+      "Đã thích Bạn An. Bạn ấy sẽ nhận được thông báo khi hồ sơ của bạn được duyệt và hiển thị công khai.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Bắt đầu trò chuyện" }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "Hoàn thiện hồ sơ" }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+});
+
 test("skipping an incoming like removes it from the list", async ({ page }) => {
   await mockAuth(page);
   const { actions } = await mockApi(page, { role: "USER", incomingLike: true });
@@ -2752,6 +2922,83 @@ test("skipping an incoming like removes it from the list", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Chưa có ai thích bạn" }),
   ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Hoàn tác bỏ qua Bạn An", exact: true })
+    .click();
+  expect(actions).toContain("unskip");
+  await expect(
+    page.getByText("Đã hoàn tác. Bạn An đã trở lại danh sách.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Người đã thích bạn" }),
+  ).toContainText("Bạn An");
+});
+
+test("a skip can be undone in Discovery and revisited from Lượt thích", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  const { actions } = await mockApi(page, {
+    role: "USER",
+    additionalCandidate: true,
+  });
+  await signIn(page);
+  const skipAn = page.getByRole("button", {
+    name: "Bỏ qua Bạn An",
+    exact: true,
+  });
+  await skipAn.click();
+  await expect(page.getByText("Đã bỏ qua hồ sơ.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /^Bạn Bình[ ,]+24/ }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Hoàn tác bỏ qua Bạn An", exact: true })
+    .click();
+  await expect(page.getByText("Đã đưa Bạn An trở lại.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /^Bạn An[ ,]+22/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Hoàn tác bỏ qua Bạn An" }),
+  ).toHaveCount(0);
+
+  await skipAn.click();
+  await page.getByRole("link", { name: "Xem mục Đã bỏ qua" }).click();
+  await expect(page).toHaveURL(/\/likes\?tab=skipped$/);
+  await expect(
+    page.getByRole("button", { name: "Đã bỏ qua", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  const skippedList = page.getByRole("list", { name: "Hồ sơ đã bỏ qua" });
+  await expect(skippedList).toContainText("Bạn An");
+  await skippedList
+    .getByRole("button", { name: "Đưa Bạn An trở lại Khám phá" })
+    .click();
+  await expect(
+    page.getByText("Bạn An sẽ xuất hiện lại trong Khám phá.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Bạn chưa bỏ qua ai" }),
+  ).toBeVisible();
+  await page.goto("/discover");
+  await expect(
+    page.getByRole("heading", { name: /^Bạn An[ ,]+22/ }),
+  ).toBeVisible();
+
+  await skipAn.click();
+  await page.goto("/likes?tab=skipped");
+  await page.getByRole("button", { name: "Xem hồ sơ Bạn An" }).click();
+  await page
+    .getByRole("dialog", { name: "Hồ sơ đã bỏ qua" })
+    .getByRole("button", { name: "Thích Bạn An", exact: true })
+    .click();
+  await expect(page.getByText(/^Đã thích Bạn An\. /)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Bạn chưa bỏ qua ai" }),
+  ).toBeVisible();
+  expect(actions).toEqual(["skip", "unskip", "skip", "unskip", "skip", "like"]);
 });
 
 test("notification preview retains unread item after a failed read and allows retry", async ({

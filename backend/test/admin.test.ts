@@ -13,6 +13,12 @@ describe('Administrative input and exports',()=>{
   const csv=analyticsCsv([{key:'test',title:'Thử',rows:[{value:' =HYPERLINK("x")',normal:'Sinh viên'}]}]);
   assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\' =HYPERLINK(""x"")"'));assert.ok(csv.includes('Sinh viên'));
  });
+ it('writes report days as dd/mm/yyyy and leaves other values alone',()=>{
+  const csv=analyticsCsv([{key:'registration',title:'Đăng ký',rows:[{day:'2026-09-05',registered:3,name:'HK1 2026-2027'}]}]);
+  assert.ok(csv.includes('"registration","1","day","05/09/2026"'));
+  assert.ok(csv.includes('"registration","1","registered","3"'));
+  assert.ok(csv.includes('"registration","1","name","HK1 2026-2027"'));
+ });
 });
 describe('Account privacy',()=>{
  it('masks addresses so the account list does not reveal who uses the app',()=>{

@@ -5,7 +5,12 @@ import * as InteractionService from './interaction.service.js';
 export function createInteractionController(
   service: Pick<
     typeof InteractionService,
-    'likeInteraction' | 'skipInteraction' | 'blockInteraction' | 'unmatchInteraction' | 'unblockInteraction'
+    | 'likeInteraction'
+    | 'skipInteraction'
+    | 'undoSkipInteraction'
+    | 'blockInteraction'
+    | 'unmatchInteraction'
+    | 'unblockInteraction'
   > = InteractionService
 ) {
   async function handleInteraction(
@@ -28,6 +33,8 @@ export function createInteractionController(
       handleInteraction(req, res, next, service.likeInteraction),
     skip: (req: Request, res: Response, next: NextFunction) =>
       handleInteraction(req, res, next, service.skipInteraction),
+    undoSkip: (req: Request, res: Response, next: NextFunction) =>
+      handleInteraction(req, res, next, service.undoSkipInteraction),
     block: (req: Request, res: Response, next: NextFunction) =>
       handleInteraction(req, res, next, service.blockInteraction),
     unmatch: (req: Request, res: Response, next: NextFunction) =>
@@ -38,4 +45,4 @@ export function createInteractionController(
 }
 
 const interactionController = createInteractionController();
-export const { like, skip, block, unmatch, unblock } = interactionController;
+export const { like, skip, undoSkip, block, unmatch, unblock } = interactionController;

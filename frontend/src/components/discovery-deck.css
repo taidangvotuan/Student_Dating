@@ -472,6 +472,37 @@
   flex-shrink: 0;
 }
 
+div.discovery-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 10px;
+}
+
+div.discovery-feedback p {
+  margin: 0;
+}
+
+.discovery-feedback-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.discovery-feedback-actions .button {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.discovery-feedback-actions a {
+  color: var(--brand-dark, #105347);
+  font-weight: 500;
+  text-underline-offset: 3px;
+}
+
 .discovery-empty {
   align-self: center;
   margin: auto;

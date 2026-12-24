@@ -82,6 +82,10 @@ export const payload = <Schema extends z.ZodType>(data: Schema) =>
     .transform((result) => result.data)
     .pipe(data);
 export const acknowledgement = z.unknown();
+/** `heldUntilPublished`: the sender's own profile is not published yet, so the like waits. */
+export const likeResponse = payload(
+  z.object({ heldUntilPublished: z.boolean().optional() }),
+);
 const nullableString = z
   .string()
   .nullish()
@@ -252,6 +256,9 @@ export const notificationsResponse = payload(
           conversationId: z.string().optional(),
           actorId: z.string().optional(),
         }),
+        actorProfile: z.object({ fullName: z.string() }).optional(),
+        /** On DUOC_THICH: the like still waits for a like back or a skip. */
+        canRespond: z.boolean().optional(),
       }),
     ),
     nextCursor: z
@@ -300,9 +307,4 @@ export const reportsResponse = payload(
   }),
 );
 
-/** A student address from any Vietnamese school: name@school.edu.vn or name@sub.school.edu.vn. */
-export function isEduEmail(email: string) {
-  return /^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+edu\.vn$/i.test(
-    email.trim(),
-  );
-}
+export { isEduEmail } from "../services/auth";

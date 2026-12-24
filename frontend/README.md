@@ -75,7 +75,7 @@ The build is written to `dist/`. Open the preview URL printed in the terminal (n
 
 **Đặt lại demo** resets demo progress after confirmation. It is available in the desktop sidebar and in the mobile profile screen. Blocking also requires confirmation; **Hủy, giữ hồ sơ** or Escape cancels without changing the profile.
 
-Registration accepts a student email ending in `.edu.vn`, a password of at least eight characters, a name, and a valid date of birth aged 18 or over. Gender, faculty, and cohort are optional. Successful registration creates a local demo profile and opens profile setup.
+Registration follows the pilot flow: a name, a valid date of birth aged 18 or over, a student email ending in `.edu.vn`, and a password of at least eight characters, then a 6-digit email code. The demo sends no email; it shows the code to enter, **123456**. Verifying creates a local demo profile and opens profile setup, where gender, faculty, and cohort can be added.
 
 ## Scripts and checks
 

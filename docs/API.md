@@ -26,7 +26,7 @@ The backend **never** handles signup or login. All user authentication is manage
 
 ### Frontend Signup Flow
 
-Signup is open to any student email under a `.edu.vn` domain (for example `ten@gm.uit.edu.vn` or `ten@hcmut.edu.vn`). Students sign up with that email, `fullname` and `birthday` (`YYYY-MM-DD`, age 18+), and confirm the six-digit signup OTP; the confirmed `.edu.vn` email is the student verification. There is no roster, MSSV step or admin approval. Use `GET /api/account/status` for verification/lifecycle/role, including deactivated users. Participant APIs and Socket.IO require current active membership. Faculty and cohort are self-declared profile fields the student can edit.
+Signup is open to any student email under a `.edu.vn` domain (for example `ten@gm.uit.edu.vn` or `ten@hcmut.edu.vn`). Students sign up with that email, `fullname` and `birthday` (`YYYY-MM-DD`, age 18+; the app shows and asks for every date as dd/mm/yyyy and sends ISO 8601), and confirm the six-digit signup OTP; the confirmed `.edu.vn` email is the student verification. There is no roster, MSSV step or admin approval. Use `GET /api/account/status` for verification/lifecycle/role, including deactivated users. Participant APIs and Socket.IO require current active membership. Faculty and cohort are self-declared profile fields the student can edit.
 
 ### Authenticating API Requests
 
@@ -314,6 +314,14 @@ excluded once the viewer likes or skips them, when the pair has any match
 blocked the other, and when the liker's profile is hidden, unpublished, inactive
 or ineligible. Answer with `POST /api/interactions/:targetId/like` or `/skip`.
 
+### `GET /api/interactions/skips`
+
+Lists profiles the authenticated student skipped, for the **Đã bỏ qua** tab, so a
+skip can be revisited. Accepts the same `limit` and `cursor` (target UUID) and
+returns the same shape and exclusions as `GET /api/interactions/likes`. Change the
+decision with `POST /api/interactions/:targetId/like`, or withdraw the skip with
+`DELETE /api/interactions/:targetId/skip`.
+
 ### `POST /api/interactions/:targetId/like`
 ### `POST /api/interactions/:targetId/skip`
 ### `POST /api/interactions/:targetId/block`
@@ -327,8 +335,12 @@ successful like queues durable work for asynchronous matching; the response
 confirms the like was saved and does not report whether a match was created.
 A first like that the other student has not answered creates one `DUOC_THICH`
 notification for them, in the same transaction, and emits
-`interaction.like.received` to them. No notification is sent when the actor's
-profile is not published, when the target already liked or skipped the actor
+`interaction.like.received` to them. A like from a profile that is not published
+yet stays private: it is announced the first time the target reads their inbox
+(`GET /api/notifications` or `/unread-count`) after the actor's profile is
+published, if it still waits for an answer. The response's `heldUntilPublished`
+is `true` for such a like; it depends only on the actor's own profile and says
+nothing about the target. No notification is sent when the target already liked or skipped the actor
 (a mutual like produces `GHEP_DOI` instead), when the pair has ever matched
 (a **Kết nối lại** like stays private), or when the actor already notified this
 target. Repeating a like or a skip never notifies. When the notified student
@@ -349,10 +361,13 @@ match and conversation; previous likes do not count and history is preserved.
 {
   "status": "success",
   "data": {
-    "action": "THICH"
+    "action": "THICH",
+    "heldUntilPublished": false
   }
 }
 ```
+
+`heldUntilPublished` is returned by `/like` only.
 
 ---
 
@@ -369,6 +384,21 @@ the connection. Repeating the request for an already cancelled match is a no-op.
 {
   "status": "success",
   "data": { "action": "HUY_KET_NOI", "matched": false, "matchId": null }
+}
+```
+
+### `DELETE /api/interactions/:targetId/skip`
+
+Withdraw the authenticated student's skip of the target. No request body is
+needed. The target can appear in Discovery again, and an unanswered first like
+from the target returns to **Thích bạn** (its notification stays read). A like is
+never removed by this endpoint. Nobody is notified. Repeating the request is safe.
+
+**Response `200`:**
+```json
+{
+  "status": "success",
+  "data": { "action": "HUY_BO_QUA", "matched": false, "matchId": null }
 }
 ```
 
@@ -671,7 +701,9 @@ documented above.
 
 ## Notification Endpoints
 
-All notification endpoints require authentication via Supabase JWT. Text is dynamically formatted on read using the requested locale (`vi` or `en`), guaranteeing zero static text in database storage.
+All notification endpoints require authentication via Supabase JWT. Text is dynamically formatted on read using the requested locale (`vi` or `en`), guaranteeing zero static text in database storage. Text is Vietnamese unless the request passes `locale=en`; the `Accept-Language` header is ignored, because browsers list English as a fallback language.
+
+Reading the inbox (`GET /api/notifications` or `/unread-count`) first announces likes that were held back while their sender's profile was unpublished (see `POST /api/interactions/:targetId/like`). Each such `DUOC_THICH` notification keeps its recipient in its metadata, so a notification the student deleted is not sent again.
 
 ### `GET /api/notifications`
 
@@ -684,6 +716,8 @@ Retrieve paginated notifications for the authenticated user ordered newest-first
 | `cursor` | UUID | No | Cursor for pagination (ID of last received notification). |
 | `status` | string | No | Filter by read status: `CHUA_DOC` or `DA_DOC`. |
 | `locale` | string | No | Language code for dynamic messages: `vi` (default) or `en`. |
+
+A `DUOC_THICH` item also carries `canRespond`: `true` while that like still waits for the student to like back or skip, so the client can offer both answers in the notification. It is `false` once the student answered, matched, blocked or was blocked, or the sender's profile is no longer published. Other types omit it.
 
 **Response `200`:**
 ```json

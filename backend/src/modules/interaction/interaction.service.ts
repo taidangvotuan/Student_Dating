@@ -20,7 +20,11 @@ export function createInteractionService(
 
   async function like(actorId: string, targetId: string) {
     validateTarget(actorId, targetId);
-    const { likeNotified } = await repository.saveInteraction(actorId, targetId, InteractionKind.THICH);
+    const { likeNotified, heldUntilPublished } = await repository.saveInteraction(
+      actorId,
+      targetId,
+      InteractionKind.THICH
+    );
     logger.info('[Interaction Service] Like created success', {
       action: 'interaction.like.created',
       actorId,
@@ -33,7 +37,8 @@ export function createInteractionService(
         logger.error('[Interaction Service] Incoming like delivery failed');
       }
     }
-    return { action: 'THICH' as const };
+    // Tells only the sender that their own unpublished profile holds the like back.
+    return { action: 'THICH' as const, heldUntilPublished };
   }
 
   async function skip(actorId: string, targetId: string) {
@@ -45,6 +50,17 @@ export function createInteractionService(
       targetId,
     });
     return { action: 'BO_QUA' as const, matched: false, matchId: null };
+  }
+
+  async function undoSkip(actorId: string, targetId: string) {
+    validateTarget(actorId, targetId);
+    await repository.removeSkip(actorId, targetId);
+    logger.info('[Interaction Service] Skip removed', {
+      action: 'interaction.skip.removed',
+      actorId,
+      targetId,
+    });
+    return { action: 'HUY_BO_QUA' as const, matched: false, matchId: null };
   }
 
   function publishCancellation(actorId: string, targetId: string, matchIds: readonly string[]) {
@@ -91,13 +107,14 @@ export function createInteractionService(
     return { action: 'BO_CHAN' as const, matched: false, matchId: null };
   }
 
-  return { like, skip, block, unmatch, unblock };
+  return { like, skip, undoSkip, block, unmatch, unblock };
 }
 
 const interactionService = createInteractionService(interactionRepository);
 
 export const likeInteraction = interactionService.like;
 export const skipInteraction = interactionService.skip;
+export const undoSkipInteraction = interactionService.undoSkip;
 export const blockInteraction = interactionService.block;
 export const unmatchInteraction = interactionService.unmatch;
 export const unblockInteraction = interactionService.unblock;

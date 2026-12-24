@@ -1,6 +1,15 @@
-import { NotificationStatus, type Prisma } from "@prisma/client";
+import {
+  NotificationStatus,
+  NotificationType,
+  type Prisma,
+  type PrismaClient,
+} from "@prisma/client";
 import { getPublicProfile } from "../../shared/profiles/public-profile.js";
 import { prisma as defaultPrisma } from "../../database/prisma.js";
+import {
+  announceHeldLikes,
+  pendingLikeSenders,
+} from "../interaction/incoming-like-notices.js";
 import type { CreateNotificationInput } from "./notification.types.js";
 
 const recipientInclude = {
@@ -22,7 +31,10 @@ const recipientInclude = {
 export type NotificationRecipientWithEvent =
   Prisma.NotificationRecipientGetPayload<{
     include: typeof recipientInclude;
-  }>;
+  }> & {
+    /** Set on listed DUOC_THICH notices: the like still waits for an answer. */
+    readonly canRespond?: boolean;
+  };
 
 export interface NotificationRepository {
   createNotification(input: CreateNotificationInput): Promise<string>;
@@ -42,10 +54,12 @@ export interface NotificationRepository {
   ): Promise<NotificationRecipientWithEvent | null>;
   markAllAsRead(studentId: string): Promise<number>;
   deleteNotification(studentId: string, receiptId: string): Promise<boolean>;
+  /** Announces likes held back until their sender's profile was published. */
+  announceHeldLikes(studentId: string): Promise<number>;
 }
 
 export function createNotificationRepository(
-  db: Prisma.TransactionClient = defaultPrisma,
+  db: Prisma.TransactionClient | PrismaClient = defaultPrisma,
 ): NotificationRepository {
   async function projectActor(
     record: NotificationRecipientWithEvent,
@@ -115,8 +129,28 @@ export function createNotificationRepository(
     const hasMore = records.length > limit;
     const items = hasMore ? records.slice(0, limit) : records;
     const nextCursor = hasMore ? items[items.length - 1].id : undefined;
+    const likeSenders = items.flatMap((item) =>
+      item.notification.type === NotificationType.DUOC_THICH &&
+      item.notification.actorId
+        ? [item.notification.actorId]
+        : [],
+    );
+    const pending = await pendingLikeSenders(studentId, likeSenders, db);
+    const projected = await Promise.all(items.map(projectActor));
 
-    return { items: await Promise.all(items.map(projectActor)), nextCursor };
+    return {
+      items: projected.map((item) =>
+        item.notification.type === NotificationType.DUOC_THICH
+          ? {
+              ...item,
+              canRespond: pending.has(
+                item.notification.actorId?.toLowerCase() ?? "",
+              ),
+            }
+          : item,
+      ),
+      nextCursor,
+    };
   }
 
   async function getUnreadCount(studentId: string): Promise<number> {
@@ -191,6 +225,7 @@ export function createNotificationRepository(
     markAsRead,
     markAllAsRead,
     deleteNotification,
+    announceHeldLikes: (studentId) => announceHeldLikes(studentId, db),
   };
 }
 

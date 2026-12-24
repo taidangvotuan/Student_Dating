@@ -328,11 +328,12 @@ test("UIT pilot journey on real auth, API, database and realtime", async ({
       await expect
         .poll(() => socketB.connected, { timeout: 20_000 })
         .toBe(true);
+      // Anchored: the side panel also has a "Về <name>" heading.
       await expect(
-        a.getByRole("heading", { name: new RegExp(nameB) }),
+        a.getByRole("heading", { name: new RegExp(`^${nameB}`) }),
       ).toBeVisible();
       await expect(
-        b.getByRole("heading", { name: new RegExp(nameA) }),
+        b.getByRole("heading", { name: new RegExp(`^${nameA}`) }),
       ).toBeVisible();
       await expect(
         a.getByRole("img", {
@@ -449,7 +450,10 @@ test("UIT pilot journey on real auth, API, database and realtime", async ({
       await expect(dialog).toContainText(note);
       await expect(dialog).toContainText(messageB);
       await dialog.getByLabel("Quyết định").selectOption("SUSPEND");
-      await dialog.getByLabel("Tạm khóa đến").fill("2099-01-01T12:00");
+      await dialog
+        .getByLabel("Tạm khóa đến", { exact: true })
+        .fill("01/01/2099");
+      await dialog.getByLabel("Hết tạm khóa lúc").fill("12:00");
       await dialog.getByLabel("Lý do xử lý").fill(note);
       await dialog.getByRole("button", { name: "Xác nhận" }).click();
       await expect(staffPage.getByText("Đã lưu quyết định.")).toBeVisible();

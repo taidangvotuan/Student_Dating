@@ -3,7 +3,13 @@ import { useSearchParams } from "react-router-dom";
 import { Check } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
 import { avatars, faculties, interests } from "../../mocks/data";
-import { Button, Field, SelectField, Tags } from "../../components/ui";
+import {
+  Button,
+  DateField,
+  Field,
+  SelectField,
+  Tags,
+} from "../../components/ui";
 import { birthDateError } from "../../services/auth";
 import { ageAt, profileSchema, type Profile } from "../../services/models";
 import DemoControls from "../../components/DemoControls";
@@ -239,13 +245,12 @@ export default function ProfilePage() {
                 error={errors.fullName}
                 onChange={(e) => set("fullName", e.target.value)}
               />
-              <Field
+              <DateField
                 label="Ngày sinh"
                 required
-                type="date"
                 value={draft.birthDate}
                 error={errors.birthDate}
-                onChange={(e) => set("birthDate", e.target.value)}
+                onChange={(value) => set("birthDate", value)}
               />
               <SelectField
                 label="Giới tính"

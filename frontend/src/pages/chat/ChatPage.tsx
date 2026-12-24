@@ -3,11 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { Search } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
 import { candidateById } from "../../mocks/data";
-import {
-  dateLabel,
-  markConversationRead,
-  timeLabel,
-} from "../../services/chat";
+import { markConversationRead } from "../../services/chat";
+import { dateLabel, timeLabel } from "../../services/dates";
 import { Button, EmptyState } from "../../components/ui";
 import ChatThread from "./ChatThread";
 

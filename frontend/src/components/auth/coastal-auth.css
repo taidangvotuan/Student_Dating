@@ -541,24 +541,6 @@
   margin: 0 0 20px;
 }
 
-@keyframes auth-tab-glide-from-login {
-  from {
-    transform: translate3d(-100%, 0, 0);
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes auth-tab-glide-from-signup {
-  from {
-    transform: translate3d(100%, 0, 0);
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-  }
-}
-
 .coastal-form-content .auth-tabs {
   position: relative;
   display: grid;
@@ -608,14 +590,6 @@
   bottom: 0;
   height: 2px;
   background: var(--coastal-ink);
-}
-
-.coastal-form-content .auth-tabs[data-glide="from-login"] .selected::after {
-  animation: auth-tab-glide-from-login 280ms var(--coastal-ease);
-}
-
-.coastal-form-content .auth-tabs[data-glide="from-signup"] .selected::after {
-  animation: auth-tab-glide-from-signup 280ms var(--coastal-ease);
 }
 
 .coastal-form-content form {
@@ -789,6 +763,10 @@
   font-weight: 600;
 }
 
+.coastal-form-content .pilot-auth-alert p {
+  margin: 0;
+}
+
 .coastal-form-content .pilot-recovery-code .pilot-auth-alert {
   margin: 8px 0 0;
 }
@@ -813,6 +791,13 @@
 
 .coastal-form-content .pilot-otp-actions > .button {
   flex: 1 1 auto;
+}
+
+.coastal-form-content .pilot-otp-resend.is-cooling:disabled {
+  color: var(--green-dark, #105347);
+  background: var(--surface-muted);
+  border-color: #a8ad98;
+  opacity: 1;
 }
 
 .coastal-form-content .coastal-form-links {

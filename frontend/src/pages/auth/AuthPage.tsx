@@ -1,103 +1,48 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
-import { Button, Field, SelectField } from "../../components/ui";
+import { Button, Field } from "../../components/ui";
 import { useDemo } from "../../app/DemoProvider";
-import { createInitialState, faculties } from "../../mocks/data";
 import {
-  validateAuth,
-  type AuthErrors,
-  type AuthValues,
+  validateLogin,
+  type LoginErrors,
+  type LoginValues,
 } from "../../services/auth";
 
-let previousAuthTab: "login" | "signup" | null = null;
-
-export default function AuthPage({ signup = false }: { signup?: boolean }) {
+export default function AuthPage() {
   const { update, notice, storageWarning } = useDemo();
   const navigate = useNavigate();
-  const currentTab = signup ? "signup" : "login";
-  const [tabGlide] = useState(() => {
-    const from = previousAuthTab;
-    return from && from !== currentTab ? `from-${from}` : "";
-  });
-  useEffect(() => {
-    previousAuthTab = currentTab;
-  }, [currentTab]);
-  const [values, setValues] = useState<AuthValues>({
+  const [values, setValues] = useState<LoginValues>({
     email: "",
     password: "",
-    fullName: "",
-    birthDate: "",
-    accepted: false,
   });
-  const [gender, setGender] = useState("");
-  const [faculty, setFaculty] = useState("");
-  const [cohort, setCohort] = useState("");
-  const [errors, setErrors] = useState<AuthErrors>({});
+  const [errors, setErrors] = useState<LoginErrors>({});
   const [visible, setVisible] = useState(false);
-  function set(name: keyof AuthValues, value: string | boolean) {
+  function set(name: keyof LoginValues, value: string) {
     setValues((old) => ({ ...old, [name]: value }));
     setErrors((old) => ({ ...old, [name]: undefined }));
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    const next = validateAuth(values, signup);
+    const next = validateLogin(values);
     setErrors(next);
     if (Object.keys(next).length) return;
-    if (signup)
-      update(() => {
-        const fresh = createInitialState();
-        return {
-          ...fresh,
-          session: true,
-          profile: {
-            ...fresh.profile,
-            fullName: values.fullName.trim(),
-            email: values.email.trim(),
-            birthDate: values.birthDate,
-            gender,
-            faculty,
-            cohort,
-            bio: "",
-            interests: [],
-          },
-        };
-      });
-    else update((state) => ({ ...state, session: true }));
-    navigate(signup ? "/profile?setup=1" : "/discover");
+    update((state) => ({ ...state, session: true }));
+    navigate("/discover");
   }
   return (
     <section className="coastal-form-content">
-      <h1>{signup ? "Tạo tài khoản" : "Đăng nhập"}</h1>
+      <h1>Đăng nhập</h1>
       <p className="coastal-form-intro">
-        {signup
-          ? "Dùng email sinh viên .edu.vn để thiết lập hồ sơ thử nghiệm."
-          : "Nhập email sinh viên .edu.vn hoặc mở nhanh bản dùng thử."}
+        Nhập email sinh viên .edu.vn hoặc mở nhanh bản dùng thử.
       </p>
-      <div
-        className="auth-tabs"
-        data-active={currentTab}
-        data-glide={tabGlide || undefined}
-      >
-        <Link to="/login" className={!signup ? "selected" : ""}>
+      <div className="auth-tabs">
+        <Link to="/login" className="selected">
           Đăng nhập
         </Link>
-        <Link to="/register" className={signup ? "selected" : ""}>
-          Đăng ký
-        </Link>
+        <Link to="/register">Đăng ký</Link>
       </div>
       <form noValidate onSubmit={submit}>
-        {signup && (
-          <Field
-            label="Họ và tên"
-            autoComplete="name"
-            value={values.fullName}
-            error={errors.fullName}
-            maxLength={80}
-            onChange={(e) => set("fullName", e.target.value)}
-            required
-          />
-        )}
         <Field
           label="Email sinh viên"
           type="email"
@@ -112,7 +57,7 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
           <Field
             label="Mật khẩu"
             type={visible ? "text" : "password"}
-            autoComplete={signup ? "new-password" : "current-password"}
+            autoComplete="current-password"
             placeholder="Ít nhất 8 ký tự"
             value={values.password}
             error={errors.password}
@@ -127,66 +72,8 @@ export default function AuthPage({ signup = false }: { signup?: boolean }) {
             {visible ? <EyeOff size={18} /> : <Eye size={18} />}
           </Button>
         </div>
-        {signup && (
-          <>
-            <div className="form-grid">
-              <Field
-                label="Ngày sinh"
-                type="date"
-                value={values.birthDate}
-                error={errors.birthDate}
-                onChange={(e) => set("birthDate", e.target.value)}
-                required
-              />
-              <SelectField
-                label="Giới tính (tùy chọn)"
-                value={gender}
-                onChange={(e) => setGender(e.target.value)}
-              >
-                <option value="">Chưa chia sẻ</option>
-                <option>Nam</option>
-                <option>Nữ</option>
-                <option>Khác</option>
-              </SelectField>
-            </div>
-            <div className="form-grid">
-              <SelectField
-                label="Khoa (tùy chọn)"
-                value={faculty}
-                onChange={(e) => setFaculty(e.target.value)}
-              >
-                <option value="">Chọn khoa</option>
-                {faculties.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-              </SelectField>
-              <Field
-                label="Khóa học (tùy chọn)"
-                placeholder="2024"
-                value={cohort}
-                inputMode="numeric"
-                maxLength={4}
-                onChange={(e) => setCohort(e.target.value.replace(/\D/g, ""))}
-              />
-            </div>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={values.accepted}
-                onChange={(e) => set("accepted", e.target.checked)}
-                aria-describedby={errors.accepted ? "consent-error" : undefined}
-              />
-              Tôi đủ 18 tuổi và đồng ý dùng dữ liệu thử nghiệm.
-            </label>
-            {errors.accepted && (
-              <p className="error" id="consent-error">
-                {errors.accepted}
-              </p>
-            )}
-          </>
-        )}
         <Button type="submit" className="full-width">
-          {signup ? "Tạo hồ sơ demo" : "Đăng nhập demo"}
+          Đăng nhập demo
         </Button>
       </form>
       <div className="or-divider">

@@ -2,7 +2,13 @@ import { useCallback, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { BadgeCheck } from "lucide-react";
 import { Button, Modal } from "../components/ui";
-import { acknowledgement, errorText, type Candidate } from "./api";
+import {
+  acknowledgement,
+  errorText,
+  likeResponse,
+  type Candidate,
+} from "./api";
+import { HELD_LIKE_HINT, HELD_LIKE_LINK } from "./like-reply";
 import { AssetImage } from "./AssetImage";
 import { LoadFeedback } from "./Feedback";
 import { usePilot } from "./PilotProvider";
@@ -10,7 +16,10 @@ import { likedProfilesResponse } from "./likes-api";
 import { useResource } from "./useResource";
 import "./likes.css";
 
-type LikesTab = "received" | "sent";
+type LikesTab = "received" | "sent" | "skipped";
+type LikesAction = "like" | "skip" | "unskip";
+
+const tabs = ["received", "sent", "skipped"] as const;
 
 const tabCopy = {
   received: {
@@ -35,11 +44,27 @@ const tabCopy = {
     emptyTitle: "Bạn chưa thích ai",
     emptyText: "Các hồ sơ bạn chọn Thích ở mục Khám phá sẽ hiển thị tại đây.",
   },
+  skipped: {
+    label: "Đã bỏ qua",
+    description:
+      "Những hồ sơ bạn đã bỏ qua. Bạn có thể đổi ý: thích, hoặc đưa họ trở lại Khám phá.",
+    path: "/interactions/skips",
+    listLabel: "Hồ sơ đã bỏ qua",
+    dialogTitle: "Hồ sơ đã bỏ qua",
+    status: "Đã bỏ qua",
+    emptyTitle: "Bạn chưa bỏ qua ai",
+    emptyText:
+      "Hồ sơ bạn chọn Bỏ qua ở Khám phá hoặc ở mục Thích bạn sẽ nằm ở đây, để bạn đổi ý bất cứ lúc nào.",
+  },
 } as const;
+
+function readTab(value: string | null): LikesTab {
+  return value === "received" || value === "skipped" ? value : "sent";
+}
 
 export function Likes() {
   const [params, setParams] = useSearchParams();
-  const tab: LikesTab = params.get("tab") === "received" ? "received" : "sent";
+  const tab = readTab(params.get("tab"));
 
   return (
     <div className="pilot-likes-screen">
@@ -50,15 +75,13 @@ export function Likes() {
         </div>
       </header>
       <nav className="pilot-likes-tabs" aria-label="Loại lượt thích">
-        {(["received", "sent"] as const).map((key) => (
+        {tabs.map((key) => (
           <button
             key={key}
             type="button"
             className="pilot-likes-tab"
             aria-current={tab === key ? "page" : undefined}
-            onClick={() =>
-              setParams(key === "received" ? { tab: "received" } : {})
-            }
+            onClick={() => setParams(key === "sent" ? {} : { tab: key })}
           >
             {tabCopy[key].label}
           </button>
@@ -79,6 +102,10 @@ function LikesList({ tab }: { tab: LikesTab }) {
   const [feedback, setFeedback] = useState<{
     tone: "success" | "danger";
     text: string;
+    /** The person just skipped, so the skip can be undone right away. */
+    undo?: Candidate;
+    /** The like waits for the student's own profile to be published. */
+    held?: boolean;
   } | null>(null);
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -95,24 +122,27 @@ function LikesList({ tab }: { tab: LikesTab }) {
   );
   const selected = items.find((item) => item.studentId === selectedId);
 
-  async function respond(person: Candidate, action: "like" | "skip") {
+  async function send(
+    person: Candidate,
+    action: LikesAction,
+    done: (held: boolean) => void,
+  ) {
     setBusy(person.studentId);
     setFeedback(null);
     try {
-      await request(
-        `/interactions/${encodeURIComponent(person.studentId)}/${action}`,
-        acknowledgement,
-        { method: "POST" },
-      );
+      // Undoing a skip deletes it; liking and skipping record an answer.
+      const path = `/interactions/${encodeURIComponent(person.studentId)}/${action === "unskip" ? "skip" : action}`;
+      let held = false;
+      if (action === "like")
+        held =
+          (await request(path, likeResponse, { method: "POST" }))
+            .heldUntilPublished ?? false;
+      else
+        await request(path, acknowledgement, {
+          method: action === "unskip" ? "DELETE" : "POST",
+        });
       setSelectedId("");
-      setAnswered((ids) => [...ids, person.studentId]);
-      setFeedback({
-        tone: "success",
-        text:
-          action === "like"
-            ? `Bạn đã thích lại ${person.fullName}. Hai bạn sẽ được ghép đôi trong giây lát.`
-            : `Đã bỏ qua ${person.fullName}.`,
-      });
+      done(held);
       refresh();
     } catch (err) {
       setFeedback({ tone: "danger", text: errorText(err) });
@@ -121,21 +151,74 @@ function LikesList({ tab }: { tab: LikesTab }) {
     }
   }
 
+  function successText(person: Candidate, action: LikesAction, held: boolean) {
+    if (action === "skip") return `Đã bỏ qua ${person.fullName}.`;
+    if (action === "unskip")
+      return `${person.fullName} sẽ xuất hiện lại trong Khám phá.`;
+    if (held)
+      return `${tab === "received" ? "Đã thích lại" : "Đã thích"} ${person.fullName}. ${HELD_LIKE_HINT}`;
+    return tab === "received"
+      ? `Bạn đã thích lại ${person.fullName}. Hai bạn sẽ được ghép đôi trong giây lát.`
+      : `Đã thích ${person.fullName}. Nếu bạn ấy cũng thích bạn, hai bạn sẽ được ghép đôi.`;
+  }
+
+  function respond(person: Candidate, action: LikesAction) {
+    void send(person, action, (held) => {
+      setAnswered((ids) => [...ids, person.studentId]);
+      setFeedback({
+        tone: "success",
+        text: successText(person, action, held),
+        undo: action === "skip" ? person : undefined,
+        held,
+      });
+    });
+  }
+
+  function undoSkip(person: Candidate) {
+    void send(person, "unskip", () => {
+      setAnswered((ids) => ids.filter((id) => id !== person.studentId));
+      setFeedback({
+        tone: "success",
+        text: `Đã hoàn tác. ${person.fullName} đã trở lại danh sách.`,
+      });
+    });
+  }
+
   function responseActions(person: Candidate) {
+    if (tab === "skipped")
+      return (
+        <>
+          <Button
+            variant="secondary"
+            disabled={!!busy}
+            aria-label={`Đưa ${person.fullName} trở lại Khám phá`}
+            onClick={() => respond(person, "unskip")}
+          >
+            Đưa lại Khám phá
+          </Button>
+          <Button
+            disabled={!!busy}
+            aria-label={`Thích ${person.fullName}`}
+            onClick={() => respond(person, "like")}
+          >
+            Thích
+          </Button>
+        </>
+      );
     return (
       <>
         <Button
           variant="secondary"
           disabled={!!busy}
           aria-label={`Bỏ qua ${person.fullName}`}
-          onClick={() => void respond(person, "skip")}
+          onClick={() => respond(person, "skip")}
         >
           Bỏ qua
         </Button>
         <Button
           disabled={!!busy}
           aria-label={`Thích lại ${person.fullName}`}
-          onClick={() => void respond(person, "like")}
+          onClick={() => respond(person, "like")}
         >
           Thích lại
         </Button>
@@ -146,13 +229,24 @@ function LikesList({ tab }: { tab: LikesTab }) {
   return (
     <>
       {feedback && (
-        <p
-          className="pilot-likes-feedback"
-          data-tone={feedback.tone}
-          role={feedback.tone === "danger" ? "alert" : "status"}
-        >
-          {feedback.text}
-        </p>
+        <div className="pilot-likes-feedback" data-tone={feedback.tone}>
+          <p role={feedback.tone === "danger" ? "alert" : "status"}>
+            {feedback.text}
+          </p>
+          {feedback.undo && (
+            <Button
+              variant="ghost"
+              disabled={!!busy}
+              aria-label={`Hoàn tác bỏ qua ${feedback.undo.fullName}`}
+              onClick={() => undoSkip(feedback.undo!)}
+            >
+              Hoàn tác
+            </Button>
+          )}
+          {feedback.held && (
+            <Link to={HELD_LIKE_LINK.to}>{HELD_LIKE_LINK.label}</Link>
+          )}
+        </div>
       )}
       <LoadFeedback
         {...resource}
@@ -224,7 +318,7 @@ function LikesList({ tab }: { tab: LikesTab }) {
                           Xem hồ sơ
                         </button>
                       </div>
-                      {tab === "received" && (
+                      {tab !== "sent" && (
                         <div className="pilot-folio-actions">
                           {responseActions(person)}
                         </div>
@@ -321,7 +415,7 @@ function LikesList({ tab }: { tab: LikesTab }) {
               </dl>
             )}
             <div className="pilot-liked-detail-actions">
-              {tab === "received" ? (
+              {tab !== "sent" ? (
                 responseActions(selected)
               ) : (
                 <Button variant="secondary" onClick={() => setSelectedId("")}>

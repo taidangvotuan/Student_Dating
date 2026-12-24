@@ -25,6 +25,7 @@ import {
   discoveryResponse,
   errorText,
   interestList,
+  likeResponse,
   type Candidate,
   type Criteria,
 } from "./api";
@@ -33,6 +34,7 @@ import { usePilot } from "./PilotProvider";
 import { ReportDialog } from "./ReportDialog";
 import { useResource } from "./useResource";
 import { AssetImage } from "./AssetImage";
+import { HELD_LIKE_HINT, HELD_LIKE_LINK } from "./like-reply";
 
 const defaultCriteria: Criteria = {
   minAge: 18,
@@ -299,37 +301,72 @@ export function Discovery({
     (Candidate & { reportImage?: boolean }) | null
   >(null);
   const [notice, setNotice] = useState("");
+  /** The last like waits for the student's own profile to be published. */
+  const [heldLike, setHeldLike] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const actionPending = useRef(false);
   const [dismissed, setDismissed] = useState<string[]>([]);
-  const remaining =
-    resource.data?.candidates.filter(
-      (item) => !dismissed.includes(item.studentId),
-    ) ?? [];
+  /** The last skipped profile, until another action, so the skip can be undone. */
+  const [lastSkipped, setLastSkipped] = useState<Candidate | null>(null);
+  /** Profiles whose skip was undone, shown again at the front of the deck. */
+  const [restored, setRestored] = useState<Candidate[]>([]);
+  const remaining = resource.data
+    ? [
+        ...restored,
+        ...resource.data.candidates.filter(
+          (item) =>
+            !restored.some((person) => person.studentId === item.studentId),
+        ),
+      ].filter((item) => !dismissed.includes(item.studentId))
+    : [];
   const current = remaining[0];
 
-  async function act(person: Candidate, action: "like" | "skip" | "block") {
+  async function act(
+    person: Candidate,
+    action: "like" | "skip" | "block" | "unskip",
+  ) {
     if (actionPending.current) return;
     actionPending.current = true;
     setBusy(true);
     setError("");
     setNotice("");
+    setHeldLike(false);
     try {
-      await request(
-        `/interactions/${encodeURIComponent(person.studentId)}/${action}`,
-        acknowledgement,
-        { method: "POST" },
-      );
-      setDismissed((items) => [...items, person.studentId]);
+      // Undoing a skip deletes it; the other actions record an answer.
+      const path = `/interactions/${encodeURIComponent(person.studentId)}/${action === "unskip" ? "skip" : action}`;
+      let held = false;
+      if (action === "like")
+        held =
+          (await request(path, likeResponse, { method: "POST" }))
+            .heldUntilPublished ?? false;
+      else
+        await request(path, acknowledgement, {
+          method: action === "unskip" ? "DELETE" : "POST",
+        });
+      if (action === "unskip") {
+        setDismissed((items) => items.filter((id) => id !== person.studentId));
+        setRestored((items) => [
+          person,
+          ...items.filter((item) => item.studentId !== person.studentId),
+        ]);
+      } else {
+        setDismissed((items) => [...items, person.studentId]);
+      }
+      setLastSkipped(action === "skip" ? person : null);
       setBlocking(null);
       setDetails(null);
+      setHeldLike(held);
       setNotice(
         action === "like"
-          ? `Đã thích ${person.fullName}. Nếu bạn ấy cũng thích bạn, hai bạn sẽ được ghép đôi và có thể trò chuyện ngay.`
+          ? held
+            ? `Đã thích ${person.fullName}. ${HELD_LIKE_HINT}`
+            : `Đã thích ${person.fullName}. Nếu bạn ấy cũng thích bạn, hai bạn sẽ được ghép đôi và có thể trò chuyện ngay.`
           : action === "block"
             ? "Đã chặn hồ sơ."
-            : "Đã bỏ qua hồ sơ.",
+            : action === "unskip"
+              ? `Đã đưa ${person.fullName} trở lại.`
+              : "Đã bỏ qua hồ sơ.",
       );
       resource.retry();
       refresh();
@@ -366,9 +403,27 @@ export function Discovery({
         </div>
       </header>
       {notice && (
-        <p className="discovery-feedback" role="status">
-          {notice}
-        </p>
+        <div className="discovery-feedback">
+          <p role="status">{notice}</p>
+          {lastSkipped && (
+            <span className="discovery-feedback-actions">
+              <Button
+                variant="ghost"
+                disabled={busy}
+                aria-label={`Hoàn tác bỏ qua ${lastSkipped.fullName}`}
+                onClick={() => void act(lastSkipped, "unskip")}
+              >
+                Hoàn tác
+              </Button>
+              <Link to="/likes?tab=skipped">Xem mục Đã bỏ qua</Link>
+            </span>
+          )}
+          {heldLike && (
+            <span className="discovery-feedback-actions">
+              <Link to={HELD_LIKE_LINK.to}>{HELD_LIKE_LINK.label}</Link>
+            </span>
+          )}
+        </div>
       )}
       {error && !blocking && (
         <p role="alert" className="error discovery-feedback">

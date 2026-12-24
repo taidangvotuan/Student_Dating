@@ -10,7 +10,8 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { ArrowLeft } from "lucide-react";
 import { Button, EmptyState, Modal } from "../components/ui";
-import { dateLabel, timeLabel, validateMessageBody } from "../services/chat";
+import { validateMessageBody } from "../services/chat";
+import { dateLabel, timeLabel } from "../services/dates";
 import {
   acknowledgement,
   conversationsResponse,

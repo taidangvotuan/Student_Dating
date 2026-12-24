@@ -4,6 +4,7 @@ import { pilotMode } from "../pilot/api";
 import { DemoProvider, useDemo } from "./DemoProvider";
 import Shell from "../components/layout/Shell";
 import AuthPage from "../pages/auth/AuthPage";
+import SignupPage from "../pages/auth/SignupPage";
 import ProfilePage from "../pages/profile/ProfilePage";
 import DiscoveryPage from "../pages/discovery/DiscoveryPage";
 import ChatPage from "../pages/chat/ChatPage";
@@ -37,8 +38,8 @@ function AppRoutes() {
             )
           }
         />
-        <Route path="/login" element={<AuthPage key="login" />} />
-        <Route path="/register" element={<AuthPage key="signup" signup />} />
+        <Route path="/login" element={<AuthPage />} />
+        <Route path="/register" element={<SignupPage />} />
       </Route>
       <Route
         element={state.session ? <Shell /> : <Navigate to="/login" replace />}

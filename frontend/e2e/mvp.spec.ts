@@ -597,25 +597,55 @@ test("empty chats and notifications, and clearing read notifications", async ({
   ).toBeVisible();
 });
 
-test("registration validation, adult setup and password exclusion", async ({
+test("registration validation, email code, adult setup and password exclusion", async ({
   page,
 }) => {
   await page.goto("/register");
-  await page.getByRole("button", { name: "Tạo hồ sơ demo" }).click();
-  await expect(
-    page.getByText("Sử dụng email sinh viên có đuôi .edu.vn."),
-  ).toBeVisible();
+  const create = page.getByRole("button", { name: "Tạo tài khoản" });
+  const email = page.getByLabel("Email sinh viên (.edu.vn)");
+  const password = page.getByLabel("Mật khẩu", { exact: true });
   await page.getByLabel("Họ và tên", { exact: true }).fill("Đỗ Thanh Hà");
-  await page.getByLabel("Email sinh viên").fill("24520002@gm.uit.edu.vn");
-  await page.getByLabel("Mật khẩu", { exact: true }).fill("DemoOnly123!");
-  await page.getByLabel("Ngày sinh", { exact: true }).fill("2020-01-01");
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Tạo hồ sơ demo" }).click();
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2020");
+  await email.fill("ha@gmail.com");
+  await password.fill("DemoOnly123!");
+  await create.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Vui lòng dùng email sinh viên có đuôi .edu.vn",
+  );
+  await email.fill("24520002@gm.uit.edu.vn");
+  await create.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Student Dating dành cho sinh viên từ 18 đến 100 tuổi.",
+  );
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("29/02/2004");
+  await create.click();
   await expect(
-    page.getByText("Student Dating dành cho sinh viên từ 18 đến 100 tuổi."),
+    page.getByRole("heading", { name: "Xác minh email sinh viên" }),
   ).toBeVisible();
-  await page.getByLabel("Ngày sinh", { exact: true }).fill("2004-02-29");
-  await page.getByRole("button", { name: "Tạo hồ sơ demo" }).click();
+  await expect(
+    page.getByRole("button", { name: /^Gửi lại mã sau \d+ giây$/ }),
+  ).toBeDisabled();
+  await expect(email).toHaveValue("24520002@gm.uit.edu.vn");
+  const code = page.getByLabel("Mã xác minh");
+  const verify = page.getByRole("button", { name: "Xác minh email" });
+  await code.fill("000000");
+  await verify.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Mã không đúng hoặc đã hết hạn.",
+  );
+  await audit(page);
+  await page.getByRole("button", { name: "Quay lại" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Tạo tài khoản" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Họ và tên", { exact: true })).toHaveValue(
+    "Đỗ Thanh Hà",
+  );
+  await expect(password).toHaveValue("");
+  await password.fill("DemoOnly123!");
+  await create.click();
+  await code.fill("123456");
+  await verify.click();
   await expect(
     page.getByRole("heading", { name: "Thiết lập hồ sơ" }),
   ).toBeVisible();
