@@ -82,6 +82,8 @@ interface ApiFixture {
   failInterestSave?: boolean;
   omitRelationshipFlags?: boolean;
   incomingLike?: boolean;
+  /** The student's own profile is unpublished, so the API holds their likes back. */
+  heldLike?: boolean;
 }
 
 async function mockApi(page: Page, options: ApiFixture = {}) {
@@ -397,6 +399,8 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
       actions.push("skip");
       dismissed.add(otherId);
       skipped.add(otherId);
+      // Answering an incoming like settles its notification, as the API does.
+      if (options.incomingLike) read = true;
       return reply(route, success({ action: "BO_QUA" }));
     }
     if (
@@ -430,12 +434,21 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
       actions.push("like");
       skipped.delete(otherId);
       hasLiked = true;
+      if (options.incomingLike) read = true;
+      if (options.heldLike)
+        return reply(
+          route,
+          success({ action: "THICH", heldUntilPublished: true }),
+        );
       matched = peerLiked || !hasConversation;
       if (matched) {
         hasConversation = true;
         announceMatch?.();
       }
-      return reply(route, success({ action: "THICH" }));
+      return reply(
+        route,
+        success({ action: "THICH", heldUntilPublished: false }),
+      );
     }
     if (path === `/api/chat/${conversationId}` && method === "DELETE") {
       chatHidden = true;
@@ -564,6 +577,8 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
               status: read ? "DA_DOC" : "CHUA_DOC",
               createdAt: sentAt,
               references: { actorId: otherId },
+              actorProfile: { fullName: "Bạn An" },
+              canRespond: !hasLiked && !skipped.has(otherId),
             },
           ],
           unreadCount: read ? 0 : 1,
@@ -2770,6 +2785,100 @@ for (const width of [390, 1440]) {
     ).toBe(true);
   });
 }
+
+test("a liked-you notification is answered with a like back from the bell", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  const { actions } = await mockApi(page, { role: "USER", incomingLike: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page
+    .getByRole("button", { name: "Thông báo nhanh, 1 chưa đọc" })
+    .filter({ visible: true })
+    .click();
+  const preview = page.getByRole("dialog", { name: "Thông báo", exact: true });
+  const answer = preview.getByRole("group", {
+    name: "Trả lời lượt thích của Bạn An",
+  });
+  await expect(answer).toBeVisible();
+  await expect(
+    preview.getByRole("button", { name: /Có người thích bạn/ }),
+  ).toContainText("Bạn An đã thích bạn.");
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await answer
+    .getByRole("button", { name: "Thích lại Bạn An", exact: true })
+    .click();
+  expect(actions).toContain("like");
+  // Replying keeps the menu open and does not count as opening the notice.
+  expect(actions).not.toContain("notification-read");
+  await expect(
+    preview.getByText(
+      "Bạn đã thích lại Bạn An. Hai bạn sẽ được ghép đôi trong giây lát.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(answer).toHaveCount(0);
+  // The buttons are gone, so focus moves to the result instead of the page.
+  await expect(page.locator(":focus")).toContainText("Bạn đã thích lại Bạn An");
+  await page.keyboard.press("Escape");
+  await expect(preview).not.toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Bắt đầu trò chuyện" }),
+  ).toBeVisible();
+});
+
+test("a liked-you notification can be skipped from the notifications page and revisited", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  const { actions } = await mockApi(page, { role: "USER", incomingLike: true });
+  await signIn(page);
+  await openNotifications(page);
+  const answer = page.getByRole("group", {
+    name: "Trả lời lượt thích của Bạn An",
+  });
+  await expect(answer).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await answer
+    .getByRole("button", { name: "Bỏ qua Bạn An", exact: true })
+    .click();
+  expect(actions).toContain("skip");
+  await expect(
+    page.getByText("Đã bỏ qua Bạn An.", { exact: true }),
+  ).toBeVisible();
+  await expect(answer).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /Có người thích bạn/ }),
+  ).toContainText("Đã đọc");
+  await page.getByRole("link", { name: "Đổi ý trong mục Đã bỏ qua" }).click();
+  await expect(page).toHaveURL(/\/likes\?tab=skipped$/);
+  await expect(
+    page.getByRole("list", { name: "Hồ sơ đã bỏ qua" }),
+  ).toContainText("Bạn An");
+});
+
+test("a like held by the student's unpublished profile says when it will be sent", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  const { actions } = await mockApi(page, { role: "USER", heldLike: true });
+  await signIn(page);
+  await page.goto("/discover");
+  await page.getByRole("button", { name: "Thích Bạn An", exact: true }).click();
+  expect(actions).toContain("like");
+  await expect(
+    page.getByText(
+      "Đã thích Bạn An. Bạn ấy sẽ nhận được thông báo khi hồ sơ của bạn được duyệt và hiển thị công khai.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Bắt đầu trò chuyện" }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "Hoàn thiện hồ sơ" }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+});
 
 test("skipping an incoming like removes it from the list", async ({ page }) => {
   await mockAuth(page);

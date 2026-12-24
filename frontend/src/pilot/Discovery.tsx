@@ -25,6 +25,7 @@ import {
   discoveryResponse,
   errorText,
   interestList,
+  likeResponse,
   type Candidate,
   type Criteria,
 } from "./api";
@@ -33,6 +34,7 @@ import { usePilot } from "./PilotProvider";
 import { ReportDialog } from "./ReportDialog";
 import { useResource } from "./useResource";
 import { AssetImage } from "./AssetImage";
+import { HELD_LIKE_HINT, HELD_LIKE_LINK } from "./like-reply";
 
 const defaultCriteria: Criteria = {
   minAge: 18,
@@ -299,6 +301,8 @@ export function Discovery({
     (Candidate & { reportImage?: boolean }) | null
   >(null);
   const [notice, setNotice] = useState("");
+  /** The last like waits for the student's own profile to be published. */
+  const [heldLike, setHeldLike] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const actionPending = useRef(false);
@@ -327,13 +331,19 @@ export function Discovery({
     setBusy(true);
     setError("");
     setNotice("");
+    setHeldLike(false);
     try {
       // Undoing a skip deletes it; the other actions record an answer.
-      await request(
-        `/interactions/${encodeURIComponent(person.studentId)}/${action === "unskip" ? "skip" : action}`,
-        acknowledgement,
-        { method: action === "unskip" ? "DELETE" : "POST" },
-      );
+      const path = `/interactions/${encodeURIComponent(person.studentId)}/${action === "unskip" ? "skip" : action}`;
+      let held = false;
+      if (action === "like")
+        held =
+          (await request(path, likeResponse, { method: "POST" }))
+            .heldUntilPublished ?? false;
+      else
+        await request(path, acknowledgement, {
+          method: action === "unskip" ? "DELETE" : "POST",
+        });
       if (action === "unskip") {
         setDismissed((items) => items.filter((id) => id !== person.studentId));
         setRestored((items) => [
@@ -346,9 +356,12 @@ export function Discovery({
       setLastSkipped(action === "skip" ? person : null);
       setBlocking(null);
       setDetails(null);
+      setHeldLike(held);
       setNotice(
         action === "like"
-          ? `Đã thích ${person.fullName}. Nếu bạn ấy cũng thích bạn, hai bạn sẽ được ghép đôi và có thể trò chuyện ngay.`
+          ? held
+            ? `Đã thích ${person.fullName}. ${HELD_LIKE_HINT}`
+            : `Đã thích ${person.fullName}. Nếu bạn ấy cũng thích bạn, hai bạn sẽ được ghép đôi và có thể trò chuyện ngay.`
           : action === "block"
             ? "Đã chặn hồ sơ."
             : action === "unskip"
@@ -403,6 +416,11 @@ export function Discovery({
                 Hoàn tác
               </Button>
               <Link to="/likes?tab=skipped">Xem mục Đã bỏ qua</Link>
+            </span>
+          )}
+          {heldLike && (
+            <span className="discovery-feedback-actions">
+              <Link to={HELD_LIKE_LINK.to}>{HELD_LIKE_LINK.label}</Link>
             </span>
           )}
         </div>

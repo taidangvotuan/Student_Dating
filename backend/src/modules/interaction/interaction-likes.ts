@@ -4,6 +4,7 @@ import {
   ACTIVE_STUDENT_VERIFIED_SQL,
   type DiscoveryFeedRow,
 } from '../discovery/discovery.queries.js';
+import { PENDING_INCOMING_LIKE_SQL } from './incoming-like-notices.js';
 
 const LIKED = Prisma.sql`interaction.kind = 'THICH'`;
 const SKIPPED = Prisma.sql`interaction.kind = 'BO_QUA'`;
@@ -70,15 +71,7 @@ export function buildReceivedLikesQuery(studentId: string, limit: number, cursor
     WHERE interaction.target_id = ${studentId}::uuid AND interaction.kind = 'THICH'
       AND candidate.visibility = 'CON_HOAT_DONG' AND student.account_status = 'HOAT_DONG'
       AND student_private.is_pilot_member(candidate.student_id)
-      AND student_private.is_profile_published(candidate.student_id)
-      AND NOT EXISTS (SELECT 1 FROM public.interactions answer
-        WHERE answer.actor_id = interaction.target_id AND answer.target_id = interaction.actor_id)
-      AND NOT EXISTS (SELECT 1 FROM public.matches match WHERE
-        (match.student_a_id = interaction.actor_id AND match.student_b_id = interaction.target_id) OR
-        (match.student_a_id = interaction.target_id AND match.student_b_id = interaction.actor_id))
-      AND NOT EXISTS (SELECT 1 FROM public.blocks block WHERE
-        (block.blocker_id = interaction.actor_id AND block.blocked_id = interaction.target_id) OR
-        (block.blocker_id = interaction.target_id AND block.blocked_id = interaction.actor_id))
+      AND ${PENDING_INCOMING_LIKE_SQL}
       ${cursor ? Prisma.sql`AND interaction.actor_id > ${cursor}::uuid` : Prisma.empty}
     ORDER BY interaction.actor_id ASC LIMIT ${limit + 1}
   `;

@@ -23,6 +23,7 @@ import {
   listSkippedProfiles,
 } from '../src/modules/interaction/interaction-likes.js';
 import type { Prisma } from '@prisma/client';
+import { announceHeldLikes, pendingLikeSenders } from '../src/modules/interaction/incoming-like-notices.js';
 
 const actorId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
 const targetId = 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22';
@@ -107,7 +108,7 @@ describe('Incoming likes', () => {
     assert.match(query.sql, /public\.profiles candidate ON candidate\.student_id = interaction\.actor_id/);
     assert.match(query.sql, /student_private\.public_profile\(candidate\.student_id\)/);
     assert.match(query.sql, /candidate\.visibility = 'CON_HOAT_DONG'/);
-    assert.match(query.sql, /student_private\.is_profile_published\(candidate\.student_id\)/);
+    assert.match(query.sql, /student_private\.is_profile_published\(interaction\.actor_id\)/);
     assert.match(query.sql, /answer\.actor_id = interaction\.target_id AND answer\.target_id = interaction\.actor_id/);
     assert.match(query.sql, /FROM public\.matches match/);
     assert.match(query.sql, /block\.blocker_id = interaction\.target_id AND block\.blocked_id = interaction\.actor_id/);
@@ -123,6 +124,82 @@ describe('Incoming likes', () => {
       await listReceivedLikes(targetId, 1, undefined, db as unknown as Pick<Prisma.TransactionClient, '$queryRaw'>),
       { items: [rows[0]], nextCursor: actorId },
     );
+  });
+});
+
+describe('Held likes', () => {
+  function heldFixture(held: boolean) {
+    const steps: string[] = [];
+    const statements: { sql: string; values: unknown[] }[] = [];
+    const transaction = {
+      $queryRaw: async (query: Prisma.Sql) => {
+        assert.match(query.sql, /pg_advisory_xact_lock/);
+        assert.deepEqual(query.values, [`held-likes:${targetId}`]);
+        steps.push('lock');
+        return [];
+      },
+      $executeRaw: async (query: Prisma.Sql) => {
+        statements.push({ sql: query.sql, values: query.values });
+        steps.push('insert');
+        return 2;
+      },
+    };
+    const db = {
+      $queryRaw: async (query: Prisma.Sql) => {
+        statements.push({ sql: query.sql, values: query.values });
+        steps.push('probe');
+        return [{ held }];
+      },
+      $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) => {
+        steps.push('begin');
+        const result = await operation(transaction);
+        steps.push('commit');
+        return result;
+      },
+    };
+    return { db: db as unknown as PrismaClient, steps, statements };
+  }
+
+  it('does nothing when no published sender is waiting to be announced', async () => {
+    const { db, steps } = heldFixture(false);
+    assert.equal(await announceHeldLikes(targetId, db), 0);
+    assert.deepEqual(steps, ['probe']);
+  });
+
+  it('announces unanswered likes from now-published senders once, under a recipient lock', async () => {
+    const { db, steps, statements } = heldFixture(true);
+    assert.equal(await announceHeldLikes(targetId, db), 2);
+    assert.deepEqual(steps, ['probe', 'begin', 'lock', 'insert', 'commit']);
+    const insert = statements[1];
+    // The insert checks again after the lock, so a concurrent read cannot double the notice.
+    assert.match(insert.sql, /interaction\.target_id = \?::uuid AND interaction\.kind = 'THICH'/);
+    assert.match(insert.sql, /student_private\.is_profile_published\(interaction\.actor_id\)/);
+    assert.match(insert.sql, /answer\.actor_id = interaction\.target_id AND answer\.target_id = interaction\.actor_id/);
+    assert.match(insert.sql, /FROM public\.matches match/);
+    assert.match(insert.sql, /FROM public\.blocks block/);
+    assert.match(insert.sql, /NOT EXISTS \(SELECT 1 FROM public\.notifications notification/);
+    assert.match(insert.sql, /notification\.metadata->>'recipientId' = interaction\.target_id::text/);
+    assert.match(insert.sql, /jsonb_build_object\('recipientId'/);
+    assert.match(insert.sql, /INSERT INTO public\.notification_recipients/);
+    assert.ok(insert.values.every((value) => value === targetId));
+  });
+
+  it('finds which listed senders still wait for an answer', async () => {
+    let captured: Prisma.Sql | undefined;
+    const db = {
+      $queryRaw: async (query: Prisma.Sql) => {
+        captured = query;
+        return [{ actorId: actorId.toUpperCase() }];
+      },
+    };
+    const pending = await pendingLikeSenders(targetId, [actorId], db as unknown as Pick<Prisma.TransactionClient, '$queryRaw'>);
+    assert.deepEqual([...pending], [actorId.toLowerCase()]);
+    assert.ok(captured);
+    assert.match(captured.sql, /interaction\.actor_id = ANY\(\?::uuid\[\]\)/);
+    assert.deepEqual(captured.values, [targetId, [actorId]]);
+
+    const untouched = { $queryRaw: async () => assert.fail('No sender, no query') };
+    assert.equal((await pendingLikeSenders(targetId, [], untouched as never)).size, 0);
   });
 });
 
@@ -242,7 +319,7 @@ function createInteractionRepositoryStub(
     unmatchPair: async () => [],
     unblockPair: async () => {},
     removeSkip: async () => {},
-    saveInteraction: async () => ({ likeNotified: false }),
+    saveInteraction: async () => ({ likeNotified: false, heldUntilPublished: false }),
     ...overrides,
   };
 }
@@ -376,18 +453,21 @@ describe('InteractionRepository', () => {
     previous?: InteractionKind;
     answered?: InteractionKind;
     matched?: boolean;
-    announce?: boolean;
+    published?: boolean;
+    announced?: boolean;
   } = {}) {
     const steps: string[] = [];
     const settled: Record<string, unknown>[] = [];
     const transaction = {
       $queryRaw: async (query: TemplateStringsArray) => {
         const sql = query.join('');
-        if (sql.includes('AS announce')) {
+        if (sql.includes('AS announced')) {
           assert.match(sql, /student_private\.is_profile_published/);
           assert.match(sql, /notification\.type = 'DUOC_THICH'/);
+          // A notice the student deleted still counts, through its metadata.
+          assert.match(sql, /notification\.metadata->>'recipientId'/);
           steps.push('check');
-          return [{ announce: options.announce ?? true }];
+          return [{ published: options.published ?? true, announced: options.announced ?? false }];
         }
         return sql.includes('pg_advisory_xact_lock') ? [] : [{ eligible: true }];
       },
@@ -412,6 +492,7 @@ describe('InteractionRepository', () => {
           assert.equal(data.type, 'DUOC_THICH');
           assert.equal(data.actorId, actorId);
           assert.deepEqual(data.recipients, { create: [{ recipientId: targetId, status: 'CHUA_DOC' }] });
+          assert.deepEqual(data.metadata, { recipientId: targetId });
           steps.push('notify');
           return { id: 'notification-id' };
         },
@@ -434,7 +515,9 @@ describe('InteractionRepository', () => {
 
   it('announces a first like and schedules matching in the transaction that saves it', async () => {
     const { repository, steps } = likeFixture();
-    assert.deepEqual(await repository.saveInteraction(actorId, targetId, 'THICH'), { likeNotified: true });
+    assert.deepEqual(await repository.saveInteraction(actorId, targetId, 'THICH'), {
+      likeNotified: true, heldUntilPublished: false,
+    });
     assert.deepEqual(steps, ['begin', 'save', 'settle', 'enqueue', 'check', 'notify', 'commit']);
   });
 
@@ -464,18 +547,33 @@ describe('InteractionRepository', () => {
       { answered: InteractionKind.THICH },
       { answered: InteractionKind.BO_QUA },
       { matched: true },
-      { announce: false },
+      { announced: true },
     ];
     for (const options of cases) {
       const { repository, steps } = likeFixture(options);
-      assert.deepEqual(await repository.saveInteraction(actorId, targetId, 'THICH'), { likeNotified: false });
+      assert.deepEqual(await repository.saveInteraction(actorId, targetId, 'THICH'), {
+        likeNotified: false, heldUntilPublished: false,
+      });
+      assert.equal(steps.includes('notify'), false, JSON.stringify(options));
+    }
+  });
+
+  it('holds a like from an unpublished profile back and says so to its sender only', async () => {
+    // The flag depends on the sender alone: it is set even when the target already answered.
+    for (const options of [{}, { answered: InteractionKind.BO_QUA }, { previous: InteractionKind.THICH }]) {
+      const { repository, steps } = likeFixture({ ...options, published: false });
+      assert.deepEqual(await repository.saveInteraction(actorId, targetId, 'THICH'), {
+        likeNotified: false, heldUntilPublished: true,
+      });
       assert.equal(steps.includes('notify'), false, JSON.stringify(options));
     }
   });
 
   it('never announces a skip', async () => {
     const { repository, steps } = likeFixture();
-    assert.deepEqual(await repository.saveInteraction(actorId, targetId, 'BO_QUA'), { likeNotified: false });
+    assert.deepEqual(await repository.saveInteraction(actorId, targetId, 'BO_QUA'), {
+      likeNotified: false, heldUntilPublished: false,
+    });
     assert.deepEqual(steps, ['begin', 'save', 'settle', 'commit']);
   });
 
@@ -523,7 +621,8 @@ describe('InteractionRepository', () => {
     const withdrawal = statements.find(({ sql }) => sql.includes('DELETE FROM public.notifications'));
     assert.ok(withdrawal);
     assert.match(withdrawal.sql, /notification\.type = 'DUOC_THICH'/);
-    assert.deepEqual(withdrawal.values, [actorId, targetId, targetId, actorId]);
+    assert.match(withdrawal.sql, /notification\.metadata->>'recipientId'/);
+    assert.deepEqual(withdrawal.values, [actorId, targetId, targetId, targetId, actorId, actorId]);
   });
 });
 
@@ -626,13 +725,22 @@ describe('InteractionService', () => {
     const service = createInteractionService(createInteractionRepositoryStub(), {
       publishToUsers: () => assert.fail('An unannounced like must not notify the other participant'),
     });
-    assert.deepEqual(await service.like(actorId, targetId), { action: 'THICH' });
+    assert.deepEqual(await service.like(actorId, targetId), { action: 'THICH', heldUntilPublished: false });
+  });
+
+  it('tells the sender when their unpublished profile holds the like back', async () => {
+    const service = createInteractionService(createInteractionRepositoryStub({
+      saveInteraction: async () => ({ likeNotified: false, heldUntilPublished: true }),
+    }), {
+      publishToUsers: () => assert.fail('A held like must not notify the other participant'),
+    });
+    assert.deepEqual(await service.like(actorId, targetId), { action: 'THICH', heldUntilPublished: true });
   });
 
   it('tells only the liked student about an announced like, after the like commits', async () => {
     const steps: string[] = [];
     const service = createInteractionService(createInteractionRepositoryStub({
-      saveInteraction: async () => { steps.push('commit'); return { likeNotified: true }; },
+      saveInteraction: async () => { steps.push('commit'); return { likeNotified: true, heldUntilPublished: false }; },
     }), {
       publishToUsers: (recipients, event) => {
         assert.deepEqual(recipients, [targetId]);
@@ -640,7 +748,7 @@ describe('InteractionService', () => {
         steps.push('publish');
       },
     });
-    assert.deepEqual(await service.like(actorId, targetId), { action: 'THICH' });
+    assert.deepEqual(await service.like(actorId, targetId), { action: 'THICH', heldUntilPublished: false });
     assert.deepEqual(steps, ['commit', 'publish']);
   });
 
@@ -665,7 +773,10 @@ describe('InteractionService', () => {
     let repositoryWasCalled = false;
     const service = createInteractionService(
       createInteractionRepositoryStub({
-        saveInteraction: async () => { repositoryWasCalled = true; return { likeNotified: false }; },
+        saveInteraction: async () => {
+          repositoryWasCalled = true;
+          return { likeNotified: false, heldUntilPublished: false };
+        },
       })
     );
 
@@ -678,8 +789,8 @@ describe('InteractionService', () => {
 
   it('waits for repository commit before acknowledging a like', async () => {
     let finish!: () => void;
-    const saved = new Promise<{ likeNotified: boolean }>((resolve) => {
-      finish = () => resolve({ likeNotified: false });
+    const saved = new Promise<{ likeNotified: boolean; heldUntilPublished: boolean }>((resolve) => {
+      finish = () => resolve({ likeNotified: false, heldUntilPublished: false });
     });
     let acknowledged = false;
     const service = createInteractionService(createInteractionRepositoryStub({
@@ -692,7 +803,7 @@ describe('InteractionService', () => {
     await Promise.resolve();
     assert.equal(acknowledged, false);
     finish();
-    assert.deepEqual(await result, { action: 'THICH' });
+    assert.deepEqual(await result, { action: 'THICH', heldUntilPublished: false });
   });
 
   it('maps unavailable and blocked outcomes to API errors', async () => {

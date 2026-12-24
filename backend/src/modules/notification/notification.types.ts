@@ -44,6 +44,8 @@ export interface NotificationInboxItem {
   readonly actorProfile?: {
     readonly fullName: string;
   };
+  /** Only on DUOC_THICH: the like still waits for the recipient to like back or skip. */
+  readonly canRespond?: boolean;
   readonly title: string;
   readonly body: string;
 }

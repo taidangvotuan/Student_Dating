@@ -385,14 +385,22 @@
 
 .app-shell.coastal-shell .pilot-notification {
   border: 0;
-  border-bottom: 1px solid var(--line, #dedad1);
   border-radius: 0;
   padding: 18px 20px;
   background: transparent;
 }
 
+.app-shell.coastal-shell .pilot-notification-entry {
+  border-bottom: 1px solid var(--line, #dedad1);
+  background: transparent;
+}
+
+.app-shell.coastal-shell .pilot-notification-reply {
+  padding: 0 20px 18px;
+}
+
 .app-shell.coastal-shell .notification-item:last-child,
-.app-shell.coastal-shell .pilot-notification:last-of-type {
+.app-shell.coastal-shell .pilot-notification-entry:last-child {
   border-bottom: 0;
 }
 
@@ -703,6 +711,10 @@
 
   .app-shell.coastal-shell .pilot-notification {
     padding: 16px;
+  }
+
+  .app-shell.coastal-shell .pilot-notification-reply {
+    padding: 0 16px 16px;
   }
 
   .app-shell.coastal-shell .page-footer {

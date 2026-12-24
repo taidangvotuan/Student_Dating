@@ -8,15 +8,12 @@ import {
   type NotificationService,
 } from './notification.service.js';
 
-function resolveLocale(req: Request, explicitLocale?: 'vi' | 'en'): 'vi' | 'en' {
-  if (explicitLocale) {
-    return explicitLocale;
-  }
-  const acceptLang = req.headers['accept-language'];
-  if (acceptLang && acceptLang.toLowerCase().includes('en')) {
-    return 'en';
-  }
-  return 'vi';
+/**
+ * The app is in Vietnamese, so notices are too unless a client asks for `?locale=en`. The
+ * browser's Accept-Language is ignored: most list English as a fallback (`vi-VN,vi;q=0.9,en;q=0.8`).
+ */
+function resolveLocale(_req: Request, explicitLocale?: 'vi' | 'en'): 'vi' | 'en' {
+  return explicitLocale ?? 'vi';
 }
 
 export function createNotificationController(

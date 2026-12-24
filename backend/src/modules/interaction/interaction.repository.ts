@@ -15,6 +15,11 @@ import { findBlockBetween, lockEligiblePilotPair, lockInteractionPair, orderedSt
 export interface SaveInteractionResult {
   /** True when the target received a new "liked you" notification in this transaction. */
   readonly likeNotified: boolean;
+  /**
+   * True for a like whose sender's own profile is not published yet: the target hears about it
+   * once that profile is published. It depends only on the sender, never on the target.
+   */
+  readonly heldUntilPublished: boolean;
 }
 
 export interface InteractionRepository {
@@ -29,34 +34,38 @@ export interface InteractionRepository {
 export function createInteractionRepository(client: PrismaClient = prisma): InteractionRepository {
   /**
    * Only a first, unanswered like is announced. Reconnect likes after a cancelled match stay
-   * private, and a like from a profile that is not published never reveals its sender.
+   * private, and a like from a profile that is not published never reveals its sender: it is
+   * announced once that profile is published (see announceHeldLikes).
    */
-  async function shouldAnnounceLike(
+  async function likeAnnouncement(
     transaction: Prisma.TransactionClient,
     actorId: string,
     targetId: string,
     previousKind: InteractionKind | undefined
-  ): Promise<boolean> {
-    if (previousKind === InteractionKind.THICH) return false;
+  ): Promise<{ announce: boolean; heldUntilPublished: boolean }> {
+    // A deleted notice keeps its recipient in metadata, so it still counts as announced.
+    const [row] = await transaction.$queryRaw<{ published: boolean; announced: boolean }[]>`
+      SELECT student_private.is_profile_published(${actorId}::uuid) AS published, EXISTS (
+        SELECT 1 FROM public.notifications notification
+        WHERE notification.type = 'DUOC_THICH' AND notification.actor_id = ${actorId}::uuid
+          AND (notification.metadata->>'recipientId' = ${targetId}::uuid::text OR EXISTS (
+            SELECT 1 FROM public.notification_recipients recipient
+            WHERE recipient.notification_id = notification.id AND recipient.recipient_id = ${targetId}::uuid))
+      ) AS announced
+    `;
+    const published = row?.published === true;
+    const held = { announce: false, heldUntilPublished: !published };
+    if (!published || row?.announced !== false || previousKind === InteractionKind.THICH) return held;
     const answered = await transaction.interaction.findUnique({
       where: { actorId_targetId: { actorId: targetId, targetId: actorId } },
       select: { kind: true },
     });
-    if (answered) return false;
+    if (answered) return held;
     const match = await transaction.match.findUnique({
       where: { studentAId_studentBId: orderedStudentPair(actorId, targetId) },
       select: { id: true },
     });
-    if (match) return false;
-    const [row] = await transaction.$queryRaw<{ announce: boolean }[]>`
-      SELECT student_private.is_profile_published(${actorId}::uuid) AND NOT EXISTS (
-        SELECT 1 FROM public.notifications notification
-        JOIN public.notification_recipients recipient ON recipient.notification_id = notification.id
-        WHERE notification.type = 'DUOC_THICH' AND notification.actor_id = ${actorId}::uuid
-          AND recipient.recipient_id = ${targetId}::uuid
-      ) AS announce
-    `;
-    return row?.announce === true;
+    return { announce: !match, heldUntilPublished: false };
   }
 
   async function cancelPair(
@@ -77,16 +86,19 @@ export function createInteractionRepository(client: PrismaClient = prisma): Inte
       DELETE FROM student_private.match_work
       WHERE actor_id = ${pair.studentAId}::uuid AND target_id = ${pair.studentBId}::uuid
     `;
-    // A withdrawn like must no longer reveal its sender in the other student's inbox.
+    // A withdrawn like must no longer reveal its sender in the other student's inbox. Notices
+    // the student deleted are matched by the recipient kept in their metadata.
     await transaction.$executeRaw`
       DELETE FROM public.notifications notification
       WHERE notification.type = 'DUOC_THICH'
-        AND ((notification.actor_id = ${actorId}::uuid AND EXISTS (
+        AND ((notification.actor_id = ${actorId}::uuid AND (
+            notification.metadata->>'recipientId' = ${targetId}::uuid::text OR EXISTS (
             SELECT 1 FROM public.notification_recipients recipient
-            WHERE recipient.notification_id = notification.id AND recipient.recipient_id = ${targetId}::uuid))
-          OR (notification.actor_id = ${targetId}::uuid AND EXISTS (
+            WHERE recipient.notification_id = notification.id AND recipient.recipient_id = ${targetId}::uuid)))
+          OR (notification.actor_id = ${targetId}::uuid AND (
+            notification.metadata->>'recipientId' = ${actorId}::uuid::text OR EXISTS (
             SELECT 1 FROM public.notification_recipients recipient
-            WHERE recipient.notification_id = notification.id AND recipient.recipient_id = ${actorId}::uuid)))
+            WHERE recipient.notification_id = notification.id AND recipient.recipient_id = ${actorId}::uuid))))
     `;
     const matches = await transaction.match.updateManyAndReturn({
       where: { ...pair, status: { not: MatchStatus.DA_HUY } },
@@ -144,16 +156,20 @@ export function createInteractionRepository(client: PrismaClient = prisma): Inte
             VALUES (${pair.studentAId}::uuid, ${pair.studentBId}::uuid)
             ON CONFLICT (actor_id, target_id) DO NOTHING
           `;
-          if (await shouldAnnounceLike(transaction, actorId, targetId, previous?.kind)) {
+          const { announce, heldUntilPublished } = await likeAnnouncement(
+            transaction, actorId, targetId, previous?.kind
+          );
+          if (announce) {
             await createNotificationRepository(transaction).createNotification({
               type: NotificationType.DUOC_THICH,
               actorId,
               recipientIds: [targetId],
+              metadata: { recipientId: targetId.toLowerCase() },
             });
-            return { likeNotified: true };
           }
+          return { likeNotified: announce, heldUntilPublished };
         }
-        return { likeNotified: false };
+        return { likeNotified: false, heldUntilPublished: false };
       });
     },
 

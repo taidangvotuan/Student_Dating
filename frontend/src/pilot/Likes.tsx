@@ -2,7 +2,13 @@ import { useCallback, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { BadgeCheck } from "lucide-react";
 import { Button, Modal } from "../components/ui";
-import { acknowledgement, errorText, type Candidate } from "./api";
+import {
+  acknowledgement,
+  errorText,
+  likeResponse,
+  type Candidate,
+} from "./api";
+import { HELD_LIKE_HINT, HELD_LIKE_LINK } from "./like-reply";
 import { AssetImage } from "./AssetImage";
 import { LoadFeedback } from "./Feedback";
 import { usePilot } from "./PilotProvider";
@@ -98,6 +104,8 @@ function LikesList({ tab }: { tab: LikesTab }) {
     text: string;
     /** The person just skipped, so the skip can be undone right away. */
     undo?: Candidate;
+    /** The like waits for the student's own profile to be published. */
+    held?: boolean;
   } | null>(null);
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -117,19 +125,24 @@ function LikesList({ tab }: { tab: LikesTab }) {
   async function send(
     person: Candidate,
     action: LikesAction,
-    done: () => void,
+    done: (held: boolean) => void,
   ) {
     setBusy(person.studentId);
     setFeedback(null);
     try {
       // Undoing a skip deletes it; liking and skipping record an answer.
-      await request(
-        `/interactions/${encodeURIComponent(person.studentId)}/${action === "unskip" ? "skip" : action}`,
-        acknowledgement,
-        { method: action === "unskip" ? "DELETE" : "POST" },
-      );
+      const path = `/interactions/${encodeURIComponent(person.studentId)}/${action === "unskip" ? "skip" : action}`;
+      let held = false;
+      if (action === "like")
+        held =
+          (await request(path, likeResponse, { method: "POST" }))
+            .heldUntilPublished ?? false;
+      else
+        await request(path, acknowledgement, {
+          method: action === "unskip" ? "DELETE" : "POST",
+        });
       setSelectedId("");
-      done();
+      done(held);
       refresh();
     } catch (err) {
       setFeedback({ tone: "danger", text: errorText(err) });
@@ -138,22 +151,25 @@ function LikesList({ tab }: { tab: LikesTab }) {
     }
   }
 
-  function successText(person: Candidate, action: LikesAction) {
+  function successText(person: Candidate, action: LikesAction, held: boolean) {
     if (action === "skip") return `Đã bỏ qua ${person.fullName}.`;
     if (action === "unskip")
       return `${person.fullName} sẽ xuất hiện lại trong Khám phá.`;
+    if (held)
+      return `${tab === "received" ? "Đã thích lại" : "Đã thích"} ${person.fullName}. ${HELD_LIKE_HINT}`;
     return tab === "received"
       ? `Bạn đã thích lại ${person.fullName}. Hai bạn sẽ được ghép đôi trong giây lát.`
       : `Đã thích ${person.fullName}. Nếu bạn ấy cũng thích bạn, hai bạn sẽ được ghép đôi.`;
   }
 
   function respond(person: Candidate, action: LikesAction) {
-    void send(person, action, () => {
+    void send(person, action, (held) => {
       setAnswered((ids) => [...ids, person.studentId]);
       setFeedback({
         tone: "success",
-        text: successText(person, action),
+        text: successText(person, action, held),
         undo: action === "skip" ? person : undefined,
+        held,
       });
     });
   }
@@ -226,6 +242,9 @@ function LikesList({ tab }: { tab: LikesTab }) {
             >
               Hoàn tác
             </Button>
+          )}
+          {feedback.held && (
+            <Link to={HELD_LIKE_LINK.to}>{HELD_LIKE_LINK.label}</Link>
           )}
         </div>
       )}

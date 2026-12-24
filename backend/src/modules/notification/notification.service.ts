@@ -82,6 +82,9 @@ export function mapRecipientRecordToInboxItem(
         : {}),
     },
     ...(actorName ? { actorProfile: { fullName: actorName } } : {}),
+    ...(record.canRespond !== undefined
+      ? { canRespond: record.canRespond }
+      : {}),
     title,
     body,
   };
@@ -129,6 +132,26 @@ export interface NotificationService {
 export function createNotificationService(
   repository: NotificationRepository = notificationRepository,
 ): NotificationService {
+  /** A failed catch-up must not hide the inbox; the next read tries again. */
+  async function announceHeldLikes(studentId: string): Promise<void> {
+    try {
+      const announced = await repository.announceHeldLikes(studentId);
+      if (announced > 0) {
+        logger.info("[Notification Service] Held likes announced", {
+          action: "notification.held_likes.announced",
+          studentId,
+          count: announced,
+        });
+      }
+    } catch (error) {
+      logger.error("[Notification Service] Announce held likes failed", {
+        action: "notification.held_likes.failed",
+        studentId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   async function listNotifications(
     studentId: string,
     limit: number,
@@ -136,6 +159,7 @@ export function createNotificationService(
     status?: NotificationStatus,
     locale: "vi" | "en" = "vi",
   ): Promise<NotificationPageResult> {
+    await announceHeldLikes(studentId);
     const [{ items, nextCursor }, unreadCount] = await Promise.all([
       repository.listNotifications(studentId, limit, cursor, status),
       repository.getUnreadCount(studentId),
@@ -158,6 +182,7 @@ export function createNotificationService(
   async function getUnreadCount(
     studentId: string,
   ): Promise<{ unreadCount: number }> {
+    await announceHeldLikes(studentId);
     const unreadCount = await repository.getUnreadCount(studentId);
     logger.info("[Notification Service] Get unread count success", {
       action: "notification.unread_count.success",

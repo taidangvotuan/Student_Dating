@@ -246,6 +246,77 @@ describe("Notification Repository", () => {
     );
   });
 
+  it("flags listed liked-you notices whose like still waits for an answer", async () => {
+    const thirdStudentId = "f0eebc99-9c0b-4ef8-bb6d-6bb9bd380a66";
+    const likeRecord = (id: string, actorId: string) =>
+      createMockRecipientRecord({
+        id,
+        notification: {
+          ...createMockRecipientRecord().notification,
+          type: NotificationType.DUOC_THICH,
+          actorId,
+          matchId: null,
+        },
+      });
+    const records = [
+      likeRecord("11111111-1111-1111-1111-111111111111", otherStudentId),
+      likeRecord("22222222-2222-2222-2222-222222222222", thirdStudentId),
+      createMockRecipientRecord({ id: "33333333-3333-3333-3333-333333333333" }),
+    ];
+    const pendingQueries: { sql: string; values: unknown[] }[] = [];
+    const mockPrisma = {
+      $queryRaw: async (query: any) => {
+        if (typeof query?.sql === "string" && query.sql.includes('"actorId"')) {
+          pendingQueries.push(query);
+          // Postgres answers in lower case whatever case the IDs were stored in.
+          return [{ actorId: otherStudentId }];
+        }
+        return [{ profile: { fullName: "Public alias" } }];
+      },
+      notificationRecipient: { findMany: async () => records },
+    } as unknown as PrismaClient;
+
+    const page = await createNotificationRepository(mockPrisma).listNotifications(
+      studentId,
+      10,
+    );
+
+    assert.deepEqual(
+      page.items.map((item) => item.canRespond),
+      [true, false, undefined],
+    );
+    assert.equal(pendingQueries.length, 1);
+    assert.match(pendingQueries[0].sql, /interaction\.kind = 'THICH'/);
+    assert.match(
+      pendingQueries[0].sql,
+      /student_private\.is_profile_published\(interaction\.actor_id\)/,
+    );
+    assert.deepEqual(pendingQueries[0].values.slice(0, 2), [
+      studentId,
+      [otherStudentId, thirdStudentId],
+    ]);
+  });
+
+  it("skips the pending-like lookup when a page has no liked-you notice", async () => {
+    const mockPrisma = {
+      $queryRaw: async (query: any) => {
+        assert.equal(
+          typeof query?.sql === "string" && query.sql.includes('"actorId"'),
+          false,
+        );
+        return [{ profile: { fullName: "Public alias" } }];
+      },
+      notificationRecipient: {
+        findMany: async () => [createMockRecipientRecord()],
+      },
+    } as unknown as PrismaClient;
+    const page = await createNotificationRepository(mockPrisma).listNotifications(
+      studentId,
+      10,
+    );
+    assert.equal(page.items[0].canRespond, undefined);
+  });
+
   it("marks single notification as read", async () => {
     const updatedRecord = createMockRecipientRecord({
       status: NotificationStatus.DA_DOC,
@@ -320,8 +391,64 @@ describe("Notification Service", () => {
       }),
       markAllAsRead: async () => 3,
       deleteNotification: async () => true,
+      announceHeldLikes: async () => 0,
     };
   }
+
+  it("announces held likes before it lists notices or counts unread ones", async () => {
+    const steps: string[] = [];
+    const service = createNotificationService({
+      ...createRepoStub(),
+      announceHeldLikes: async (id) => {
+        assert.equal(id, studentId);
+        steps.push("announce");
+        return 1;
+      },
+      listNotifications: async () => {
+        steps.push("list");
+        return {
+          items: [
+            createMockRecipientRecord({
+              notification: {
+                ...createMockRecipientRecord().notification,
+                type: NotificationType.DUOC_THICH,
+                matchId: null,
+              },
+              canRespond: true,
+            }),
+          ],
+          nextCursor: undefined,
+        };
+      },
+      getUnreadCount: async () => {
+        steps.push("count");
+        return 1;
+      },
+    });
+
+    const page = await service.listNotifications(studentId, 20);
+    assert.equal(steps[0], "announce");
+    assert.equal(page.items[0].canRespond, true);
+    assert.equal(page.items[0].title, "Có người thích bạn");
+    assert.match(page.items[0].body, /Tran Thi B đã thích bạn/);
+
+    steps.length = 0;
+    await service.getUnreadCount(studentId);
+    assert.deepEqual(steps, ["announce", "count"]);
+  });
+
+  it("still lists notices when announcing held likes fails", async () => {
+    const service = createNotificationService({
+      ...createRepoStub(),
+      announceHeldLikes: async () => {
+        throw new Error("database unavailable");
+      },
+    });
+    const page = await service.listNotifications(studentId, 20);
+    assert.equal(page.items.length, 1);
+    assert.equal(page.items[0].canRespond, undefined);
+    assert.deepEqual(await service.getUnreadCount(studentId), { unreadCount: 1 });
+  });
 
   it("lists notifications with dynamic localization and unread count", async () => {
     const service = createNotificationService(createRepoStub());
@@ -445,6 +572,32 @@ describe("Notification Controller", () => {
     await controller.listNotifications(req, res, () => {});
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.status, "success");
+  });
+
+  it("answers in Vietnamese unless the request asks for English", async () => {
+    const locales: unknown[] = [];
+    const controller = createNotificationController({
+      listNotifications: async (...args: unknown[]) => {
+        locales.push(args[4]);
+        return { items: [], unreadCount: 0 };
+      },
+    } as any);
+    for (const [query, acceptLanguage] of [
+      [{}, "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"],
+      [{}, "en-US,en;q=0.9"],
+      [{ locale: "en" }, "vi-VN"],
+    ] as const) {
+      await controller.listNotifications(
+        {
+          user: { id: studentId },
+          query,
+          headers: { "accept-language": acceptLanguage },
+        } as any,
+        createMockResponse(),
+        (error?: unknown) => assert.fail(String(error)),
+      );
+    }
+    assert.deepEqual(locales, ["vi", "vi", "en"]);
   });
 
   it("handles markAsRead HTTP request", async () => {

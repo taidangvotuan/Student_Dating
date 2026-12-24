@@ -1,5 +1,6 @@
-import { useCallback, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Heart, X } from "lucide-react";
 import { Button, EmptyState } from "../components/ui";
 import { dateLabel } from "../services/chat";
 import {
@@ -11,7 +12,17 @@ import {
 import { LoadFeedback } from "./Feedback";
 import { usePilot } from "./PilotProvider";
 import { useResource } from "./useResource";
-import { notificationDestination } from "./notification-actions";
+import {
+  notificationDestination,
+  type NotificationItem,
+} from "./notification-actions";
+import {
+  canReplyToLike,
+  likerName,
+  useLikeReply,
+  type LikeReplyAction,
+  type LikeReplyResult,
+} from "./like-reply";
 
 export function useNotifications() {
   const { request, revision } = usePilot();
@@ -46,6 +57,28 @@ export function Notifications({
   );
   const page = useResource(load);
   const displayed = cursor ? page : resource;
+  const replyToLike = useLikeReply();
+  const [replyNotice, setReplyNotice] = useState<LikeReplyResult | null>(null);
+  const replyNoticeRef = useRef<HTMLDivElement>(null);
+
+  // The answered notice loses its buttons, so focus moves to the result.
+  useEffect(() => {
+    if (replyNotice) replyNoticeRef.current?.focus();
+  }, [replyNotice]);
+
+  async function reply(item: NotificationItem, action: LikeReplyAction) {
+    setBusy(item.id);
+    setError("");
+    setReplyNotice(null);
+    try {
+      setReplyNotice(await replyToLike(item, action));
+      page.retry();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : errorText(err));
+    } finally {
+      setBusy("");
+    }
+  }
 
   async function select(
     item: NonNullable<typeof resource.data>["items"][number],
@@ -89,6 +122,18 @@ export function Notifications({
           {error}
         </p>
       )}
+      {replyNotice && (
+        <div
+          ref={replyNoticeRef}
+          className="pilot-notifications-notice"
+          tabIndex={-1}
+        >
+          <p role="status">{replyNotice.text}</p>
+          {replyNotice.link && (
+            <Link to={replyNotice.link.to}>{replyNotice.link.label}</Link>
+          )}
+        </div>
+      )}
       <LoadFeedback
         {...displayed}
         loading={displayed.loading && !displayed.data}
@@ -102,33 +147,63 @@ export function Notifications({
             <div className="pilot-notifications-list">
               {displayed.data.items.map((item) => {
                 const unread = item.status === "CHUA_DOC";
+                const name = likerName(item);
                 return (
-                  <button
-                    className={`pilot-notification${unread ? " is-unread" : ""}`}
-                    type="button"
+                  <div
+                    className={`pilot-notification-entry${unread ? " is-unread" : ""}`}
                     key={item.id}
-                    disabled={!!busy}
-                    onClick={() => {
-                      void select(item);
-                    }}
                   >
-                    <span className="pilot-notification-head">
-                      <span className="pilot-notification-title">
-                        {unread && (
-                          <span
-                            className="pilot-notification-dot"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <strong>{item.title}</strong>
+                    <button
+                      className={`pilot-notification${unread ? " is-unread" : ""}`}
+                      type="button"
+                      disabled={!!busy}
+                      onClick={() => {
+                        void select(item);
+                      }}
+                    >
+                      <span className="pilot-notification-head">
+                        <span className="pilot-notification-title">
+                          {unread && (
+                            <span
+                              className="pilot-notification-dot"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <strong>{item.title}</strong>
+                        </span>
+                        <small className="pilot-notification-meta">
+                          {dateLabel(item.createdAt)} ·{" "}
+                          {unread ? "Chưa đọc" : "Đã đọc"}
+                        </small>
                       </span>
-                      <small className="pilot-notification-meta">
-                        {dateLabel(item.createdAt)} ·{" "}
-                        {unread ? "Chưa đọc" : "Đã đọc"}
-                      </small>
-                    </span>
-                    <span className="pilot-notification-body">{item.body}</span>
-                  </button>
+                      <span className="pilot-notification-body">
+                        {item.body}
+                      </span>
+                    </button>
+                    {canReplyToLike(item) && (
+                      <div
+                        className="pilot-notification-reply"
+                        role="group"
+                        aria-label={`Trả lời lượt thích của ${name}`}
+                      >
+                        <Button
+                          disabled={!!busy}
+                          aria-label={`Thích lại ${name}`}
+                          onClick={() => void reply(item, "like")}
+                        >
+                          <Heart size={16} aria-hidden="true" /> Thích lại
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          disabled={!!busy}
+                          aria-label={`Bỏ qua ${name}`}
+                          onClick={() => void reply(item, "skip")}
+                        >
+                          <X size={16} aria-hidden="true" /> Bỏ qua
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>

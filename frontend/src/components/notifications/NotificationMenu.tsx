@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Bell, CheckCheck, LoaderCircle, X } from "lucide-react";
+import { Bell, CheckCheck, Heart, LoaderCircle, X } from "lucide-react";
 import { dateLabel, timeLabel } from "../../services/chat";
 import "./notification-menu.css";
 
@@ -11,6 +11,15 @@ export interface NotificationPreview {
   createdAt: string;
   unread: boolean;
   avatar?: string;
+  /** A "liked you" notice that can be answered here; `name` is its sender's. */
+  reply?: { name: string };
+}
+
+export type NotificationReply = "like" | "skip";
+
+export interface NotificationReplyResult {
+  text: string;
+  link?: { to: string; label: string };
 }
 
 export function NotificationMenu({
@@ -21,6 +30,7 @@ export function NotificationMenu({
   loading = false,
   error = "",
   onRetry,
+  onReply,
 }: {
   items: NotificationPreview[];
   unreadCount: number;
@@ -29,6 +39,11 @@ export function NotificationMenu({
   loading?: boolean;
   error?: string;
   onRetry?: () => void;
+  /** Likes back or skips the sender of a notice that has `reply`. */
+  onReply?: (
+    id: string,
+    action: NotificationReply,
+  ) => Promise<NotificationReplyResult>;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -39,6 +54,9 @@ export function NotificationMenu({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState("");
   const [actionError, setActionError] = useState("");
+  const [replyNotice, setReplyNotice] =
+    useState<NotificationReplyResult | null>(null);
+  const replyNoticeRef = useRef<HTMLDivElement>(null);
   const latest = [...items]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 5);
@@ -77,6 +95,32 @@ export function NotificationMenu({
     };
   }, [open, position]);
 
+  // The answered notice loses its buttons, so focus moves to the result instead of the page.
+  useEffect(() => {
+    if (replyNotice) replyNoticeRef.current?.focus();
+  }, [replyNotice]);
+
+  async function reply(id: string, action: NotificationReply) {
+    if (busy || !onReply) return;
+    const currentGeneration = generation.current;
+    setBusy(`${id}:${action}`);
+    setActionError("");
+    setReplyNotice(null);
+    try {
+      const result = await onReply(id, action);
+      if (generation.current === currentGeneration) setReplyNotice(result);
+    } catch (err) {
+      if (generation.current === currentGeneration)
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : "Chưa thể trả lời lượt thích. Vui lòng thử lại.",
+        );
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function act(id?: string) {
     if (busy) return;
     const currentGeneration = generation.current;
@@ -114,6 +158,7 @@ export function NotificationMenu({
           else {
             generation.current += 1;
             setActionError("");
+            setReplyNotice(null);
             position();
             dialogRef.current?.showModal();
             setOpen(true);
@@ -192,6 +237,20 @@ export function NotificationMenu({
               )}
             </div>
           )}
+          {replyNotice && (
+            <div
+              ref={replyNoticeRef}
+              className="notification-preview-notice"
+              tabIndex={-1}
+            >
+              <p role="status">{replyNotice.text}</p>
+              {replyNotice.link && (
+                <Link to={replyNotice.link.to} onClick={() => close(false)}>
+                  {replyNotice.link.label}
+                </Link>
+              )}
+            </div>
+          )}
           {loading && !items.length ? (
             <p className="notification-preview-status" role="status">
               <LoaderCircle size={18} aria-hidden="true" /> Đang tải…
@@ -230,6 +289,31 @@ export function NotificationMenu({
                       />
                     )}
                   </button>
+                  {item.reply && onReply && (
+                    <div
+                      className="notification-preview-reply"
+                      role="group"
+                      aria-label={`Trả lời lượt thích của ${item.reply.name}`}
+                    >
+                      <button
+                        type="button"
+                        className="is-primary"
+                        disabled={!!busy}
+                        aria-label={`Thích lại ${item.reply.name}`}
+                        onClick={() => void reply(item.id, "like")}
+                      >
+                        <Heart size={15} aria-hidden="true" /> Thích lại
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!!busy}
+                        aria-label={`Bỏ qua ${item.reply.name}`}
+                        onClick={() => void reply(item.id, "skip")}
+                      >
+                        <X size={15} aria-hidden="true" /> Bỏ qua
+                      </button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

@@ -20,7 +20,11 @@ export function createInteractionService(
 
   async function like(actorId: string, targetId: string) {
     validateTarget(actorId, targetId);
-    const { likeNotified } = await repository.saveInteraction(actorId, targetId, InteractionKind.THICH);
+    const { likeNotified, heldUntilPublished } = await repository.saveInteraction(
+      actorId,
+      targetId,
+      InteractionKind.THICH
+    );
     logger.info('[Interaction Service] Like created success', {
       action: 'interaction.like.created',
       actorId,
@@ -33,7 +37,8 @@ export function createInteractionService(
         logger.error('[Interaction Service] Incoming like delivery failed');
       }
     }
-    return { action: 'THICH' as const };
+    // Tells only the sender that their own unpublished profile holds the like back.
+    return { action: 'THICH' as const, heldUntilPublished };
   }
 
   async function skip(actorId: string, targetId: string) {
