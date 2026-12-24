@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Button, Field } from "../../components/ui";
+import { Button, DateField, Field } from "../../components/ui";
 import { useDemo } from "../../app/DemoProvider";
 import { createInitialState } from "../../mocks/data";
 import { eduEmailError, isEduEmail, signupError } from "../../services/auth";
@@ -149,11 +149,10 @@ export default function SignupPage() {
                 required
                 maxLength={80}
               />
-              <Field
+              <DateField
                 label="Ngày sinh"
-                type="date"
                 value={birthDate}
-                onChange={(e) => setBirthDate(e.target.value)}
+                onChange={setBirthDate}
                 required
               />
             </div>

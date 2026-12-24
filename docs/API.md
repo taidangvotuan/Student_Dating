@@ -26,7 +26,7 @@ The backend **never** handles signup or login. All user authentication is manage
 
 ### Frontend Signup Flow
 
-Signup is open to any student email under a `.edu.vn` domain (for example `ten@gm.uit.edu.vn` or `ten@hcmut.edu.vn`). Students sign up with that email, `fullname` and `birthday` (`YYYY-MM-DD`, age 18+), and confirm the six-digit signup OTP; the confirmed `.edu.vn` email is the student verification. There is no roster, MSSV step or admin approval. Use `GET /api/account/status` for verification/lifecycle/role, including deactivated users. Participant APIs and Socket.IO require current active membership. Faculty and cohort are self-declared profile fields the student can edit.
+Signup is open to any student email under a `.edu.vn` domain (for example `ten@gm.uit.edu.vn` or `ten@hcmut.edu.vn`). Students sign up with that email, `fullname` and `birthday` (`YYYY-MM-DD`, age 18+; the app shows and asks for every date as dd/mm/yyyy and sends ISO 8601), and confirm the six-digit signup OTP; the confirmed `.edu.vn` email is the student verification. There is no roster, MSSV step or admin approval. Use `GET /api/account/status` for verification/lifecycle/role, including deactivated users. Participant APIs and Socket.IO require current active membership. Faculty and cohort are self-declared profile fields the student can edit.
 
 ### Authenticating API Requests
 

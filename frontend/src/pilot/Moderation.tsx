@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { AssetImage } from "./AssetImage";
 import { useCallback, useState, type FormEvent } from "react";
-import { Button, Field, Modal, SelectField } from "../components/ui";
-import { dateLabel } from "../services/chat";
+import { Button, DateField, Field, Modal, SelectField } from "../components/ui";
+import { dateLabel, todayIso } from "../services/dates";
 import {
   acknowledgement,
   errorText,
@@ -106,7 +106,9 @@ function Review({
   );
   const resource = useResource(load);
   const [action, setAction] = useState("CLOSE");
-  const [endsAt, setEndsAt] = useState("");
+  /** The last day of a suspension (yyyy-mm-dd) and the time it ends that day. */
+  const [endsOn, setEndsOn] = useState("");
+  const [endsTime, setEndsTime] = useState("23:59");
   const [reject, setReject] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -118,6 +120,12 @@ function Review({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!reason.trim()) return setError("Vui lòng nhập lý do xử lý.");
+    const suspend = action === "SUSPEND" && !reject;
+    const endsAt = new Date(`${endsOn}T${endsTime}`);
+    if (suspend && !/^\d{4}-\d{2}-\d{2}$/.test(endsOn))
+      return setError("Nhập ngày tạm khóa theo dạng dd/mm/yyyy.");
+    if (suspend && !(endsAt.getTime() > Date.now()))
+      return setError("Thời điểm hết tạm khóa phải ở tương lai.");
     setBusy(true);
     setError("");
     try {
@@ -126,9 +134,7 @@ function Review({
         body: {
           status: reject ? "BAC_BO" : "DA_XU_LY",
           version: report?.updatedAt,
-          ...(action === "SUSPEND" && !reject
-            ? { endsAt: new Date(endsAt).toISOString() }
-            : {}),
+          ...(suspend ? { endsAt: endsAt.toISOString() } : {}),
           ...(!reject ? { moderationAction: action } : {}),
           decision: reason.trim(),
         },
@@ -253,14 +259,22 @@ function Review({
                   <option value="BAN">Cấm tài khoản</option>
                 </SelectField>
                 {action === "SUSPEND" && !reject && (
-                  <Field
-                    label="Tạm khóa đến"
-                    type="datetime-local"
-                    value={endsAt}
-                    onChange={(e) => setEndsAt(e.target.value)}
-                    min={new Date().toISOString().slice(0, 16)}
-                    required
-                  />
+                  <>
+                    <DateField
+                      label="Tạm khóa đến"
+                      value={endsOn}
+                      onChange={setEndsOn}
+                      min={todayIso()}
+                      required
+                    />
+                    <Field
+                      label="Hết tạm khóa lúc"
+                      type="time"
+                      value={endsTime}
+                      onChange={(e) => setEndsTime(e.target.value)}
+                      required
+                    />
+                  </>
                 )}
               </div>
               <label className="admin-checkbox">

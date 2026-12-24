@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Bell, CheckCheck, Heart, LoaderCircle, X } from "lucide-react";
-import { dateLabel, timeLabel } from "../../services/chat";
+import { dateLabel, timeLabel } from "../../services/dates";
 import "./notification-menu.css";
 
 export interface NotificationPreview {

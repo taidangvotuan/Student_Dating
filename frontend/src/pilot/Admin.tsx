@@ -21,7 +21,8 @@ import {
 } from "lucide-react";
 import { useCallback, useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
-import { Button, Field, Modal, SelectField } from "../components/ui";
+import { Button, DateField, Field, Modal, SelectField } from "../components/ui";
+import { dateLabel, dateTimeLabel, formatDay } from "../services/dates";
 import { acknowledgement, errorText, payload } from "./api";
 import { LoadFeedback } from "./Feedback";
 import { usePilot } from "./PilotProvider";
@@ -93,10 +94,8 @@ function displayValue(key: string, value: unknown): string {
     if (
       (key === "birthDate" || key === "day") &&
       /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ) {
-      const [year, month, day] = value.split("-");
-      return `${day}/${month}/${year}`;
-    }
+    )
+      return formatDay(value);
     if (key === "status") return statusLabels[value] ?? value;
     if (key === "category") return reasonLabel(value);
     if (key === "dimension")
@@ -253,6 +252,24 @@ function Table({
     </div>
   );
 }
+/**
+ * Checks two typed dates (yyyy-mm-dd once valid). Returns the message to show, or "" when
+ * the range can be sent.
+ */
+function dayRangeError(from: string, to: string, required: boolean): string {
+  const valid = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (
+    (required && !from) ||
+    (from && !valid(from)) ||
+    (required && !to) ||
+    (to && !valid(to))
+  )
+    return "Nhập ngày theo dạng dd/mm/yyyy, ví dụ 01/09/2026.";
+  if (from && to && to < from)
+    return "Ngày kết thúc phải từ ngày bắt đầu trở đi.";
+  return "";
+}
+
 function useAction() {
   const { request } = usePilot();
   const [error, setError] = useState("");
@@ -955,6 +972,7 @@ function Settings() {
   const [name, setName] = useState("");
   const [startsOn, setStartsOn] = useState("");
   const [endsOn, setEndsOn] = useState("");
+  const [rangeError, setRangeError] = useState("");
   const action = useAction();
   return (
     <section className="admin-section">
@@ -984,7 +1002,7 @@ function Settings() {
                 <div className="admin-list-row" key={item.id}>
                   <strong>{item.name}</strong>
                   <span className="admin-secondary">
-                    {item.startsOn.slice(0, 10)} – {item.endsOn.slice(0, 10)}
+                    {formatDay(item.startsOn)} – {formatDay(item.endsOn)}
                   </span>
                 </div>
               ))}
@@ -994,6 +1012,9 @@ function Settings() {
             className="admin-form admin-form-grid"
             onSubmit={(e) => {
               e.preventDefault();
+              const problem = dayRangeError(startsOn, endsOn, true);
+              setRangeError(problem);
+              if (problem) return;
               void action.run(
                 "/admin/semesters",
                 "POST",
@@ -1010,23 +1031,21 @@ function Settings() {
                 required
               />
             </div>
-            <Field
+            <DateField
               label="Ngày bắt đầu học kỳ"
-              type="date"
               value={startsOn}
-              onChange={(e) => setStartsOn(e.target.value)}
+              onChange={setStartsOn}
               required
             />
-            <Field
+            <DateField
               label="Ngày kết thúc học kỳ"
-              type="date"
               min={startsOn}
               value={endsOn}
-              onChange={(e) => setEndsOn(e.target.value)}
+              onChange={setEndsOn}
               required
             />
             <div className="admin-field-wide">
-              <Feedback {...action} />
+              <Feedback {...action} error={rangeError || action.error} />
             </div>
             <div className="admin-form-actions admin-field-wide">
               <Button type="submit" disabled={action.busy}>
@@ -1098,6 +1117,7 @@ function Analytics() {
   });
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
+  const [filterError, setFilterError] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -1142,9 +1162,9 @@ function Analytics() {
           <h2>Thống kê</h2>
           {r.data && (
             <p className="admin-secondary">
-              Tính đến {new Date(r.data.asOf).toLocaleString("vi-VN")}
+              Tính đến {dateTimeLabel(r.data.asOf)}
               {r.data.coverageStart &&
-                ` · từ ${new Date(r.data.coverageStart).toLocaleDateString("vi-VN")}`}
+                ` · từ ${dateLabel(r.data.coverageStart)}`}
             </p>
           )}
         </div>
@@ -1171,6 +1191,9 @@ function Analytics() {
         className="admin-form admin-analytics-filters"
         onSubmit={(e: FormEvent<HTMLFormElement>) => {
           e.preventDefault();
+          const problem = dayRangeError(draft.from, draft.to, false);
+          setFilterError(problem);
+          if (problem) return;
           setQuery(
             new URLSearchParams(
               Object.entries(draft).filter(([, value]) => value),
@@ -1178,12 +1201,19 @@ function Analytics() {
           );
         }}
       >
-        {(["from", "to", "faculty", "cohort"] as const).map((key) => (
+        {(["from", "to"] as const).map((key) => (
+          <DateField
+            key={key}
+            label={filterLabels[key]}
+            min={key === "to" ? draft.from : undefined}
+            value={draft[key]}
+            onChange={(value) => setDraft({ ...draft, [key]: value })}
+          />
+        ))}
+        {(["faculty", "cohort"] as const).map((key) => (
           <Field
             key={key}
             label={filterLabels[key]}
-            type={key === "from" || key === "to" ? "date" : "text"}
-            min={key === "to" ? draft.from : undefined}
             value={draft[key]}
             onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
           />
@@ -1219,6 +1249,7 @@ function Analytics() {
           </Button>
         </div>
       </form>
+      <Feedback error={filterError} />
       <LoadFeedback {...r} />
       <Feedback error={error} />
       {r.data && (

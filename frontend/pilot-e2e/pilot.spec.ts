@@ -1140,7 +1140,7 @@ test("pending email confirmation stays outside the pilot", async ({ page }) => {
   await mockAuth(page);
   await page.goto("/register");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
-  await page.getByLabel("Ngày sinh").fill("2000-01-01");
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
@@ -1208,7 +1208,7 @@ for (const response of [
     });
     await page.goto("/register");
     await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
-    await page.getByLabel("Ngày sinh").fill("2000-01-01");
+    await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
     await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
     await page.getByLabel("Mật khẩu").fill("test-password");
     await page.getByRole("button", { name: "Tạo tài khoản" }).click();
@@ -1265,7 +1265,7 @@ test("pending invited signup with empty identities can verify its email", async 
   );
   await page.goto("/register");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
-  await page.getByLabel("Ngày sinh").fill("2000-01-01");
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
@@ -1320,7 +1320,8 @@ test("pilot signs in, finds a match, sends chat, and moderates a report", async 
   await expect(page).toHaveURL(/\/moderation$/);
   await page.getByRole("button", { name: /Quấy rối/ }).click();
   await page.getByLabel("Quyết định").selectOption("SUSPEND");
-  await page.getByLabel("Tạm khóa đến").fill("2099-01-01T12:00");
+  await page.getByLabel("Tạm khóa đến", { exact: true }).fill("01/01/2099");
+  await page.getByLabel("Hết tạm khóa lúc").fill("12:00");
   await page
     .getByLabel("Lý do xử lý")
     .fill("Xác nhận vi phạm qua nội dung cuộc trò chuyện");
@@ -1342,7 +1343,7 @@ test("registration validates the .edu.vn email and adult birth date before calli
   await mockAuth(page);
   await page.goto("/register");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
-  await page.getByLabel("Ngày sinh").fill("2020-01-01");
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2020");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill("student@gmail.com");
   await page.getByLabel("Mật khẩu").fill("test-password");
   const submit = page.getByRole("button", { name: "Tạo tài khoản" });
@@ -1354,6 +1355,19 @@ test("registration validates the .edu.vn email and adult birth date before calli
   await page.getByLabel("Mật khẩu").fill("test-password");
   await submit.click();
   await expect(page.getByRole("alert")).toContainText("18");
+  // The date reads dd/mm/yyyy in any browser language: digits get their slashes.
+  const birthDate = page.getByLabel("Ngày sinh", { exact: true });
+  await birthDate.fill("31022004");
+  await expect(birthDate).toHaveValue("31/02/2004");
+  await expect(birthDate).toHaveAttribute("placeholder", "dd/mm/yyyy");
+  await expect(
+    page.getByRole("button", { name: "Mở lịch – Ngày sinh" }),
+  ).toBeVisible();
+  await page.getByLabel("Mật khẩu").fill("test-password");
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Vui lòng nhập ngày sinh hợp lệ.",
+  );
   expect(signupRequests).toEqual([]);
 });
 
@@ -1899,7 +1913,7 @@ test("OTP starts a cooldown on signup, resends after expiry, and verifies the em
   });
   await page.goto("/register");
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
-  await page.getByLabel("Ngày sinh").fill("2000-01-01");
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
   await page.getByLabel("Mật khẩu").fill("test-password");
   await page.clock.install();
@@ -2114,7 +2128,20 @@ test("admin renders all ten analytics reports and exports applied filters", asyn
   await expect(page.getByRole("heading", { name: /Báo cáo số/ })).toHaveCount(
     10,
   );
-  await page.getByLabel("Từ ngày").fill("2026-01-01");
+  await expect(
+    page.getByText(
+      /^Tính đến \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} · từ \d{2}\/\d{2}\/\d{4}$/,
+    ),
+  ).toBeVisible();
+  await page.getByLabel("Đến ngày", { exact: true }).fill("31/12/2025");
+  await page.getByLabel("Từ ngày", { exact: true }).fill("01/01/2026");
+  await page.getByRole("button", { name: "Áp dụng bộ lọc thống kê" }).click();
+  await expect(
+    page.getByText("Ngày kết thúc phải từ ngày bắt đầu trở đi.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByLabel("Đến ngày", { exact: true }).fill("");
   await page.getByLabel("Khoa", { exact: true }).fill("KHMT");
   await page.getByRole("button", { name: "Áp dụng bộ lọc thống kê" }).click();
   const download = page.waitForEvent("download");

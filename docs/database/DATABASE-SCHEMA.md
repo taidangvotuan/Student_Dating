@@ -320,7 +320,7 @@ Foreign keys not covered by a leading primary/unique key have indexes. `matches`
 
 Apply the SQL migrations in timestamp order. The CR-08/CR-10 cleanup follows the roster, admin and discovery preference migrations. It must remove legacy verification provisioning from the Auth signup trigger along with the card verification table and GPS storage. Historical notification types remain readable for existing rows.
 
-**Deployment record (2026-10-31):** Applied migration `20261031000000` to Supabase project `qsnwyxjqrpskochuvtod` with Supabase CLI 2.122.0. A read-only check afterward found 13 application tables, RLS enabled on all 13, 19 policies and a matching migration-history entry. The private schema was inaccessible to `anon` and `authenticated` in the privilege check.
+**Deployment record (31/10/2026):** Applied migration `20261031000000` to Supabase project `qsnwyxjqrpskochuvtod` with Supabase CLI 2.122.0. A read-only check afterward found 13 application tables, RLS enabled on all 13, 19 policies and a matching migration-history entry. The private schema was inaccessible to `anon` and `authenticated` in the privilege check.
 
 ## 6. Integration notes
 

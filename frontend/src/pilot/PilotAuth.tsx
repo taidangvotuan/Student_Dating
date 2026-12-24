@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { Button, Field } from "../components/ui";
+import { Button, DateField, Field } from "../components/ui";
 import { birthDateError } from "../services/auth";
 import { isEduEmail } from "./api";
 import { AuthAlert } from "./AuthAlert";
@@ -238,11 +238,10 @@ function PilotCredentials({ signup }: { signup: boolean }) {
                     required
                     maxLength={80}
                   />
-                  <Field
+                  <DateField
                     label="Ngày sinh"
-                    type="date"
                     value={birthDate}
-                    onChange={(e) => setBirthDate(e.target.value)}
+                    onChange={setBirthDate}
                     required
                   />
                 </div>

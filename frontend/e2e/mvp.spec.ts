@@ -605,7 +605,7 @@ test("registration validation, email code, adult setup and password exclusion", 
   const email = page.getByLabel("Email sinh viên (.edu.vn)");
   const password = page.getByLabel("Mật khẩu", { exact: true });
   await page.getByLabel("Họ và tên", { exact: true }).fill("Đỗ Thanh Hà");
-  await page.getByLabel("Ngày sinh", { exact: true }).fill("2020-01-01");
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2020");
   await email.fill("ha@gmail.com");
   await password.fill("DemoOnly123!");
   await create.click();
@@ -617,7 +617,7 @@ test("registration validation, email code, adult setup and password exclusion", 
   await expect(page.getByRole("alert")).toContainText(
     "Student Dating dành cho sinh viên từ 18 đến 100 tuổi.",
   );
-  await page.getByLabel("Ngày sinh", { exact: true }).fill("2004-02-29");
+  await page.getByLabel("Ngày sinh", { exact: true }).fill("29/02/2004");
   await create.click();
   await expect(
     page.getByRole("heading", { name: "Xác minh email sinh viên" }),

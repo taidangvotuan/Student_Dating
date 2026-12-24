@@ -4,12 +4,11 @@ import { ArrowLeft, BadgeCheck, Send } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
 import { candidateById } from "../../mocks/data";
 import {
-  dateLabel,
   recallMessage,
   sendMessage,
   setConversationHidden,
-  timeLabel,
 } from "../../services/chat";
+import { dateLabel, timeLabel } from "../../services/dates";
 import { interact, unblock, unmatch } from "../../services/discovery";
 import type { Conversation } from "../../services/models";
 import { Button, Modal } from "../../components/ui";

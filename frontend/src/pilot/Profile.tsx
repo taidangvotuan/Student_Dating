@@ -24,6 +24,7 @@ import { AssetImage } from "./AssetImage";
 import { LoadFeedback } from "./Feedback";
 import { usePilot } from "./PilotProvider";
 import { useResource } from "./useResource";
+import { formatDay } from "../services/dates";
 
 type ProfileData = z.infer<typeof profileResponse>;
 const uploadResponse = payload(
@@ -675,7 +676,7 @@ function ProfileForm({
               <dt>
                 <CalendarDays size={16} aria-hidden="true" /> Ngày sinh
               </dt>
-              <dd>{formatDate(profile.birthDate)}</dd>
+              <dd>{formatDay(profile.birthDate)}</dd>
             </div>
           </dl>
           <p className="muted pilot-folio-note">
@@ -698,11 +699,6 @@ function ageFrom(birthDate: string): number | null {
     (today.getMonth() === born.getMonth() && today.getDate() < born.getDate());
   if (beforeBirthday) age -= 1;
   return age;
-}
-
-function formatDate(value: string): string {
-  const [year, month, day] = value.slice(0, 10).split("-");
-  return year && month && day ? `${day}/${month}/${year}` : value;
 }
 
 export function Profile() {

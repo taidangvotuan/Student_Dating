@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Heart, X } from "lucide-react";
 import { Button, EmptyState } from "../components/ui";
-import { dateLabel } from "../services/chat";
+import { dateLabel } from "../services/dates";
 import {
   acknowledgement,
   errorText,

@@ -1,7 +1,7 @@
 # ADR: [Short Title of the Decision]
 
 - **Status**: [proposed | accepted | deprecated | superseded by ADR-XXXX]
-- **Date**: YYYY-MM-DD
+- **Date**: DD/MM/YYYY
 - **Deciders**: [List who made/approved the decision]
 
 ## Context & Problem Statement

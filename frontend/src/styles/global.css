@@ -1581,6 +1581,36 @@ progress::-webkit-progress-value {
   margin: 0 auto 26px;
   max-width: 340px;
 }
+.date-field-control {
+  position: relative;
+}
+.date-field-calendar {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.date-field-calendar:hover:not(:disabled) {
+  background: rgba(23, 107, 91, 0.08);
+  color: var(--brand-green);
+}
+.date-field-calendar:focus-visible {
+  outline: 2px solid var(--brand-green);
+  outline-offset: 1px;
+}
+.date-field-calendar:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 .sr-only {
   position: absolute;
   width: 1px;
