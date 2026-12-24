@@ -134,13 +134,13 @@ These accounts exist only in your local Supabase stack. The seed script refuses 
 
    Every sample student signs in with the password `Demo-UIT-2026`, using the email `demo.<key>@gm.uit.edu.vn`, for example `demo.ngocanh@gm.uit.edu.vn`. The keys are in [seed-demo-data.mjs](backend/test/fixtures/seed-demo-data.mjs). Some students show special states:
 
-   | Email | State |
-   |-------|-------|
-   | `demo.khanhlinh@gm.uit.edu.vn` | Reported `demo.thanhdat` for a scam message; the moderator already has the report |
-   | `demo.giahuy@gm.uit.edu.vn`, `demo.thuha@gm.uit.edu.vn` | Profile update waiting for review |
-   | `demo.haiyen@gm.uit.edu.vn`, `demo.huuphuc@gm.uit.edu.vn` | New profile waiting for review, not discoverable yet |
-   | `demo.minhchau@gm.uit.edu.vn` | Hidden profile |
-   | `demo.quangvinh@gm.uit.edu.vn` | Deactivated account |
+   | Email | Password | State |
+   |-------|----------|-------|
+   | `demo.khanhlinh@gm.uit.edu.vn` | `Demo-UIT-2026` | Reported `demo.thanhdat` for a scam message; the moderator already has the report |
+   | `demo.giahuy@gm.uit.edu.vn`, `demo.thuha@gm.uit.edu.vn` | `Demo-UIT-2026` | Profile update waiting for review |
+   | `demo.haiyen@gm.uit.edu.vn`, `demo.huuphuc@gm.uit.edu.vn` | `Demo-UIT-2026` | New profile waiting for review, not discoverable yet |
+   | `demo.minhchau@gm.uit.edu.vn` | `Demo-UIT-2026` | Hidden profile |
+   | `demo.quangvinh@gm.uit.edu.vn` | `Demo-UIT-2026` | Deactivated account; signing in offers to reactivate it after you enter the password again |
 
 3. Switch the frontend to pilot mode. In `frontend/.env`, set `VITE_APP_MODE=pilot`, `VITE_API_URL` to the backend URL (the `PORT` in `backend/.env`), and `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to the `API_URL` and `PUBLISHABLE_KEY` from `npx supabase@3 status`. Restart `npm run dev` after you change `.env`.
 
