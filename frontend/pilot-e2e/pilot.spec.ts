@@ -3030,3 +3030,36 @@ test("notification preview retains unread item after a failed read and allows re
   await expect(page).toHaveURL(new RegExp(conversationId));
   await expect(preview).not.toBeVisible();
 });
+
+test("language toggle switches pilot UI to EN and requests locale=en notifications", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  await mockApi(page, { role: "USER", chatWithHistory: true });
+  const notificationLocales: string[] = [];
+  await page.route("https://api.pilot.test/api/notifications**", (route) => {
+    const url = new URL(route.request().url());
+    const loc = url.searchParams.get("locale");
+    if (loc) notificationLocales.push(loc);
+    return route.fallback();
+  });
+
+  await signIn(page);
+  await expect(page.locator("html")).toHaveAttribute("lang", "vi");
+  await page
+    .getByRole("group", { name: "Chọn ngôn ngữ" })
+    .filter({ visible: true })
+    .getByRole("button", { name: "English" })
+    .click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(
+    page.getByRole("heading", { name: "Discover", exact: true }),
+  ).toBeVisible();
+  await expect.poll(() => notificationLocales).toContain("en");
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(
+    page.getByRole("heading", { name: "Discover", exact: true }),
+  ).toBeVisible();
+});
