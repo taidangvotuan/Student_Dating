@@ -10,6 +10,7 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { ArrowLeft } from "lucide-react";
 import { Button, EmptyState, Modal } from "../components/ui";
+import { useI18n, type Locale } from "../i18n";
 import { validateMessageBody } from "../services/chat";
 import { dateLabel, timeLabel } from "../services/dates";
 import {
@@ -28,9 +29,9 @@ import { usePilot } from "./PilotProvider";
 import { ReportDialog, type ReportTarget } from "./ReportDialog";
 import { useResource } from "./useResource";
 
-function monogram(name: string) {
+function monogram(name: string, locale: Locale = "vi") {
   const parts = name.trim().split(/\s+/);
-  return (parts.at(-1)?.charAt(0) ?? "?").toLocaleUpperCase("vi");
+  return (parts.at(-1)?.charAt(0) ?? "?").toLocaleUpperCase(locale);
 }
 
 const pilotChatStyles = `
@@ -146,6 +147,7 @@ function isDocumentVisible() {
 }
 
 function Thread({ conversation }: { conversation: Conversation }) {
+  const { locale, t } = useI18n();
   const { request, revision, refresh, session, clearMatch } = usePilot();
   const navigate = useNavigate();
   const id = encodeURIComponent(conversation.id);
@@ -227,11 +229,19 @@ function Thread({ conversation }: { conversation: Conversation }) {
         }
       },
       (err: unknown) => {
-        if (!controller.signal.aborted) setReadError(errorText(err));
+        if (!controller.signal.aborted) setReadError(errorText(err, locale));
       },
     );
     return () => controller.abort();
-  }, [id, latestIncomingId, readAttempt, refresh, request, shouldMarkRead]);
+  }, [
+    id,
+    latestIncomingId,
+    locale,
+    readAttempt,
+    refresh,
+    request,
+    shouldMarkRead,
+  ]);
 
   const messages = Array.from(
     new Map((data?.messages ?? []).map((item) => [item.id, item])).values(),
@@ -249,7 +259,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
       body = validateMessageBody(draft);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Nội dung tin nhắn không hợp lệ.",
+        err instanceof Error ? err.message : t("chat.invalidMessage"),
       );
       return;
     }
@@ -264,7 +274,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
       setDraft("");
       refresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
     }
@@ -286,7 +296,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
       setRecallId(null);
       refresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
     }
@@ -308,15 +318,15 @@ function Thread({ conversation }: { conversation: Conversation }) {
       if (action === "block" || action === "unmatch") clearMatch();
       setNotice(
         {
-          block: "Đã chặn người dùng.",
-          unblock: "Đã bỏ chặn. Hai bạn cần thích lại nhau để nhắn tin tiếp.",
-          unmatch: "Đã hủy kết nối. Lịch sử trò chuyện vẫn được lưu lại.",
-          like: "Đã gửi lời mời kết nối lại. Hội thoại mở khi cả hai cùng đồng ý.",
+          block: t("chat.blocked", { name: participant.fullName }),
+          unblock: t("account.unblockedNotice"),
+          unmatch: t("chat.unmatched"),
+          like: t("chat.reconnectSent"),
         }[action],
       );
       refresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
     }
@@ -336,7 +346,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
   return (
     <section
       className="chat-thread pilot-thread-enter"
-      aria-label={`Trò chuyện với ${participant.fullName}`}
+      aria-label={`${t("nav.chat")} – ${participant.fullName}`}
       style={{ background: "#fffdf9" }}
     >
       <header
@@ -352,7 +362,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
         <Link
           className="chat-back"
           to="/chat"
-          aria-label="Quay lại danh sách trò chuyện"
+          aria-label={t("chat.backToList")}
         >
           <ArrowLeft size={20} aria-hidden="true" />
         </Link>
@@ -374,7 +384,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
             flexShrink: 0,
           }}
         >
-          {monogram(participant.fullName)}
+          {monogram(participant.fullName, locale)}
         </span>
         <h2
           style={{
@@ -407,18 +417,18 @@ function Thread({ conversation }: { conversation: Conversation }) {
                     refresh();
                     navigate("/chat");
                   },
-                  (err) => setError(errorText(err)),
+                  (err) => setError(errorText(err, locale)),
                 )
                 .finally(() => setBusy(false));
             }}
           >
-            Ẩn hội thoại
+            {t("chat.hideConversation")}
           </Button>
           <Button
             variant="ghost"
             onClick={() => reportContext("CONVERSATION", conversation.id)}
           >
-            Báo cáo hội thoại
+            {t("chat.reportConversation")}
           </Button>
           {active && (
             <Button
@@ -429,7 +439,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                 setUnmatching(true);
               }}
             >
-              Hủy kết nối
+              {t("chat.unmatchAction")}
             </Button>
           )}
           {!active && conversation.canReconnect && (
@@ -440,7 +450,9 @@ function Thread({ conversation }: { conversation: Conversation }) {
                 void interact("like");
               }}
             >
-              {conversation.hasLiked ? "Đang chờ kết nối lại" : "Kết nối lại"}
+              {conversation.hasLiked
+                ? t("chat.reconnectPending")
+                : t("chat.reconnect")}
             </Button>
           )}
           {conversation.isBlockedByMe ? (
@@ -451,7 +463,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                 void interact("unblock");
               }}
             >
-              Bỏ chặn
+              {t("common.unblock")}
             </Button>
           ) : (
             <Button
@@ -462,7 +474,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                 setBlocking(true);
               }}
             >
-              Chặn
+              {t("common.block")}
             </Button>
           )}
         </div>
@@ -499,7 +511,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
       <div
         className="messages pilot-messages"
         role="log"
-        aria-label="Tin nhắn"
+        aria-label={t("chat.messagesAria")}
         aria-live="polite"
         style={{ background: "#fffdf9", padding: "22px 24px" }}
       >
@@ -513,7 +525,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                 history.retry();
               }}
             >
-              Xem tin nhắn cũ hơn
+              {t("chat.loadOlder")}
             </Button>
           </div>
         )}
@@ -534,7 +546,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                 color: "var(--ink)",
               }}
             >
-              Bắt đầu từ một lời chào.
+              {t("chat.startGreeting")}
             </p>
             <p
               style={{
@@ -544,7 +556,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                 lineHeight: 1.5,
               }}
             >
-              Chưa có tin nhắn nào. Hãy gửi lời chào đầu tiên.
+              {t("chat.emptyThreadHint")}
             </p>
           </div>
         )}
@@ -614,7 +626,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                         : "none",
                     }}
                   >
-                    {body ?? "Tin nhắn đã thu hồi"}
+                    {body ?? t("chat.recalledBubble")}
                   </div>
                   <div
                     style={{
@@ -635,7 +647,9 @@ function Thread({ conversation }: { conversation: Conversation }) {
                       {timeLabel(item.sentAt)}
                     </time>
                     {isRead && (
-                      <small style={{ fontSize: "11px" }}>Đã xem</small>
+                      <small style={{ fontSize: "11px" }}>
+                        {t("chat.seen")}
+                      </small>
                     )}
                     {body !== null && (!mine || active) && (
                       <Button
@@ -656,7 +670,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                           color: "var(--ink-soft)",
                         }}
                       >
-                        {mine ? "Thu hồi tin nhắn" : "Báo cáo tin nhắn"}
+                        {mine ? t("chat.recallMessage") : t("chat.reportMessage")}
                       </Button>
                     )}
                   </div>
@@ -679,14 +693,14 @@ function Thread({ conversation }: { conversation: Conversation }) {
         <form className="message-composer pilot-composer-bar" onSubmit={send}>
           <div className="pilot-composer-tray">
             <label className="sr-only" htmlFor="pilot-message">
-              Tin nhắn mới
+              {t("chat.newMessageLabel")}
             </label>
             <textarea
               id="pilot-message"
               rows={1}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              placeholder="Viết tin nhắn…"
+              placeholder={t("chat.messagePlaceholder")}
               onKeyDown={(event) => {
                 if (
                   event.key === "Enter" &&
@@ -704,7 +718,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
               disabled={busy || !draft.trim()}
               style={{ borderRadius: "9px" }}
             >
-              {busy ? "Đang gửi…" : "Gửi"}
+              {busy ? t("chat.sending") : t("common.send")}
             </Button>
           </div>
         </form>
@@ -719,8 +733,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
             background: "#faf6ef",
           }}
         >
-          Hội thoại đã đóng. Lịch sử vẫn được giữ lại; hai bạn cần thích lại
-          nhau để nhắn tin tiếp.
+          {t("chat.closedBanner")}
         </p>
       )}
       {report && (
@@ -729,16 +742,16 @@ function Thread({ conversation }: { conversation: Conversation }) {
           onClose={() => setReport(null)}
           onSent={() => {
             setReport(null);
-            setNotice("Đã gửi báo cáo.");
+            setNotice(t("discovery.reportSent"));
           }}
         />
       )}
       {recallId && (
         <Modal
-          title="Thu hồi tin nhắn?"
+          title={t("chat.recallModalTitle")}
           onClose={() => !busy && setRecallId(null)}
         >
-          <p>Nội dung tin nhắn sẽ bị gỡ khỏi hội thoại của cả hai người.</p>
+          <p>{t("chat.messageDeleted")}</p>
           {error && (
             <p role="alert" className="error">
               {error}
@@ -750,29 +763,26 @@ function Thread({ conversation }: { conversation: Conversation }) {
               disabled={busy}
               onClick={() => setRecallId(null)}
             >
-              Hủy
+              {t("common.cancel")}
             </Button>
             <Button
               variant="danger"
               disabled={actionBusy || !active}
               onClick={() => void recall()}
             >
-              Thu hồi
+              {t("chat.recallAction")}
             </Button>
           </div>
         </Modal>
       )}
       {blocking && (
         <Modal
-          title={`Chặn ${participant.fullName}?`}
+          title={t("chat.blockTitle", { name: participant.fullName })}
           onClose={() => {
             if (!busy) setBlocking(false);
           }}
         >
-          <p>
-            Người này sẽ không thể nhắn tin hoặc thấy hồ sơ của bạn trong Khám
-            phá.
-          </p>
+          <p>{t("chat.blockDesc")}</p>
           {error && (
             <p role="alert" className="error">
               {error}
@@ -784,7 +794,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
               disabled={busy}
               onClick={() => setBlocking(false)}
             >
-              Hủy
+              {t("common.cancel")}
             </Button>
             <Button
               variant="danger"
@@ -793,22 +803,19 @@ function Thread({ conversation }: { conversation: Conversation }) {
                 void interact("block");
               }}
             >
-              Chặn
+              {t("common.block")}
             </Button>
           </div>
         </Modal>
       )}
       {unmatching && (
         <Modal
-          title="Hủy kết nối?"
+          title={t("chat.unmatchModalTitle")}
           onClose={() => {
             if (!busy) setUnmatching(false);
           }}
         >
-          <p>
-            Hai bạn sẽ ngừng nhắn tin cho nhau. Lịch sử trò chuyện vẫn được lưu
-            lại.
-          </p>
+          <p>{t("chat.unmatchDesc")}</p>
           {error && (
             <p role="alert" className="error">
               {error}
@@ -820,7 +827,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
               disabled={busy}
               onClick={() => setUnmatching(false)}
             >
-              Hủy
+              {t("common.cancel")}
             </Button>
             <Button
               variant="danger"
@@ -829,7 +836,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
                 void interact("unmatch");
               }}
             >
-              Xác nhận hủy kết nối
+              {t("chat.unmatchConfirmExact")}
             </Button>
           </div>
         </Modal>
@@ -873,6 +880,7 @@ function SelectedThread({ id }: { id: string }) {
 }
 
 export function Chat({ conversations }: { conversations: Conversation[] }) {
+  const { locale, t } = useI18n();
   const { conversationId } = useParams();
   const { request, revision, refresh } = usePilot();
   const [hidden, setHidden] = useState(false);
@@ -903,7 +911,7 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
       );
       refresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
     }
@@ -913,7 +921,7 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
     <>
       <style>{pilotChatStyles}</style>
       <div className="page-heading chat-heading">
-        <h1>Trò chuyện</h1>
+        <h1>{t("chat.title")}</h1>
         <Button
           variant="ghost"
           onClick={() => {
@@ -921,7 +929,7 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
             setCursor("");
           }}
         >
-          {hidden ? "Hội thoại đang hiển thị" : "Hội thoại đã ẩn"}
+          {hidden ? t("chat.visibleChats") : t("chat.hiddenChats")}
         </Button>
       </div>
       {error && (
@@ -936,7 +944,10 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
       <div
         className={`chat-layout pilot-editorial-chat ${conversationId ? "has-selection" : ""}`}
       >
-        <section className="conversation-list" aria-label="Danh sách hội thoại">
+        <section
+          className="conversation-list"
+          aria-label={t("chat.listAria")}
+        >
           <div className="conversation-list-top">
             <h2
               style={{
@@ -948,20 +959,20 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
                 color: "var(--ink)",
               }}
             >
-              {hidden ? "Đã ẩn" : "Tin nhắn"}
+              {hidden ? t("chat.hiddenTabTitle") : t("chat.messagesTabTitle")}
             </h2>
           </div>
           {!items.length && !resource.loading && (
             <EmptyState
               title={
                 hidden
-                  ? "Không có hội thoại đã ẩn"
-                  : "Bạn chưa có cuộc trò chuyện"
+                  ? t("chat.noHiddenTitle")
+                  : t("chat.noConversationsTitle")
               }
               description={
                 hidden
-                  ? "Các cuộc trò chuyện bạn ẩn sẽ lưu tại đây."
-                  : "Khi hai bạn cùng thích nhau, cuộc trò chuyện sẽ mở tại đây."
+                  ? t("chat.noHiddenDesc")
+                  : t("chat.noConversationsDesc")
               }
             />
           )}
@@ -993,7 +1004,7 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
                       flexShrink: 0,
                     }}
                   >
-                    {monogram(item.participant.fullName)}
+                    {monogram(item.participant.fullName, locale)}
                   </span>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div className="conversation-title">
@@ -1037,8 +1048,8 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
                       >
                         {item.status === "HOAT_DONG"
                           ? (item.latestMessage?.body ??
-                            "Gửi lời chào đầu tiên")
-                          : "Đã đóng kết nối"}
+                            t("chat.sendFirstHello"))
+                          : t("chat.connectionClosed")}
                       </p>
                       {hasUnread && (
                         <span className="badge">{item.unreadCount}</span>
@@ -1053,7 +1064,7 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
                       disabled={busy}
                       onClick={() => void restore(item.id)}
                     >
-                      Hiện lại hội thoại
+                      {t("chat.restoreConversation")}
                     </Button>
                   </div>
                 )}
@@ -1067,7 +1078,7 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
             >
               {cursor && (
                 <Button variant="ghost" onClick={() => setCursor("")}>
-                  Về đầu danh sách
+                  {t("chat.backToStart")}
                 </Button>
               )}
               {resource.data?.nextCursor && (
@@ -1075,7 +1086,7 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
                   variant="secondary"
                   onClick={() => setCursor(resource.data?.nextCursor ?? "")}
                 >
-                  Trang hội thoại tiếp theo
+                  {t("chat.nextPageLabel")}
                 </Button>
               )}
             </div>
@@ -1086,8 +1097,8 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
         ) : (
           <div className="chat-placeholder">
             <EmptyState
-              title="Chọn một cuộc trò chuyện"
-              description="Chọn một người ở danh sách bên trái để bắt đầu nhắn tin."
+              title={t("chat.selectConversationTitle")}
+              description={t("chat.selectConversationDesc")}
             />
           </div>
         )}

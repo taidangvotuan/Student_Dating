@@ -12,6 +12,7 @@ import { dateLabel, timeLabel } from "../../services/dates";
 import { interact, unblock, unmatch } from "../../services/discovery";
 import type { Conversation } from "../../services/models";
 import { Button, Modal } from "../../components/ui";
+import { translateFaculty, useI18n } from "../../i18n";
 
 export default function ChatThread({
   conversation,
@@ -21,6 +22,7 @@ export default function ChatThread({
   const { state, update } = useDemo();
   const navigate = useNavigate();
   const person = candidateById(conversation.participantId);
+  const { locale, t } = useI18n();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<"unmatch" | "block" | null>(
@@ -48,7 +50,7 @@ export default function ChatThread({
       setError("");
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "Chưa gửi được tin nhắn.",
+        cause instanceof Error ? cause.message : t("chat.demoSendFallbackError"),
       );
     }
   }
@@ -58,7 +60,7 @@ export default function ChatThread({
   return (
     <section
       className="chat-thread editorial-thread-enter"
-      aria-label={`Hội thoại với ${person.fullName}`}
+      aria-label={t("chat.demoThreadAria", { name: person.fullName })}
       style={{ background: "#fffdf9" }}
     >
       <header
@@ -74,7 +76,7 @@ export default function ChatThread({
         <Link
           className="chat-back"
           to="/chat"
-          aria-label="Quay lại danh sách trò chuyện"
+          aria-label={t("chat.demoBackAria")}
         >
           <ArrowLeft size={20} aria-hidden="true" />
         </Link>
@@ -125,7 +127,7 @@ export default function ChatThread({
               color: "var(--ink-soft)",
             }}
           >
-            {person.faculty}
+            {translateFaculty(person.faculty, locale)}
             {person.cohort ? ` · K${person.cohort}` : ""}
           </p>
         </div>
@@ -151,11 +153,13 @@ export default function ChatThread({
               if (!conversation.hidden) navigate("/chat");
             }}
           >
-            {conversation.hidden ? "Hiện lại hội thoại" : "Ẩn hội thoại"}
+            {conversation.hidden
+              ? t("chat.restoreConversation")
+              : t("chat.hideConversation")}
           </Button>
           {conversation.active && (
             <Button variant="ghost" onClick={() => setConfirmation("unmatch")}>
-              Hủy kết nối
+              {t("chat.unmatchAction")}
             </Button>
           )}
           {!conversation.active && !blocked && (
@@ -168,12 +172,12 @@ export default function ChatThread({
                     interact(current, conversation.participantId, "THICH")
                       .state,
                 );
-                setNotice(
-                  "Đã gửi lời mời kết nối lại. Hội thoại mở khi cả hai cùng đồng ý.",
-                );
+                setNotice(t("chat.demoReconnectNotice"));
               }}
             >
-              {pending ? "Đang chờ kết nối lại" : "Kết nối lại"}
+              {pending
+                ? t("chat.reconnectPending")
+                : t("chat.demoReconnectAction")}
             </Button>
           )}
           {blocked ? (
@@ -183,16 +187,14 @@ export default function ChatThread({
                 update((current) =>
                   unblock(current, conversation.participantId),
                 );
-                setNotice(
-                  "Đã bỏ chặn. Hai bạn cần thích lại nhau để nhắn tin tiếp.",
-                );
+                setNotice(t("chat.demoUnblockNotice"));
               }}
             >
-              Bỏ chặn
+              {t("chat.demoUnblockAction")}
             </Button>
           ) : (
             <Button variant="ghost" onClick={() => setConfirmation("block")}>
-              Chặn
+              {t("chat.demoBlockAction")}
             </Button>
           )}
         </div>
@@ -223,14 +225,14 @@ export default function ChatThread({
             background: "#f8f4ec",
           }}
         >
-          Hội thoại đã đóng. Hai bạn cần thích lại nhau để nhắn tin tiếp.
+          {t("chat.demoClosedBanner")}
         </p>
       )}
       <div
         className="messages"
         role="log"
         tabIndex={0}
-        aria-label="Tin nhắn"
+        aria-label={t("chat.messagesAria")}
         aria-live="polite"
         style={{ background: "#fffdf9", padding: "22px 24px" }}
       >
@@ -251,7 +253,7 @@ export default function ChatThread({
                 color: "var(--ink)",
               }}
             >
-              Bắt đầu từ một lời chào.
+              {t("chat.startGreeting")}
             </p>
             <p
               style={{
@@ -261,8 +263,9 @@ export default function ChatThread({
                 lineHeight: 1.5,
               }}
             >
-              Gửi tin nhắn đầu tiên cho {person.fullName.split(" ").at(-1)} khi
-              bạn sẵn sàng.
+              {t("chat.demoFirstHello", {
+                name: person.fullName.split(" ").at(-1) ?? person.fullName,
+              })}
             </p>
           </div>
         )}
@@ -332,7 +335,7 @@ export default function ChatThread({
                         : "none",
                     }}
                   >
-                    {message.body ?? "Tin nhắn đã thu hồi"}
+                    {message.body ?? t("chat.recalledBubble")}
                   </div>
                   <time
                     dateTime={message.sentAt}
@@ -352,7 +355,7 @@ export default function ChatThread({
                         variant="ghost"
                         onClick={() => setRecallId(message.id)}
                       >
-                        Thu hồi tin nhắn
+                        {t("chat.recallMessage")}
                       </Button>
                     )}
                 </div>
@@ -368,7 +371,7 @@ export default function ChatThread({
       >
         <div className="editorial-composer-tray">
           <label className="sr-only" htmlFor="message-input">
-            Tin nhắn của bạn
+            {t("chat.messageLabel")}
           </label>
           <textarea
             id="message-input"
@@ -377,9 +380,7 @@ export default function ChatThread({
             rows={1}
             disabled={!conversation.active}
             placeholder={
-              conversation.active
-                ? "Viết tin nhắn…"
-                : "Hội thoại đã ngừng hoạt động"
+              conversation.active ? t("chat.messagePlaceholder") : t("chat.inactive")
             }
             onKeyDown={(event) => {
               if (
@@ -394,7 +395,7 @@ export default function ChatThread({
           />
           <Button
             type="submit"
-            aria-label="Gửi tin nhắn"
+            aria-label={t("chat.sendMessage")}
             disabled={!draft.trim() || !conversation.active}
             style={{ borderRadius: "9px", padding: "8px 12px" }}
           >
@@ -408,11 +409,14 @@ export default function ChatThread({
         </p>
       )}
       {recallId && (
-        <Modal title="Thu hồi tin nhắn?" onClose={() => setRecallId(null)}>
-          <p>Nội dung tin nhắn sẽ bị gỡ khỏi hội thoại.</p>
+        <Modal
+          title={t("chat.recallModalTitle")}
+          onClose={() => setRecallId(null)}
+        >
+          <p>{t("chat.messageDeleted")}</p>
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setRecallId(null)}>
-              Hủy
+              {t("common.cancel")}
             </Button>
             <Button
               variant="danger"
@@ -423,7 +427,7 @@ export default function ChatThread({
                 setRecallId(null);
               }}
             >
-              Thu hồi
+              {t("chat.recallAction")}
             </Button>
           </div>
         </Modal>
@@ -432,19 +436,19 @@ export default function ChatThread({
         <Modal
           title={
             confirmation === "unmatch"
-              ? "Hủy kết nối?"
-              : `Chặn ${person.fullName}?`
+              ? t("chat.unmatchModalTitle")
+              : t("chat.blockTitle", { name: person.fullName })
           }
           onClose={() => setConfirmation(null)}
         >
           <p>
             {confirmation === "unmatch"
-              ? "Hai bạn sẽ ngừng nhắn tin cho nhau. Lịch sử trò chuyện vẫn được lưu lại."
-              : "Người này sẽ không thể nhắn tin hoặc thấy hồ sơ của bạn trong Khám phá."}
+              ? t("chat.unmatchDesc")
+              : t("chat.blockDesc")}
           </p>
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setConfirmation(null)}>
-              Hủy
+              {t("common.cancel")}
             </Button>
             <Button
               variant="danger"
@@ -457,15 +461,15 @@ export default function ChatThread({
                 );
                 setNotice(
                   confirmation === "unmatch"
-                    ? "Đã hủy kết nối."
-                    : "Đã chặn người dùng.",
+                    ? t("chat.unmatched")
+                    : t("chat.blocked", { name: person.fullName }),
                 );
                 setConfirmation(null);
               }}
             >
               {confirmation === "unmatch"
-                ? "Xác nhận hủy kết nối"
-                : "Xác nhận chặn"}
+                ? t("chat.unmatchConfirmExact")
+                : t("chat.blockConfirm")}
             </Button>
           </div>
         </Modal>

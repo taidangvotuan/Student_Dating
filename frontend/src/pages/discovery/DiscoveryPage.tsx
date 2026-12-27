@@ -2,6 +2,12 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BadgeCheck, SlidersHorizontal } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
+import {
+  translateConnectionGoal,
+  translateFaculty,
+  translateInterest,
+  useI18n,
+} from "../../i18n";
 import { candidateById, defaultPreferences } from "../../mocks/data";
 import { discover, interact } from "../../services/discovery";
 import {
@@ -9,12 +15,14 @@ import {
   type Candidate,
   type Conversation,
 } from "../../services/models";
+import { LanguageToggle } from "../../components/LanguageToggle";
 import { Button, Modal } from "../../components/ui";
 import DiscoveryDeck from "../../components/DiscoveryDeck";
 import Filters from "./Filters";
 import { DemoNotificationMenu } from "../../components/notifications/DemoNotificationMenu";
 
 export default function DiscoveryPage() {
+  const { locale, t } = useI18n();
   const { state, update, notify } = useDemo();
   const navigate = useNavigate();
   const [filters, setFilters] = useState(false);
@@ -39,10 +47,10 @@ export default function DiscoveryPage() {
     } else
       notify(
         kind === "THICH"
-          ? "Đã gửi lượt thích."
+          ? t("discovery.likeSent")
           : kind === "CHAN"
-            ? "Đã chặn hồ sơ. Bạn sẽ không gặp lại người này."
-            : "Đã bỏ qua hồ sơ.",
+            ? t("discovery.blocked")
+            : t("discovery.skipped"),
       );
   }
 
@@ -52,18 +60,23 @@ export default function DiscoveryPage() {
     <>
       <section className="discovery-screen">
         <header className="discovery-screen-header">
-          <h1>Khám phá</h1>
+          <h1>{t("discovery.title")}</h1>
           <div className="discovery-header-actions">
+            <LanguageToggle />
             <DemoNotificationMenu />
             <Button variant="secondary" onClick={() => setFilters(true)}>
-              <SlidersHorizontal size={16} aria-hidden="true" /> Bộ lọc
+              <SlidersHorizontal size={16} aria-hidden="true" />{" "}
+              {t("discovery.filters")}
               {activeFilters > 0 && (
                 <span className="filter-count">{activeFilters}</span>
               )}
             </Button>
           </div>
         </header>
-        <section className="discovery-stage" aria-label="Hồ sơ gợi ý">
+        <section
+          className="discovery-stage"
+          aria-label={t("discovery.suggestedAria")}
+        >
           {current ? (
             <DiscoveryDeck
               profileId={current.id}
@@ -72,28 +85,30 @@ export default function DiscoveryPage() {
               photo={
                 <img
                   src={current.avatar}
-                  alt={`Ảnh chân dung ${current.fullName}`}
+                  alt={t("discovery.portraitAlt", { name: current.fullName })}
                   draggable={false}
                 />
               }
-              subtitle={`${current.faculty} · Khóa ${current.cohort}`}
+              subtitle={`${translateFaculty(current.faculty, locale)} · ${t("common.cohort", { cohort: current.cohort })}`}
               bio={current.bio}
-              goal={current.connectionGoal}
-              interests={current.interests}
+              goal={translateConnectionGoal(current.connectionGoal, locale)}
+              interests={current.interests.map((item) =>
+                translateInterest(item, locale),
+              )}
               hasNext={people.length > 1}
               verified={current.verified}
-              verificationLabel="Đã xác minh MSSV"
+              verificationLabel={t("common.verifiedBadge")}
               onLike={() => act(current, "THICH")}
               onSkip={() => act(current, "BO_QUA")}
               onDetails={() => setDetails(current)}
             />
           ) : (
             <div className="discovery-empty">
-              <h2>Bạn đã xem hết hồ sơ phù hợp</h2>
-              <p>Mở rộng độ tuổi hoặc khoa để xem thêm sinh viên khác.</p>
+              <h2>{t("discovery.emptyTitle")}</h2>
+              <p>{t("discovery.emptyDesc")}</p>
               <div className="discovery-empty-actions">
                 <Button variant="secondary" onClick={() => setFilters(true)}>
-                  Điều chỉnh bộ lọc
+                  {t("discovery.adjustFilters")}
                 </Button>
               </div>
             </div>
@@ -103,14 +118,14 @@ export default function DiscoveryPage() {
       {filters && <Filters onClose={() => setFilters(false)} />}
       {details && (
         <Modal
-          title={`Hồ sơ ${details.fullName}`}
+          title={t("discovery.profileTitle", { name: details.fullName })}
           onClose={() => setDetails(null)}
           className="profile-detail-modal"
         >
           <img
             className="detail-photo"
             src={details.avatar}
-            alt={`Ảnh chân dung ${details.fullName}`}
+            alt={t("discovery.portraitAlt", { name: details.fullName })}
           />
           <div className="detail-sheet-head">
             <div className="detail-name">
@@ -121,24 +136,29 @@ export default function DiscoveryPage() {
                 <BadgeCheck
                   size={18}
                   role="img"
-                  aria-label="Đã xác minh MSSV"
+                  aria-label={t("common.verifiedBadge")}
                 />
               )}
             </div>
             <p className="detail-subline">
-              {details.faculty} · Khóa {details.cohort}
+              {translateFaculty(details.faculty, locale)} ·{" "}
+              {t("common.cohort", { cohort: details.cohort })}
             </p>
           </div>
           <p className="detail-bio">{details.bio}</p>
           <dl className="detail-meta-list">
             <div className="detail-meta-row">
-              <dt>Mong muốn</dt>
-              <dd>{details.connectionGoal}</dd>
+              <dt>{t("discovery.goalLabel")}</dt>
+              <dd>{translateConnectionGoal(details.connectionGoal, locale)}</dd>
             </div>
             {details.interests.length > 0 && (
               <div className="detail-meta-row">
-                <dt>Sở thích</dt>
-                <dd>{details.interests.join(" · ")}</dd>
+                <dt>{t("common.interests")}</dt>
+                <dd>
+                  {details.interests
+                    .map((item) => translateInterest(item, locale))
+                    .join(" · ")}
+                </dd>
               </div>
             )}
           </dl>
@@ -150,67 +170,70 @@ export default function DiscoveryPage() {
                 setDetails(null);
               }}
             >
-              Chặn hồ sơ
+              {t("discovery.blockTooltip")}
             </Button>
             <Button onClick={() => act(details, "THICH")}>
-              Thích {details.fullName.split(" ").at(-1)}
+              {t("demo.likeShort", {
+                name: details.fullName.split(" ").at(-1) ?? details.fullName,
+              })}
             </Button>
           </div>
         </Modal>
       )}
       {blocking && (
         <Modal
-          title={`Chặn ${blocking.fullName}?`}
+          title={t("discovery.blockTitle", { name: blocking.fullName })}
           onClose={() => setBlocking(null)}
         >
-          <p>
-            Bạn sẽ không gặp lại hồ sơ này trong Khám phá và hai bên không thể
-            nhắn tin cho nhau.
-          </p>
+          <p>{t("demo.blockModalDesc")}</p>
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setBlocking(null)}>
-              Hủy, giữ hồ sơ
+              {t("demo.blockKeep")}
             </Button>
             <Button variant="danger" onClick={() => act(blocking, "CHAN")}>
-              Xác nhận chặn
+              {t("discovery.blockConfirm")}
             </Button>
           </div>
         </Modal>
       )}
       {match && matchedPerson && (
         <Modal
-          title="Kết nối mới"
+          title={t("demo.newConnectionModalTitle")}
           onClose={() => setMatch(null)}
           className="match-modal"
         >
           <div className="match-portraits">
-            <img src={state.profile.avatar} alt="Ảnh đại diện của bạn" />
+            <img src={state.profile.avatar} alt={t("demo.yourAvatarAlt")} />
             <img
               src={matchedPerson.avatar}
-              alt={`Ảnh chân dung ${matchedPerson.fullName}`}
+              alt={t("discovery.portraitAlt", { name: matchedPerson.fullName })}
             />
           </div>
           <h3>
-            Bạn và {matchedPerson.fullName.split(" ").slice(-2).join(" ")} đã
-            ghép đôi
+            {t("demo.matchedWith", {
+              name: matchedPerson.fullName.split(" ").slice(-2).join(" "),
+            })}
           </h3>
           <p>
-            Gửi một lời chào ngắn cho {matchedPerson.fullName.split(" ").at(-1)}{" "}
-            để bắt đầu trò chuyện.
+            {t("demo.sendShortGreeting", {
+              name:
+                matchedPerson.fullName.split(" ").at(-1) ??
+                matchedPerson.fullName,
+            })}
           </p>
           <div className="match-modal-actions">
             <Button
               className="full-width"
               onClick={() => navigate(`/chat/${match.id}`)}
             >
-              Bắt đầu trò chuyện
+              {t("discovery.startChat")}
             </Button>
             <Button
               variant="ghost"
               className="full-width"
               onClick={() => setMatch(null)}
             >
-              Tiếp tục khám phá
+              {t("discovery.keepDiscovering")}
             </Button>
           </div>
         </Modal>

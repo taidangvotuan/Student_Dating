@@ -6,6 +6,7 @@ import { candidateById } from "../../mocks/data";
 import { markConversationRead } from "../../services/chat";
 import { dateLabel, timeLabel } from "../../services/dates";
 import { Button, EmptyState } from "../../components/ui";
+import { useI18n } from "../../i18n";
 import ChatThread from "./ChatThread";
 
 const chatStyles = `
@@ -130,6 +131,7 @@ const chatStyles = `
 `;
 
 export default function ChatPage() {
+  const { locale, t } = useI18n();
   const { state, update } = useDemo();
   const { conversationId } = useParams();
   const [search, setSearch] = useState("");
@@ -165,8 +167,8 @@ export default function ChatPage() {
     )
     .filter((item) =>
       candidateById(item.participantId)
-        ?.fullName.toLocaleLowerCase("vi")
-        .includes(search.toLocaleLowerCase("vi")),
+        ?.fullName.toLocaleLowerCase(locale)
+        .includes(search.toLocaleLowerCase(locale)),
     );
 
   return (
@@ -174,7 +176,7 @@ export default function ChatPage() {
       <style>{chatStyles}</style>
       <div className="page-heading chat-heading">
         <div>
-          <h1>Trò chuyện</h1>
+          <h1>{t("chat.title")}</h1>
         </div>
       </div>
       {!state.conversations.length ? (
@@ -187,11 +189,11 @@ export default function ChatPage() {
           }}
         >
           <EmptyState
-            title="Bạn chưa có cuộc trò chuyện"
-            description="Khi hai bạn cùng thích nhau, không gian trò chuyện riêng sẽ mở tại đây."
+            title={t("chat.noConversationsTitle")}
+            description={t("chat.demoEmptyDesc")}
           >
             <Link className="button button-primary" to="/discover">
-              Khám phá ngay
+              {t("likes.discoverNow")}
             </Link>
           </EmptyState>
         </div>
@@ -201,7 +203,7 @@ export default function ChatPage() {
         >
           <section
             className="conversation-list"
-            aria-label="Danh sách hội thoại"
+            aria-label={t("chat.listAria")}
           >
             <div className="conversation-list-top">
               <div
@@ -222,7 +224,7 @@ export default function ChatPage() {
                     color: "var(--ink)",
                   }}
                 >
-                  Tin nhắn
+                  {t("chat.messagesTabTitle")}
                 </h2>
                 {totalUnread > 0 && (
                   <span
@@ -232,7 +234,7 @@ export default function ChatPage() {
                       fontVariantNumeric: "tabular-nums",
                     }}
                   >
-                    {totalUnread} chưa đọc
+                    {t("chat.demoUnreadCount", { count: totalUnread })}
                   </span>
                 )}
               </div>
@@ -242,19 +244,21 @@ export default function ChatPage() {
                   variant="ghost"
                   onClick={() => setShowHidden((current) => !current)}
                 >
-                  {showHidden ? "Hội thoại đang hiển thị" : "Hội thoại đã ẩn"}
+                  {showHidden
+                    ? t("chat.visibleChats")
+                    : t("chat.hiddenChats")}
                 </Button>
               )}
               {visibleConversations.length > 1 && (
                 <div className="chat-search">
                   <Search size={15} aria-hidden="true" />
                   <label className="sr-only" htmlFor="chat-search">
-                    Tìm cuộc trò chuyện
+                    {t("chat.demoSearchAria")}
                   </label>
                   <input
                     id="chat-search"
                     type="search"
-                    placeholder="Tìm theo tên…"
+                    placeholder={t("chat.searchPlaceholder")}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
@@ -332,17 +336,19 @@ export default function ChatPage() {
                             }}
                           >
                             {!item.active
-                              ? "Đã đóng kết nối"
+                              ? t("chat.connectionClosed")
                               : last
                                 ? last.body === null
-                                  ? "Tin nhắn đã thu hồi"
-                                  : `${last.senderId === state.profile.id ? "Bạn: " : ""}${last.body}`
-                                : "Gửi lời chào đầu tiên"}
+                                  ? t("chat.recalledBubble")
+                                  : `${last.senderId === state.profile.id ? t("chat.demoYouPrefix") : ""}${last.body}`
+                                : t("chat.sendFirstHello")}
                           </p>
                           {hasUnread && (
                             <span
                               className="badge"
-                              aria-label={`${item.unreadCount} tin chưa đọc`}
+                              aria-label={t("nav.unreadCount", {
+                              count: item.unreadCount,
+                            })}
                             >
                               {item.unreadCount}
                             </span>
@@ -355,7 +361,7 @@ export default function ChatPage() {
               })
             ) : (
               <p className="chat-no-results" style={{ fontSize: "13px" }}>
-                Không tìm thấy cuộc trò chuyện nào.
+                {t("chat.demoNoResults")}
               </p>
             )}
           </section>
@@ -366,18 +372,18 @@ export default function ChatPage() {
               <EmptyState
                 title={
                   conversationId
-                    ? "Không tìm thấy hội thoại"
-                    : "Chọn một cuộc trò chuyện"
+                    ? t("chat.demoNotFoundTitle")
+                    : t("chat.demoSelectTitle")
                 }
                 description={
                   conversationId
-                    ? "Cuộc trò chuyện này không có trong phiên hiện tại."
-                    : "Chọn một người ở cột bên trái để bắt đầu trò chuyện."
+                    ? t("chat.demoNotFoundDesc")
+                    : t("chat.demoSelectDesc")
                 }
               >
                 {conversationId && (
                   <Link className="button button-secondary" to="/chat">
-                    Quay lại danh sách
+                    {t("chat.demoBackToList")}
                   </Link>
                 )}
               </EmptyState>

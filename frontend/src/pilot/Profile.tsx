@@ -14,6 +14,14 @@ import { Link } from "react-router-dom";
 import { z } from "zod";
 import { Button, Field, SelectField } from "../components/ui";
 import {
+  matchesInterestQuery,
+  translateConnectionGoal,
+  translateGender,
+  translateInterest,
+  translateRevisionStatus,
+  useI18n,
+} from "../i18n";
+import {
   acknowledgement,
   errorText,
   interestList,
@@ -35,23 +43,14 @@ const uploadResponse = payload(
     assetId: z.string(),
   }),
 );
-const privacyLabels = {
-  age: "Tuổi",
-  gender: "Giới tính",
-  faculty: "Khoa",
-  cohort: "Khóa",
-  interests: "Sở thích",
-  connectionGoal: "Mục tiêu kết nối",
-};
-
-const revisionLabels: Record<string, string> = {
-  CHO_DUYET: "Đang chờ duyệt",
-  PENDING: "Đang chờ duyệt",
-  DA_DUYET: "Đã duyệt",
-  APPROVED: "Đã duyệt",
-  TU_CHOI: "Cần chỉnh sửa lại",
-  REJECTED: "Cần chỉnh sửa lại",
-};
+const privacyKeys = [
+  "age",
+  "gender",
+  "faculty",
+  "cohort",
+  "interests",
+  "connectionGoal",
+] as const;
 
 const pilotFolioStyles = `
   .pilot-folio-sheet {
@@ -120,6 +119,7 @@ function ProfileForm({
   interests: z.infer<typeof interestList>;
   onSaved: () => void;
 }) {
+  const { locale, t } = useI18n();
   const { request, storage, session } = usePilot();
   const [draft, setDraft] = useState({
     displayName: profile.displayName || profile.fullName,
@@ -152,7 +152,7 @@ function ProfileForm({
       !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
       file.size > 5 * 1024 * 1024
     ) {
-      setError("Chọn ảnh JPG, PNG hoặc WebP tối đa 5 MB.");
+      setError(t("profile.avatarInvalid"));
       return;
     }
     setBusy(true);
@@ -173,9 +173,9 @@ function ProfileForm({
         body: { assetId: ticket.assetId },
       });
       setAssetId(ticket.assetId);
-      setNotice("Đã tải ảnh. Lưu hồ sơ để gửi kiểm duyệt.");
+      setNotice(t("profile.avatarUploaded"));
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
     }
@@ -211,18 +211,18 @@ function ProfileForm({
         });
       } catch (err) {
         setError(
-          `Thông tin hồ sơ đã lưu. Sở thích chưa được lưu. ${errorText(err)}`,
+          t("profile.savedInterestsFailed", { error: errorText(err, locale) }),
         );
         return;
       }
       setNotice(
         submitBio || assetId !== undefined
-          ? "Đã lưu hồ sơ. Nội dung mới đang chờ kiểm duyệt viên xem xét."
-          : "Đã lưu hồ sơ.",
+          ? t("profile.savedPendingModeration")
+          : t("profile.savedNotice"),
       );
       onSaved();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
     }
@@ -246,9 +246,10 @@ function ProfileForm({
   const selectedInterests = interests.filter((item) =>
     selected.includes(item.id),
   );
-  const query = interestFilter.trim().toLowerCase();
-  const catalog = query
-    ? interests.filter((item) => item.name.toLowerCase().includes(query))
+  const catalog = interestFilter.trim()
+    ? interests.filter((item) =>
+        matchesInterestQuery(item.name, interestFilter, locale),
+      )
     : interests;
   const age = ageFrom(profile.birthDate);
   const previewAvatar =
@@ -261,7 +262,9 @@ function ProfileForm({
       : profile.approvedRevision?.avatarAssetId);
   const previewMeta = [
     draft.privacy.faculty && draft.faculty,
-    draft.privacy.cohort && draft.cohort && `Khóa ${draft.cohort}`,
+    draft.privacy.cohort &&
+      draft.cohort &&
+      t("common.cohort", { cohort: draft.cohort }),
   ].filter(Boolean);
 
   return (
@@ -274,11 +277,11 @@ function ProfileForm({
       >
         <section style={{ display: "grid", gap: "16px", minWidth: 0 }}>
           <div>
-            <h2 className="pilot-folio-subhead">Hồ sơ hiển thị</h2>
+            <h2 className="pilot-folio-subhead">
+              {t("profile.displaySection")}
+            </h2>
             <p className="muted pilot-folio-note">
-              Kiểm duyệt viên sẽ xem xét ảnh đại diện và phần giới thiệu mới
-              trước khi công khai. Hệ thống AI kiểm duyệt (có thể do bên thứ ba
-              như Google cung cấp) có thể phân tích trước nội dung này.
+              {t("profile.aiDisclaimer")}
             </p>
           </div>
 
@@ -293,32 +296,33 @@ function ProfileForm({
             >
               {profile.approvedRevision?.avatarModerationHidden ? (
                 <p role="status" className="muted">
-                  Kiểm duyệt viên đã ẩn ảnh đại diện. Bạn có thể gửi ảnh mới để
-                  được duyệt.
+                  {t("profile.avatarHiddenNotice")}
                 </p>
               ) : (
                 <AssetImage
                   id={profile.approvedRevision?.avatarAssetId}
-                  alt="Ảnh đại diện đã duyệt"
+                  alt={t("profile.avatarLabel")}
                 />
               )}
-              {assetId && <AssetImage id={assetId} alt="Ảnh vừa tải lên" />}
+              {assetId && (
+                <AssetImage id={assetId} alt={t("profile.avatarLabel")} />
+              )}
               {profile.pendingRevision?.avatarAssetId &&
                 !profile.pendingRevision.avatarModerationHidden &&
                 assetId === undefined && (
                   <AssetImage
                     id={profile.pendingRevision.avatarAssetId}
-                    alt="Ảnh trong bản chỉnh sửa gần nhất"
+                    alt={t("profile.avatarLabel")}
                   />
                 )}
               <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                 <Field
-                  label="Ảnh đại diện mới"
+                  label={t("profile.uploadAvatar")}
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   disabled={busy}
                   onChange={(e) => void upload(e.target.files?.[0])}
-                  hint="JPG, PNG hoặc WebP, tối đa 5 MB."
+                  hint="JPG, PNG, WebP (≤ 5 MB)"
                 />
               </div>
             </div>
@@ -334,12 +338,14 @@ function ProfileForm({
             >
               {profile.pendingRevision ? (
                 <p role="status" className="pilot-folio-note">
-                  Bản cập nhật #{profile.pendingRevision.version}:{" "}
-                  {revisionLabels[profile.pendingRevision.status] ??
-                    profile.pendingRevision.status}
-                  {profile.pendingRevision.status === "PENDING" &&
-                    profile.pendingRevision.aiStatus === "PENDING" &&
-                    " (Hệ thống đang kiểm tra tự động...)"}
+                  {t("profile.revisionLabel", {
+                    version: profile.pendingRevision.version,
+                  })}
+                  :{" "}
+                  {translateRevisionStatus(
+                    profile.pendingRevision.status,
+                    locale,
+                  )}
                   {profile.pendingRevision.reviewedByAi && " (AI)"}
                   {profile.pendingRevision.reason &&
                     ` — ${profile.pendingRevision.reason}`}
@@ -352,19 +358,17 @@ function ProfileForm({
                 disabled={busy}
                 onClick={() => {
                   setAssetId(null);
-                  setNotice(
-                    "Ảnh sẽ được gỡ sau khi duyệt. Nhấn Lưu hồ sơ để xác nhận.",
-                  );
+                  setNotice(t("profile.avatarRemovedNotice"));
                 }}
               >
-                Gỡ ảnh đại diện
+                {t("profile.removeAvatar")}
               </Button>
             </div>
           </div>
 
           <div style={gridStyle}>
             <Field
-              label="Tên hiển thị"
+              label={t("common.displayName")}
               value={draft.displayName}
               onChange={(e) =>
                 setDraft({ ...draft, displayName: e.target.value })
@@ -373,83 +377,92 @@ function ProfileForm({
               maxLength={80}
             />
             <SelectField
-              label="Giới tính"
+              label={t("common.gender")}
               value={draft.gender}
               onChange={(e) => setDraft({ ...draft, gender: e.target.value })}
             >
-              <option value="">Không chia sẻ</option>
-              <option>Nam</option>
-              <option>Nữ</option>
-              <option>Khác</option>
+              <option value="">{t("profile.genderNotShared")}</option>
+              <option value="Nam">{translateGender("Nam", locale)}</option>
+              <option value="Nữ">{translateGender("Nữ", locale)}</option>
+              <option value="Khác">{translateGender("Khác", locale)}</option>
             </SelectField>
             <Field
-              label="Khoa / ngành"
+              label={t("common.faculty")}
               value={draft.faculty}
               onChange={(e) => setDraft({ ...draft, faculty: e.target.value })}
-              placeholder="Ví dụ: Công nghệ Phần mềm"
+              placeholder={t("profile.facultyPlaceholder")}
               maxLength={100}
             />
             <Field
-              label="Khóa"
+              label={t("common.cohortLabel")}
               value={draft.cohort}
               onChange={(e) => setDraft({ ...draft, cohort: e.target.value })}
-              placeholder="Ví dụ: 2023"
+              placeholder={t("profile.cohortPlaceholder")}
               maxLength={50}
             />
             <Field
-              label="Mục tiêu kết nối"
+              label={t("common.connectionGoal")}
               value={draft.connectionGoal}
               onChange={(e) =>
                 setDraft({ ...draft, connectionGoal: e.target.value })
               }
-              placeholder="Bạn bè, tìm hiểu nghiêm túc…"
+              placeholder={t("profile.goalPlaceholder")}
               maxLength={100}
             />
             <Field
-              label="Số điện thoại riêng tư"
+              label={t("profile.privatePhoneLabel")}
               type="tel"
               value={draft.phone}
               onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
               maxLength={30}
-              hint="Chỉ dùng nội bộ, không hiển thị công khai."
+              hint={t("common.optional")}
             />
           </div>
 
           <label className="field">
-            Giới thiệu bản thân
+            {t("profile.bioLabel")}
             <textarea
               value={draft.bio}
               onChange={(e) => setDraft({ ...draft, bio: e.target.value })}
               rows={4}
               maxLength={2000}
-              placeholder="Viết đôi dòng tự nhiên về bạn…"
+              placeholder={t("profile.bioPlaceholder")}
             />
           </label>
         </section>
 
         <section style={sectionStyle}>
           <div className="pilot-folio-row">
-            <h2 className="pilot-folio-subhead">Sở thích</h2>
+            <h2 className="pilot-folio-subhead">
+              {t("profile.interestsSection")}
+            </h2>
             <span className="muted pilot-folio-note">
-              Đã chọn {selected.length}/20
+              {t("profile.interestsCount", { count: `${selected.length}/20` })}
             </span>
           </div>
           {selectedInterests.length > 0 && (
             <ul
               className="pilot-selected-interests"
-              aria-label="Sở thích đã chọn"
+              aria-label={t("profile.interestsSection")}
             >
               {selectedInterests.map(({ id, name }) => {
+                const displayName = translateInterest(name, locale);
                 const isHidden = hiddenInterests.includes(id);
                 return (
                   <li key={id} data-hidden={isHidden || undefined}>
-                    <span>{name}</span>
+                    <span>{displayName}</span>
                     <button
                       type="button"
                       aria-pressed={isHidden}
-                      aria-label={isHidden ? `Hiện ${name}` : `Ẩn ${name}`}
+                      aria-label={
+                        isHidden
+                          ? t("profile.showInterestAria", { name: displayName })
+                          : t("profile.hideInterestAria", { name: displayName })
+                      }
                       title={
-                        isHidden ? "Đang ẩn trên hồ sơ" : "Đang hiện trên hồ sơ"
+                        isHidden
+                          ? t("profile.showInterestAria", { name: displayName })
+                          : t("profile.hideInterestAria", { name: displayName })
                       }
                       onClick={() =>
                         setHiddenInterests(
@@ -471,13 +484,15 @@ function ProfileForm({
             </ul>
           )}
           <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-            <legend className="sr-only">Chọn sở thích</legend>
+            <legend className="sr-only">
+              {t("profile.selectInterestsLegend")}
+            </legend>
             <label className="pilot-interest-search">
               <Search size={16} aria-hidden="true" />
               <input
                 type="search"
-                aria-label="Lọc sở thích"
-                placeholder="Tìm sở thích…"
+                aria-label={t("profile.searchInterestsPlaceholder")}
+                placeholder={t("profile.searchInterestsPlaceholder")}
                 value={interestFilter}
                 onChange={(e) => setInterestFilter(e.target.value)}
               />
@@ -503,13 +518,13 @@ function ProfileForm({
                         )
                       }
                     />
-                    {name}
+                    {translateInterest(name, locale)}
                   </label>
                 );
               })}
               {catalog.length === 0 && (
                 <p className="muted pilot-folio-note">
-                  Không có sở thích nào khớp “{interestFilter}”.
+                  {t("profile.noInterestsFound")}
                 </p>
               )}
             </div>
@@ -522,13 +537,19 @@ function ProfileForm({
               className="pilot-folio-subhead"
               style={{ marginBottom: "12px", padding: 0 }}
             >
-              Quyền riêng tư & hiển thị
+              {t("profile.privacySection")}
             </legend>
             <div className="pilot-interests" style={{ gap: "8px" }}>
-              {(
-                Object.keys(privacyLabels) as Array<keyof typeof privacyLabels>
-              ).map((key) => {
+              {privacyKeys.map((key) => {
                 const visible = draft.privacy[key];
+                const labelMap = {
+                  age: t("profile.privacyAge"),
+                  gender: t("profile.privacyGender"),
+                  faculty: t("profile.privacyFaculty"),
+                  cohort: t("profile.privacyCohort"),
+                  interests: t("profile.privacyInterests"),
+                  connectionGoal: t("profile.privacyConnectionGoal"),
+                };
                 return (
                   <label
                     key={key}
@@ -548,7 +569,7 @@ function ProfileForm({
                         })
                       }
                     />
-                    {privacyLabels[key]}
+                    {labelMap[key]}
                   </label>
                 );
               })}
@@ -567,7 +588,7 @@ function ProfileForm({
                 })
               }
             />
-            Ẩn hồ sơ khỏi Khám phá
+            {t("profile.hideFromDiscover")}
           </label>
         </section>
 
@@ -591,20 +612,20 @@ function ProfileForm({
           }}
         >
           <Button type="submit" disabled={busy}>
-            Lưu hồ sơ
+            {busy ? t("common.saving") : t("profile.saveProfile")}
           </Button>
           <Link to="/settings" className="pilot-folio-link">
-            Cài đặt tài khoản & danh sách chặn
+            {t("profile.settingsAndBlocksLink")}
           </Link>
         </div>
       </form>
 
       <aside
         className="pilot-profile-aside"
-        aria-label="Xem trước và tài khoản"
+        aria-label={t("profile.previewAsideAria")}
       >
         <section className="pilot-folio-sheet pilot-profile-preview">
-          <h2 className="pilot-folio-subhead">Người khác sẽ thấy</h2>
+          <h2 className="pilot-folio-subhead">{t("profile.previewTitle")}</h2>
           <div className="pilot-preview-card">
             <div className="pilot-preview-photo">
               {previewAvatar ? (
@@ -615,11 +636,11 @@ function ProfileForm({
             </div>
             <div className="pilot-preview-body">
               <p className="pilot-preview-name">
-                {draft.displayName || "Tên hiển thị"}
+                {draft.displayName || t("profile.previewEmptyName")}
                 {draft.privacy.age && age !== null && <span>, {age}</span>}
                 <BadgeCheck
                   size={18}
-                  aria-label="Đã xác thực email sinh viên"
+                  aria-label={t("common.verifiedBadge")}
                   role="img"
                 />
               </p>
@@ -632,7 +653,7 @@ function ProfileForm({
               {draft.privacy.connectionGoal && draft.connectionGoal && (
                 <p className="pilot-preview-meta">
                   <Target size={15} aria-hidden="true" />
-                  {draft.connectionGoal}
+                  {translateConnectionGoal(draft.connectionGoal, locale)}
                 </p>
               )}
               {draft.privacy.interests && (
@@ -641,47 +662,51 @@ function ProfileForm({
                     .filter((item) => !hiddenInterests.includes(item.id))
                     .slice(0, 6)
                     .map((item) => (
-                      <li key={item.id}>{item.name}</li>
+                      <li key={item.id}>
+                        {translateInterest(item.name, locale)}
+                      </li>
                     ))}
                 </ul>
               )}
             </div>
           </div>
           <p className="muted pilot-folio-note">
-            Ảnh và giới thiệu mới chỉ hiện sau khi được duyệt.
+            {t("profile.previewReviewNote")}
           </p>
         </section>
 
         <section className="pilot-folio-sheet pilot-account-facts">
-          <h2 className="pilot-folio-subhead">Tài khoản</h2>
+          <h2 className="pilot-folio-subhead">{t("profile.accountTitle")}</h2>
           <dl>
             <div>
               <dt>
-                <UserRound size={16} aria-hidden="true" /> Họ và tên
+                <UserRound size={16} aria-hidden="true" />{" "}
+                {t("profile.fullNameLabel")}
               </dt>
               <dd>{profile.fullName}</dd>
             </div>
             <div>
               <dt>
-                <Mail size={16} aria-hidden="true" /> Email sinh viên
+                <Mail size={16} aria-hidden="true" /> {t("profile.emailLabel")}
               </dt>
               <dd>
                 {session?.user.email}
                 <span className="pilot-verified-pill">
-                  <BadgeCheck size={14} aria-hidden="true" /> Đã xác thực
+                  <BadgeCheck size={14} aria-hidden="true" />{" "}
+                  {t("common.verifiedShort")}
                 </span>
               </dd>
             </div>
             <div>
               <dt>
-                <CalendarDays size={16} aria-hidden="true" /> Ngày sinh
+                <CalendarDays size={16} aria-hidden="true" />{" "}
+                {t("profile.birthDateLabel")}
               </dt>
               <dd>{formatDay(profile.birthDate)}</dd>
             </div>
           </dl>
           <p className="muted pilot-folio-note">
-            Họ tên, email và ngày sinh chỉ dùng để xác thực, không hiển thị cho
-            người khác và không được dùng để lập danh sách người tham gia.
+            {t("profile.accountPrivacyNote")}
           </p>
         </section>
       </aside>
@@ -702,6 +727,7 @@ function ageFrom(birthDate: string): number | null {
 }
 
 export function Profile() {
+  const { t } = useI18n();
   const { request } = usePilot();
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -717,7 +743,7 @@ export function Profile() {
   return (
     <>
       <div className="page-heading">
-        <h1>Hồ sơ của tôi</h1>
+        <h1>{t("nav.myProfile")}</h1>
       </div>
       <LoadFeedback
         {...resource}

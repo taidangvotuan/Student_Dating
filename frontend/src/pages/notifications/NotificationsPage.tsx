@@ -2,12 +2,14 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CheckCheck, X } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
+import { useI18n } from "../../i18n";
 import { candidateById } from "../../mocks/data";
 import { openNotification } from "../../services/chat";
 import { dateLabel, timeLabel } from "../../services/dates";
 import { Button, EmptyState } from "../../components/ui";
 
 export default function NotificationsPage() {
+  const { t } = useI18n();
   const { state, update, notify } = useDemo();
   const navigate = useNavigate();
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -26,8 +28,12 @@ export default function NotificationsPage() {
     <>
       <div className="page-heading">
         <div>
-          <h1>Thông báo</h1>
-          <p>{unread ? `${unread} chưa đọc` : "Đã xem tất cả thông báo."}</p>
+          <h1>{t("notifications.title")}</h1>
+          <p>
+            {unread
+              ? t("nav.unreadCount", { count: unread })
+              : t("notifications.allReadShort")}
+          </p>
         </div>
         <Button
           variant="secondary"
@@ -40,21 +46,26 @@ export default function NotificationsPage() {
                 readAt: item.readAt || new Date().toISOString(),
               })),
             }));
-            notify("Đã đánh dấu tất cả là đã đọc.");
+            notify(t("notifications.markedAllRead"));
           }}
         >
-          <CheckCheck size={16} aria-hidden="true" /> Đọc tất cả
+          <CheckCheck size={16} aria-hidden="true" />{" "}
+          {t("notifications.readAll")}
         </Button>
       </div>
       <section className="notifications-panel panel">
-        <div className="notification-tabs" aria-label="Lọc thông báo">
+        <div
+          className="notification-tabs"
+          aria-label={t("notifications.filterAria")}
+        >
           <button
             type="button"
             className={!onlyUnread ? "selected" : ""}
             aria-pressed={!onlyUnread}
             onClick={() => setOnlyUnread(false)}
           >
-            Tất cả <span>({state.notifications.length})</span>
+            {t("notifications.tabAll")}{" "}
+            <span>({state.notifications.length})</span>
           </button>
           <button
             type="button"
@@ -62,13 +73,14 @@ export default function NotificationsPage() {
             aria-pressed={onlyUnread}
             onClick={() => setOnlyUnread(true)}
           >
-            Chưa đọc <span>({unread})</span>
+            {t("notifications.tabUnread")} <span>({unread})</span>
           </button>
         </div>
         {items.length ? (
           <ul className="notification-list">
             {items.map((item, index) => {
               const person = candidateById(item.actorId);
+              const name = person?.fullName || t("notifications.aFriend");
               return (
                 <li
                   className={`notification-item ${item.readAt ? "" : "unread"}`}
@@ -83,22 +95,20 @@ export default function NotificationsPage() {
                       <img src={person?.avatar} alt="" />
                     </span>
                     <span className="notification-copy">
-                      <strong>Bạn có một kết nối mới!</strong>
-                      <span>
-                        {person?.fullName || "Một người bạn"} cũng thích bạn.
-                      </span>
+                      <strong>{t("notifications.newConnectionTitle")}</strong>
+                      <span>{t("notifications.alsoLikedYou", { name })}</span>
                       <small>
                         <time dateTime={item.createdAt}>
                           {dateLabel(item.createdAt)} ·{" "}
                           {timeLabel(item.createdAt)}
                         </time>{" "}
-                        · {item.readAt ? "Đã đọc" : "Chưa đọc"}
+                        · {item.readAt ? t("common.read") : t("common.unread")}
                       </small>
                     </span>
                   </button>
                   <Button
                     variant="ghost"
-                    aria-label={`Ẩn thông báo từ ${person?.fullName || "người bạn"}`}
+                    aria-label={t("notifications.hideAria", { name })}
                     onClick={() => {
                       update((s) => ({
                         ...s,
@@ -106,7 +116,7 @@ export default function NotificationsPage() {
                           (n) => n.id !== item.id,
                         ),
                       }));
-                      notify("Đã ẩn thông báo.");
+                      notify(t("notifications.hiddenNotice"));
                     }}
                   >
                     <X size={16} aria-hidden="true" />
@@ -118,12 +128,14 @@ export default function NotificationsPage() {
         ) : (
           <EmptyState
             title={
-              onlyUnread ? "Bạn đã đọc hết thông báo" : "Chưa có thông báo"
+              onlyUnread
+                ? t("notifications.allRead")
+                : t("notifications.emptyExactTitle")
             }
             description={
               onlyUnread
-                ? "Không còn thông báo nào chưa xem."
-                : "Kết nối và tin nhắn mới sẽ hiện tại đây."
+                ? t("notifications.noUnreadLeft")
+                : t("notifications.demoEmptyDesc")
             }
           />
         )}

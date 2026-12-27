@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { Button, DateField, Field } from "../components/ui";
+import { useI18n } from "../i18n";
 import { birthDateError } from "../services/auth";
 import { isEduEmail } from "./api";
 import { AuthAlert } from "./AuthAlert";
@@ -25,6 +26,7 @@ export function PilotAuth({
 }
 
 function PilotCredentials({ signup }: { signup: boolean }) {
+  const { locale, t } = useI18n();
   const { auth, authError, ready, session } = usePilot();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -49,15 +51,11 @@ function PilotCredentials({ signup }: { signup: boolean }) {
     setError("");
     setNotice("");
     setAlreadyRegistered(false);
-    if (!isEduEmail(address))
-      return setError(
-        "Vui lòng dùng email sinh viên có đuôi .edu.vn (ví dụ: ten@gm.uit.edu.vn).",
-      );
+    if (!isEduEmail(address)) return setError(t("error.eduEmail"));
     if (signup && !pending) {
-      const dateError = birthDateError(birthDate);
+      const dateError = birthDateError(birthDate, locale);
       if (dateError) return setError(dateError);
-      if (name.trim().length < 2)
-        return setError("Họ và tên cần ít nhất 2 ký tự.");
+      if (name.trim().length < 2) return setError(t("error.fullNameMin"));
     }
     setBusy(true);
     try {
@@ -67,10 +65,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
           token: otp.trim(),
           type: "signup",
         });
-        if (result.error)
-          setError(
-            "Mã không đúng hoặc đã hết hạn. Hãy kiểm tra hoặc gửi lại mã.",
-          );
+        if (result.error) setError(t("auth.otpInvalid"));
       } else {
         const result = signup
           ? await auth.signUp({
@@ -97,28 +92,22 @@ function PilotCredentials({ signup }: { signup: boolean }) {
               signupUser.identities.length === 0));
         if (duplicateSignup) {
           setAlreadyRegistered(true);
-          setError(
-            "Email này đã được đăng ký. Vui lòng đăng nhập hoặc đặt lại mật khẩu.",
-          );
+          setError(t("auth.alreadyRegisteredBody"));
         } else if (result.error) {
           if (result.error.code === "email_not_confirmed")
             setConfirmEmail(true);
           else
             setError(
-              signup
-                ? "Chưa thể tạo tài khoản. Kiểm tra lại email .edu.vn, ngày sinh (từ 18 tuổi) và mật khẩu."
-                : "Email hoặc mật khẩu chưa đúng.",
+              signup ? t("auth.signupFailed") : t("auth.invalidCredentials"),
             );
         } else if (signup && !result.data.session) {
           setConfirmEmail(true);
           startResendCooldown();
-          setNotice(
-            "Yêu cầu gửi mã đã được tiếp nhận. Kiểm tra hộp thư trường hoặc thư rác.",
-          );
+          setNotice(t("auth.otpResent"));
         }
       }
     } catch {
-      setError("Không kết nối được với dịch vụ đăng nhập. Vui lòng thử lại.");
+      setError(t("error.network"));
     } finally {
       setBusy(false);
       setPassword("");
@@ -137,15 +126,13 @@ function PilotCredentials({ signup }: { signup: boolean }) {
           emailRedirectTo: new URL("/login", window.location.origin).href,
         },
       });
-      if (result.error) setError("Chưa gửi lại được mã. Vui lòng thử lại sau.");
+      if (result.error) setError(t("auth.otpResendFailed"));
       else {
         startResendCooldown();
-        setNotice(
-          "Yêu cầu gửi mã đã được tiếp nhận. Kiểm tra hộp thư trường hoặc thư rác.",
-        );
+        setNotice(t("auth.otpResent"));
       }
     } catch {
-      setError("Không kết nối được với dịch vụ đăng nhập.");
+      setError(t("error.network"));
     } finally {
       setBusy(false);
     }
@@ -153,7 +140,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
   if (!ready)
     return (
       <main className="pilot-center">
-        <p role="status">Đang kiểm tra phiên đăng nhập…</p>
+        <p role="status">{t("app.checkingSession")}</p>
       </main>
     );
   if (session?.user.email_confirmed_at)
@@ -162,16 +149,14 @@ function PilotCredentials({ signup }: { signup: boolean }) {
     <section className="coastal-form-content">
       <h1>
         {pending
-          ? "Xác minh email sinh viên"
+          ? t("auth.verifyStudentEmailTitle")
           : signup
-            ? "Tạo tài khoản"
-            : "Đăng nhập"}
+            ? t("auth.signUpTitle")
+            : t("auth.signInTitle")}
       </h1>
       {!pending && (
         <p className="coastal-form-intro">
-          {signup
-            ? "Dành cho sinh viên từ 18 tuổi có email trường .edu.vn. Chúng tôi gửi mã 6 số để xác thực email."
-            : "Đăng nhập bằng email sinh viên .edu.vn của bạn."}
+          {signup ? t("auth.signupSubtitle") : t("auth.loginSubtitle")}
         </p>
       )}
       {(error || authError) && <AuthAlert message={error || authError} />}
@@ -179,19 +164,16 @@ function PilotCredentials({ signup }: { signup: boolean }) {
       <form className="pilot-form" onSubmit={submit}>
         {pending ? (
           <>
-            <p>
-              Kiểm tra hộp thư trường và thư rác để lấy mã xác minh. Nếu đã xác
-              minh email trước đó, hãy đăng nhập.
-            </p>
+            <p>{t("auth.verifyEmailSpamHint")}</p>
             <Field
-              label="Email sinh viên (.edu.vn)"
+              label={`${t("common.studentEmail")} (.edu.vn)`}
               type="email"
               value={address}
               onChange={(e) => setEmail(e.target.value)}
               required
             />
             <Field
-              label="Mã xác minh"
+              label={t("auth.otpFieldLabel")}
               autoComplete="one-time-code"
               inputMode="numeric"
               value={otp}
@@ -201,7 +183,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
               required
             />
             <Button type="submit" disabled={busy}>
-              Xác minh email
+              {t("auth.verifyStudentEmailButton")}
             </Button>
             <div className="pilot-otp-actions">
               <OtpResendButton
@@ -216,41 +198,39 @@ function PilotCredentials({ signup }: { signup: boolean }) {
                   setConfirmEmail(false);
                 }}
               >
-                Quay lại
+                {t("auth.back")}
               </Button>
             </div>
             {signup && (
               <div className="coastal-form-links">
-                <Link to="/login">Đăng nhập</Link>
+                <Link to="/login">{t("auth.signInTitle")}</Link>
               </div>
             )}
           </>
         ) : (
           <>
             {signup && (
-              <>
-                <div className="form-grid">
-                  <Field
-                    label="Họ và tên"
-                    autoComplete="name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                    maxLength={80}
-                  />
-                  <DateField
-                    label="Ngày sinh"
-                    value={birthDate}
-                    onChange={setBirthDate}
-                    required
-                  />
-                </div>
-              </>
+              <div className="form-grid">
+                <Field
+                  label={t("common.fullName")}
+                  autoComplete="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  maxLength={80}
+                />
+                <DateField
+                  label={t("common.birthDate")}
+                  value={birthDate}
+                  onChange={setBirthDate}
+                  required
+                />
+              </div>
             )}
             <Field
-              label="Email sinh viên (.edu.vn)"
+              label={`${t("common.studentEmail")} (.edu.vn)`}
               type="email"
-              placeholder="ten@truong.edu.vn"
+              placeholder={t("auth.emailPlaceholder")}
               autoComplete="username"
               value={email}
               disabled={busy}
@@ -264,7 +244,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
               required
             />
             <Field
-              label="Mật khẩu"
+              label={t("common.password")}
               type="password"
               autoComplete={signup ? "new-password" : "current-password"}
               value={password}
@@ -273,18 +253,22 @@ function PilotCredentials({ signup }: { signup: boolean }) {
               required
             />
             <Button type="submit" disabled={busy}>
-              {busy ? "Đang xử lý…" : signup ? "Tạo tài khoản" : "Đăng nhập"}
+              {busy
+                ? t("mod.processing")
+                : signup
+                  ? t("auth.submitSignup")
+                  : t("auth.submitLogin")}
             </Button>
             <div className="coastal-form-links">
               <Link to={signup ? "/login" : "/register"}>
                 {alreadyRegistered
-                  ? "Đăng nhập"
+                  ? t("auth.signInTitle")
                   : signup
-                    ? "Đăng nhập"
-                    : "Chưa có tài khoản? Đăng ký"}
+                    ? t("auth.signInTitle")
+                    : `${t("auth.noAccount")} ${t("auth.signUpTitle")}`}
               </Link>
               {(alreadyRegistered || !signup) && (
-                <Link to="/forgot-password">Quên mật khẩu?</Link>
+                <Link to="/forgot-password">{t("auth.forgotPassword")}</Link>
               )}
             </div>
           </>

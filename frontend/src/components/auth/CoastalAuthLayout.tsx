@@ -6,10 +6,13 @@ import {
   Heart,
   MessageCircle,
 } from "lucide-react";
+import { useI18n } from "../../i18n";
+import { LanguageToggle } from "../LanguageToggle";
 import { Brand } from "../ui";
 import "./coastal-auth.css";
 
 function CoastalScene() {
+  const { t } = useI18n();
   const [motion, setMotion] = useState(false);
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
@@ -23,14 +26,11 @@ function CoastalScene() {
     return () => preference.removeEventListener("change", update);
   }, []);
   return (
-    <aside
-      className="coastal-scene"
-      aria-label="Minh họa kết nối sinh viên bên bờ biển"
-    >
+    <aside className="coastal-scene" aria-label={t("coastal.sceneAria")}>
       <img
         className="coastal-poster"
         src="/media/coastal-poster.jpg"
-        alt="Đồng cỏ và hải đăng trên vách đá bên bờ biển lúc hoàng hôn"
+        alt={t("coastal.posterAlt")}
       />
       {motion && (
         <video
@@ -52,69 +52,70 @@ function CoastalScene() {
           />
         </video>
       )}
-      <span className="coastal-scene-label">MỘT CHÚT TÌNH CỜ</span>
+      <span className="coastal-scene-label">{t("coastal.sceneLabel")}</span>
       <div className="coastal-cards" aria-hidden="true">
         <div className="coastal-card coastal-profile-card" data-enter="card">
           <div className="coastal-card-top">
-            <span>HỒ SƠ SINH VIÊN</span>
+            <span>{t("coastal.cardStudentProfile")}</span>
             <Heart size={15} />
           </div>
           <div className="coastal-profile-line">
             <img src="/images/linh.jpg" alt="" />
             <div>
-              <strong>Khánh Linh, 21</strong>
-              <span>Truyền thông · Khóa 2024</span>
+              <strong>{t("coastal.cardNameAge")}</strong>
+              <span>{t("coastal.cardMeta")}</span>
             </div>
           </div>
           <div className="coastal-profile-footer">
-            <span>Thích cà phê & những chuyến đi</span>
+            <span>{t("coastal.cardFooter")}</span>
             <ArrowUpRight size={16} />
           </div>
         </div>
         <div className="coastal-card coastal-chat-card" data-enter="card">
           <div className="coastal-chat-top">
             <MessageCircle size={17} />
-            <strong>Bắt đầu trò chuyện</strong>
+            <strong>{t("coastal.cardChatTitle")}</strong>
           </div>
-          <p>Cuối tuần này, cà phê nhé?</p>
+          <p>{t("coastal.cardChatMsg")}</p>
           <span className="coastal-chat-reply">
-            Có một quán mình muốn thử ☕
+            {t("coastal.cardChatReply")}
           </span>
           <div className="coastal-chat-footer">
-            <span>MỘT LỜI CHÀO LÀ ĐỦ</span>
+            <span>{t("coastal.cardChatFooter")}</span>
             <ArrowUpRight size={14} />
           </div>
         </div>
         <div className="coastal-card coastal-interest-card" data-enter="card">
           <div className="coastal-interest-top">
-            <span>ĐIỀU MÌNH THÍCH</span>
+            <span>{t("coastal.cardInterestLabel")}</span>
             <ArrowDownLeft size={16} />
           </div>
           <p>
-            Cùng một
+            {t("coastal.cardInterestLine1")}
             <br />
-            <em>nhịp.</em>
+            <em>{t("coastal.cardInterestLine2")}</em>
           </p>
           <div className="coastal-interest-tags">
-            <span>Cà phê</span>
-            <span>Âm nhạc</span>
-            <span>Du lịch</span>
+            <span>{t("coastal.tagCoffee")}</span>
+            <span>{t("coastal.tagMusic")}</span>
+            <span>{t("coastal.tagTravel")}</span>
           </div>
         </div>
       </div>
       <div className="coastal-corner">
-        Chào bạn,
+        {t("coastal.cornerLine1")}
         <br />
-        <em>một người mới.</em>
+        <em>{t("coastal.cornerLine2")}</em>
       </div>
       <span className="coastal-illustration-label">
-        Hồ sơ và hội thoại minh họa
+        {t("coastal.illustrationNote")}
       </span>
     </aside>
   );
 }
 
 export function CoastalAuthLayout({ children }: { children?: ReactNode }) {
+  const { t } = useI18n();
   const { pathname } = useLocation();
   const welcome = pathname === "/" && !children;
   const ref = useRef<HTMLDivElement>(null);
@@ -165,7 +166,7 @@ export function CoastalAuthLayout({ children }: { children?: ReactNode }) {
       ref={ref}
     >
       <a className="skip-link" href="#auth-content">
-        Đến nội dung chính
+        {t("app.skipToMain")}
       </a>
       <CoastalScene />
       <div className="coastal-column">
@@ -173,54 +174,53 @@ export function CoastalAuthLayout({ children }: { children?: ReactNode }) {
           <Link
             to="/"
             className="brand-link"
-            aria-label="studentdating, về trang đầu"
+            aria-label={t("app.brandHomeLabel")}
           >
             <Brand />
           </Link>
+          <LanguageToggle />
         </header>
         <main id="auth-content" className="coastal-content">
           <div key={pathname} className="coastal-route-stage">
             {children ?? <Outlet />}
           </div>
         </main>
-        <footer className="coastal-footer">
-          Dành cho sinh viên từ 18 tuổi
-        </footer>
+        <footer className="coastal-footer">{t("coastal.footer")}</footer>
       </div>
     </div>
   );
 }
 
 export function WelcomePage({ onDemo }: { onDemo?: () => void }) {
+  const { t } = useI18n();
   return (
     <section
       className="coastal-welcome-content"
       aria-labelledby="welcome-title"
     >
       <h1 id="welcome-title">
-        <span data-enter="line">Gặp người mới.</span>
-        <span data-enter="line">Bắt đầu từ</span>
-        <em data-enter="line">một lời chào.</em>
+        <span data-enter="line">{t("welcome.line1")}</span>
+        <span data-enter="line">{t("welcome.line2")}</span>
+        <em data-enter="line">{t("welcome.line3")}</em>
       </h1>
       <p className="coastal-lede" data-enter="lede">
-        Kết nối với sinh viên cùng trường qua hồ sơ rõ ràng và những điểm chung
-        gần gũi. Chỉ mở trò chuyện khi cả hai cùng đồng ý.
+        {t("welcome.lede")}
       </p>
       <div className="coastal-welcome-actions" data-enter="actions">
         <div className="coastal-welcome-primary">
           <Link className="coastal-cta" to="/register">
-            Tạo tài khoản{" "}
+            {t("welcome.createAccount")}{" "}
             <span className="coastal-cta-badge" aria-hidden="true">
               <ArrowUpRight size={17} />
             </span>
           </Link>
           <Link className="coastal-signin" to="/login">
-            Đăng nhập
+            {t("welcome.signIn")}
           </Link>
         </div>
         {onDemo && (
           <button type="button" className="coastal-demo-link" onClick={onDemo}>
-            Trải nghiệm demo
+            {t("welcome.tryDemo")}
           </button>
         )}
       </div>

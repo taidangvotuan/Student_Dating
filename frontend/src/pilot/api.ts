@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { translate, type Locale } from "../i18n";
 
 const pilotConfigSchema = z.object({
   mode: z.literal("pilot"),
@@ -37,10 +38,29 @@ const errorMessages: Record<number, string> = {
   429: "Bạn đã thực hiện quá nhiều thao tác. Vui lòng đợi rồi thử lại.",
 };
 
-export const errorText = (error: unknown) =>
+const statusErrorKey = (status: number) => {
+  switch (status) {
+    case 401:
+      return "error.401" as const;
+    case 403:
+      return "error.403" as const;
+    case 404:
+      return "error.404" as const;
+    case 409:
+      return "error.409" as const;
+    case 422:
+      return "error.422" as const;
+    case 429:
+      return "error.429" as const;
+    default:
+      return "error.500" as const;
+  }
+};
+
+export const errorText = (error: unknown, locale: Locale = "vi") =>
   error instanceof ApiError
-    ? error.message
-    : "Không kết nối được với máy chủ. Vui lòng thử lại.";
+    ? translate(locale, statusErrorKey(error.status))
+    : translate(locale, "error.network");
 
 export interface RequestOptions {
   method?: "POST" | "PUT" | "PATCH" | "DELETE";

@@ -1,16 +1,17 @@
 import { useState, type FormEvent } from "react";
 import { Button, Modal, SelectField } from "../components/ui";
+import { translateReportReason, useI18n, type Locale } from "../i18n";
 import { acknowledgement, errorText } from "./api";
 import { usePilot } from "./PilotProvider";
 
-const reasons = {
-  QUAY_ROI: "Quấy rối",
-  NOI_DUNG_KHONG_PHU_HOP: "Nội dung không phù hợp",
-  LUA_DAO: "Lừa đảo",
-  GIA_MAO: "Giả mạo",
-  SPAM: "Tin rác",
-  KHAC: "Lý do khác",
-};
+const reasonCodes = [
+  "QUAY_ROI",
+  "NOI_DUNG_KHONG_PHU_HOP",
+  "LUA_DAO",
+  "GIA_MAO",
+  "SPAM",
+  "KHAC",
+] as const;
 
 export interface ReportTarget {
   studentId: string;
@@ -30,6 +31,7 @@ export function ReportDialog({
   onClose: () => void;
   onSent: () => void;
 }) {
+  const { locale, t } = useI18n();
   const { request } = usePilot();
   const [reason, setReason] = useState("QUAY_ROI");
   const [note, setNote] = useState("");
@@ -52,44 +54,34 @@ export function ReportDialog({
       });
       onSent();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Modal title={`Báo cáo ${target.name}`} onClose={onClose}>
+    <Modal title={t("report.title", { name: target.name })} onClose={onClose}>
       <form className="pilot-form" onSubmit={submit}>
-        <p
-          style={{
-            margin: 0,
-            fontSize: "13px",
-            color: "var(--ink-soft)",
-            lineHeight: 1.5,
-          }}
-        >
-          Báo cáo được giữ kín và gửi tới bộ phận hỗ trợ sinh viên để xem xét.
-        </p>
         <SelectField
-          label="Lý do"
+          label={t("report.reasonLabel")}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
         >
-          {Object.entries(reasons).map(([code, label]) => (
+          {reasonCodes.map((code) => (
             <option key={code} value={code}>
-              {label}
+              {translateReportReason(code, locale)}
             </option>
           ))}
         </SelectField>
         <label className="field">
-          Ghi chú (tùy chọn)
+          {t("report.noteLabel")}
           <textarea
             value={note}
             onChange={(event) => setNote(event.target.value)}
             maxLength={2000}
             rows={3}
-            placeholder="Mô tả ngắn gọn điều khiến bạn không thoải mái…"
+            placeholder={t("report.notePlaceholder")}
           />
         </label>
         {error && (
@@ -99,10 +91,10 @@ export function ReportDialog({
         )}
         <div className="modal-actions">
           <Button variant="secondary" onClick={onClose}>
-            Hủy
+            {t("common.cancel")}
           </Button>
           <Button type="submit" disabled={busy}>
-            Gửi báo cáo
+            {busy ? t("report.submitting") : t("report.submit")}
           </Button>
         </div>
       </form>
@@ -110,6 +102,6 @@ export function ReportDialog({
   );
 }
 
-export function reasonLabel(code: string) {
-  return reasons[code as keyof typeof reasons] ?? "Lý do khác";
+export function reasonLabel(code: string, locale: Locale = "vi") {
+  return translateReportReason(code, locale);
 }

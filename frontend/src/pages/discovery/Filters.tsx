@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { useDemo } from "../../app/DemoProvider";
+import { translateFaculty, translateGender, useI18n } from "../../i18n";
 import { defaultPreferences, faculties } from "../../mocks/data";
 import { Button, Field, Modal, SelectField } from "../../components/ui";
 import { preferencesSchema } from "../../services/models";
 
 export default function Filters({ onClose }: { onClose: () => void }) {
+  const { locale, t } = useI18n();
   const { state, update, notify } = useDemo();
   const [draft, setDraft] = useState({ ...state.profile.preferences });
   const [error, setError] = useState("");
@@ -13,25 +15,23 @@ export default function Filters({ onClose }: { onClose: () => void }) {
     event.preventDefault();
     const result = preferencesSchema.safeParse(draft);
     if (!result.success) {
-      setError(
-        "Chọn độ tuổi từ 18 đến 100. Tuổi tối thiểu không được lớn hơn tối đa.",
-      );
+      setError(t("demo.ageRangeError"));
       return;
     }
     update((s) => ({
       ...s,
       profile: { ...s.profile, preferences: result.data },
     }));
-    notify("Đã áp dụng bộ lọc khám phá.");
+    notify(t("demo.filtersApplied"));
     onClose();
   }
 
   return (
-    <Modal title="Bộ lọc khám phá" onClose={onClose}>
+    <Modal title={t("discovery.filterModalTitle")} onClose={onClose}>
       <form noValidate onSubmit={submit}>
         <div className="form-grid">
           <Field
-            label="Tuổi tối thiểu"
+            label={t("discovery.minAge")}
             type="number"
             min={18}
             max={100}
@@ -41,7 +41,7 @@ export default function Filters({ onClose }: { onClose: () => void }) {
             }
           />
           <Field
-            label="Tuổi tối đa"
+            label={t("discovery.maxAge")}
             type="number"
             min={18}
             max={100}
@@ -52,27 +52,29 @@ export default function Filters({ onClose }: { onClose: () => void }) {
           />
         </div>
         <SelectField
-          label="Giới tính muốn gặp"
+          label={t("discovery.preferredGender")}
           value={draft.preferredGender}
           onChange={(e) =>
             setDraft({ ...draft, preferredGender: e.target.value })
           }
         >
-          <option value="">Tất cả</option>
-          <option>Nam</option>
-          <option>Nữ</option>
-          <option>Khác</option>
+          <option value="">{t("common.all")}</option>
+          <option value="Nam">{translateGender("Nam", locale)}</option>
+          <option value="Nữ">{translateGender("Nữ", locale)}</option>
+          <option value="Khác">{translateGender("Khác", locale)}</option>
         </SelectField>
         <SelectField
-          label="Khoa muốn gặp"
+          label={t("discovery.preferredFaculty")}
           value={draft.preferredFaculty}
           onChange={(e) =>
             setDraft({ ...draft, preferredFaculty: e.target.value })
           }
         >
-          <option value="">Tất cả các khoa</option>
+          <option value="">{t("demo.allFaculties")}</option>
           {faculties.map((item) => (
-            <option key={item}>{item}</option>
+            <option key={item} value={item}>
+              {translateFaculty(item, locale)}
+            </option>
           ))}
         </SelectField>
         <label className="checkbox-row">
@@ -83,7 +85,7 @@ export default function Filters({ onClose }: { onClose: () => void }) {
               setDraft({ ...draft, verifiedOnly: e.target.checked })
             }
           />
-          Chỉ hiện hồ sơ đã xác minh MSSV
+          {t("discovery.verifiedOnly")}
         </label>
         {error && (
           <p role="alert" className="error">
@@ -98,9 +100,9 @@ export default function Filters({ onClose }: { onClose: () => void }) {
               setError("");
             }}
           >
-            Đặt mặc định
+            {t("demo.setDefault")}
           </Button>
-          <Button type="submit">Áp dụng bộ lọc</Button>
+          <Button type="submit">{t("discovery.applyFilters")}</Button>
         </div>
       </form>
     </Modal>

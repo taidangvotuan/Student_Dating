@@ -18,7 +18,9 @@ import {
   ShieldCheck,
   UserRound,
 } from "lucide-react";
+import { LanguageToggle } from "../components/LanguageToggle";
 import { Brand, Button } from "../components/ui";
+import { useI18n } from "../i18n";
 import { accountResponse, pilotConfig } from "./api";
 import { AccountGate, AccountSettings } from "./Account";
 import { Admin } from "./Admin";
@@ -40,15 +42,9 @@ import {
 import "./pilot.css";
 import "../components/layout/discovery-shell.css";
 
-const nav = [
-  { path: "/discover", label: "Khám phá", Icon: Compass },
-  { path: "/likes", label: "Lượt thích", Icon: Heart },
-  { path: "/chat", label: "Trò chuyện", Icon: MessageCircle },
-  { path: "/profile", label: "Hồ sơ", Icon: UserRound },
-];
-
 /** Shell for students: the dating features (discover, likes, chat, profile). */
 function PilotShell() {
+  const { t } = useI18n();
   const { refresh, realtime, matchedId, clearMatch, auth, session } =
     usePilot();
   const conversations = useConversations();
@@ -61,6 +57,12 @@ function PilotShell() {
     (count, item) => count + item.unreadCount,
     0,
   );
+  const nav = [
+    { path: "/discover", label: t("nav.discover"), Icon: Compass },
+    { path: "/likes", label: t("nav.likes"), Icon: Heart },
+    { path: "/chat", label: t("nav.chat"), Icon: MessageCircle },
+    { path: "/profile", label: t("nav.profile"), Icon: UserRound },
+  ];
   const match =
     !conversations.loading && !conversations.error
       ? chats.find(
@@ -81,17 +83,17 @@ function PilotShell() {
       className={`app-shell coastal-shell pilot-shell ${isDiscover ? "discovery-shell" : ""}`}
     >
       <a className="skip-link" href="#main-content">
-        Đến nội dung chính
+        {t("app.skipToMain")}
       </a>
       <aside className="sidebar">
         <Link
           to="/discover"
           className="brand-link"
-          aria-label="studentdating, về Khám phá"
+          aria-label={t("app.brandDiscoverLabel")}
         >
           <Brand />
         </Link>
-        <nav aria-label="Điều hướng chính" className="main-nav">
+        <nav aria-label={t("nav.mainLabel")} className="main-nav">
           {nav.map(({ path, label, Icon }) => {
             const count = path === "/chat" ? unreadChats : 0;
             return (
@@ -99,7 +101,10 @@ function PilotShell() {
                 <Icon size={18} />
                 <span>{label}</span>
                 {!!count && (
-                  <span className="badge" aria-label={`${count} chưa đọc`}>
+                  <span
+                    className="badge"
+                    aria-label={t("nav.unreadCount", { count })}
+                  >
                     {count}
                   </span>
                 )}
@@ -115,32 +120,33 @@ function PilotShell() {
             }}
           >
             <LogOut size={16} aria-hidden="true" />
-            Đăng xuất
+            {t("common.signOut")}
           </Button>
         </div>
       </aside>
       <div className="app-body">
         <header className="topbar pilot-topbar">
           <Link to="/profile" className="pilot-account-link">
-            <span>{session?.user.email ?? "Hồ sơ cá nhân"}</span>
+            <span>{session?.user.email ?? t("common.personalProfile")}</span>
           </Link>
-          <span className="pilot-account-role">Sinh viên</span>
+          <span className="pilot-account-role">{t("common.student")}</span>
           {pathname.startsWith("/profile") && (
             <details className="mobile-account-tools">
-              <summary>Công cụ tài khoản</summary>
-              <nav aria-label="Công cụ tài khoản">
-                <Link to="/settings">Cài đặt tài khoản</Link>
+              <summary>{t("common.accountTools")}</summary>
+              <nav aria-label={t("common.accountTools")}>
+                <Link to="/settings">{t("common.accountSettings")}</Link>
                 <Button
                   variant="ghost"
                   onClick={() => {
                     void auth.signOut({ scope: "local" });
                   }}
                 >
-                  Đăng xuất
+                  {t("common.signOut")}
                 </Button>
               </nav>
             </details>
           )}
+          {!isDiscover && <LanguageToggle />}
           <PilotNotificationMenu
             resource={notifications}
             conversations={chats}
@@ -152,7 +158,7 @@ function PilotShell() {
         >
           {realtime === "unavailable" && (
             <p className="pilot-sync-banner" role="status">
-              Kết nối trực tiếp gián đoạn — dữ liệu sẽ tự đồng bộ lại.
+              {t("app.realtimeUnavailable")}
             </p>
           )}
           {match && (
@@ -160,7 +166,9 @@ function PilotShell() {
               <div className="pilot-match-copy">
                 <span className="pilot-match-dot" aria-hidden="true" />
                 <strong>
-                  Bạn và {match.participant.fullName} đã ghép đôi.
+                  {t("discovery.matchBanner", {
+                    name: match.participant.fullName,
+                  })}
                 </strong>
               </div>
               <div className="pilot-match-actions">
@@ -170,10 +178,10 @@ function PilotShell() {
                     navigate(`/chat/${match.id}`);
                   }}
                 >
-                  Bắt đầu trò chuyện
+                  {t("discovery.startChat")}
                 </Button>
                 <Button variant="ghost" onClick={clearMatch}>
-                  Đóng
+                  {t("common.close")}
                 </Button>
               </div>
             </div>
@@ -227,13 +235,14 @@ function PilotShell() {
  * pages here, and nothing links to them.
  */
 function StaffShell({ isAdmin }: { isAdmin: boolean }) {
+  const { t } = useI18n();
   const { realtime, auth, session } = usePilot();
   const staffNav = [
-    { path: "/moderation", label: "Kiểm duyệt", Icon: ShieldCheck },
+    { path: "/moderation", label: t("nav.moderation"), Icon: ShieldCheck },
     ...(isAdmin
-      ? [{ path: "/admin", label: "Quản trị", Icon: Settings2 }]
+      ? [{ path: "/admin", label: t("nav.admin"), Icon: Settings2 }]
       : []),
-    { path: "/settings", label: "Cài đặt", Icon: UserRound },
+    { path: "/settings", label: t("nav.settings"), Icon: UserRound },
   ];
   const signOut = () => {
     void auth.signOut({ scope: "local" });
@@ -242,18 +251,18 @@ function StaffShell({ isAdmin }: { isAdmin: boolean }) {
   return (
     <div className="app-shell coastal-shell pilot-shell pilot-staff-shell">
       <a className="skip-link" href="#main-content">
-        Đến nội dung chính
+        {t("app.skipToMain")}
       </a>
       <aside className="sidebar">
         <Link
           to="/moderation"
           className="brand-link"
-          aria-label="studentdating, về trang đầu"
+          aria-label={t("app.brandHomeLabel")}
         >
           <Brand />
         </Link>
         <nav
-          aria-label="Điều hướng chính"
+          aria-label={t("nav.mainLabel")}
           className="main-nav pilot-staff-nav"
           style={{ "--staff-nav-count": staffNav.length } as CSSProperties}
         >
@@ -267,23 +276,24 @@ function StaffShell({ isAdmin }: { isAdmin: boolean }) {
         <div className="sidebar-bottom">
           <Button variant="ghost" onClick={signOut}>
             <LogOut size={16} aria-hidden="true" />
-            Đăng xuất
+            {t("common.signOut")}
           </Button>
         </div>
       </aside>
       <div className="app-body">
         <header className="topbar pilot-topbar">
           <span className="pilot-account-link">
-            <span>{session?.user.email ?? "Tài khoản nhân sự"}</span>
+            <span>{session?.user.email ?? t("common.staffAccount")}</span>
           </span>
           <span className="pilot-account-role">
-            {isAdmin ? "Quản trị viên" : "Kiểm duyệt viên"}
+            {isAdmin ? t("common.admin") : t("common.moderator")}
           </span>
+          <LanguageToggle />
           <details className="mobile-account-tools">
-            <summary>Tài khoản</summary>
-            <nav aria-label="Công cụ tài khoản">
+            <summary>{t("common.account")}</summary>
+            <nav aria-label={t("common.accountTools")}>
               <Button variant="ghost" onClick={signOut}>
-                Đăng xuất
+                {t("common.signOut")}
               </Button>
             </nav>
           </details>
@@ -291,7 +301,7 @@ function StaffShell({ isAdmin }: { isAdmin: boolean }) {
         <main id="main-content" className="main-content">
           {realtime === "unavailable" && (
             <p className="pilot-sync-banner" role="status">
-              Kết nối trực tiếp gián đoạn — dữ liệu sẽ tự đồng bộ lại.
+              {t("app.realtimeUnavailable")}
             </p>
           )}
           <Routes>
@@ -307,6 +317,7 @@ function StaffShell({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function Admission() {
+  const { t } = useI18n();
   const { request, auth, revision } = usePilot();
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -318,6 +329,9 @@ function Admission() {
     return (
       <main className="pilot-center">
         <div className="pilot-gate-surface pilot-form">
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <LanguageToggle />
+          </div>
           <LoadFeedback {...resource} />
           <div className="pilot-inline-actions">
             <Button
@@ -326,7 +340,7 @@ function Admission() {
                 void auth.signOut({ scope: "local" });
               }}
             >
-              Đăng xuất
+              {t("common.signOut")}
             </Button>
           </div>
         </div>
@@ -343,11 +357,12 @@ function Admission() {
 }
 
 function PilotRoutes() {
+  const { t } = useI18n();
   const { ready, session } = usePilot();
   if (!ready)
     return (
       <main className="pilot-center">
-        <p role="status">Đang kiểm tra phiên đăng nhập…</p>
+        <p role="status">{t("app.checkingSession")}</p>
       </main>
     );
   return (
@@ -418,15 +433,24 @@ function createPilotSupabase() {
 const supabase = createPilotSupabase();
 
 export default function PilotApp() {
+  const { t } = useI18n();
   if (!pilotConfig.success || !supabase)
     return (
       <main className="pilot-center">
         <div className="pilot-gate-surface pilot-form">
-          <Brand />
-          <h1>Pilot chưa được cấu hình</h1>
-          <p role="alert">
-            Cần cấu hình dịch vụ đăng nhập và API trước khi dùng pilot.
-          </p>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+            }}
+          >
+            <Brand />
+            <LanguageToggle />
+          </div>
+          <h1>{t("app.pilotUnconfiguredTitle")}</h1>
+          <p role="alert">{t("app.pilotUnconfiguredBody")}</p>
         </div>
       </main>
     );

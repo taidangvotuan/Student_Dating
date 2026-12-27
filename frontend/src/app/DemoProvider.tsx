@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useI18n } from "../i18n";
 import { createInitialState } from "../mocks/data";
 import { loadDemo, saveDemo } from "../services/storage";
 import type { DemoState } from "../services/models";
@@ -27,28 +28,29 @@ function boot() {
   }
 }
 export function DemoProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const [initial] = useState(boot);
   const [state, setState] = useState(initial.state);
   const current = useRef(initial.state);
   const [notice, notify] = useState(
-    initial.recovered ? "Dữ liệu demo cũ không hợp lệ. Đã tạo phiên mới." : "",
+    initial.recovered ? t("demo.recoveredNotice") : "",
   );
   const [storageWarning, setStorageWarning] = useState("");
-  const update = useCallback((change: (state: DemoState) => DemoState) => {
-    const next = change(current.current);
-    current.current = next;
-    setState(next);
-    let saved = false;
-    try {
-      saved = saveDemo(window.localStorage, next);
-    } catch {
-      /* localStorage can be disabled */
-    }
-    if (!saved)
-      setStorageWarning(
-        "Trình duyệt không cho phép lưu. Tiến độ chỉ được giữ trong phiên này.",
-      );
-  }, []);
+  const update = useCallback(
+    (change: (state: DemoState) => DemoState) => {
+      const next = change(current.current);
+      current.current = next;
+      setState(next);
+      let saved = false;
+      try {
+        saved = saveDemo(window.localStorage, next);
+      } catch {
+        /* localStorage can be disabled */
+      }
+      if (!saved) setStorageWarning(t("demo.storageWarning"));
+    },
+    [t],
+  );
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => notify(""), 5000);

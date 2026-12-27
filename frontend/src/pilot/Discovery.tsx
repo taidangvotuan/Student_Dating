@@ -18,7 +18,15 @@ import {
   X,
 } from "lucide-react";
 import DiscoveryDeck from "../components/DiscoveryDeck";
+import { LanguageToggle } from "../components/LanguageToggle";
 import { Button, Field, Modal, SelectField } from "../components/ui";
+import {
+  translateConnectionGoal,
+  translateFaculty,
+  translateGender,
+  translateInterest,
+  useI18n,
+} from "../i18n";
 import {
   acknowledgement,
   criteriaResponse,
@@ -34,7 +42,7 @@ import { usePilot } from "./PilotProvider";
 import { ReportDialog } from "./ReportDialog";
 import { useResource } from "./useResource";
 import { AssetImage } from "./AssetImage";
-import { HELD_LIKE_HINT, HELD_LIKE_LINK } from "./like-reply";
+import { getHeldLikeHint, getHeldLikeLink } from "./like-reply";
 
 const defaultCriteria: Criteria = {
   minAge: 18,
@@ -55,6 +63,7 @@ function CriteriaForm({
   onClose: () => void;
   onSave: () => void;
 }) {
+  const { locale, t } = useI18n();
   const [draft, setDraft] = useState(values);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -69,7 +78,7 @@ function CriteriaForm({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (draft.minAge > draft.maxAge)
-      return setError("Tuổi tối đa phải từ tuổi tối thiểu trở lên.");
+      return setError(t("discovery.maxAgeError"));
     setBusy(true);
     setError("");
     try {
@@ -79,18 +88,18 @@ function CriteriaForm({
       });
       onSave();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Modal title="Bộ lọc khám phá" onClose={onClose}>
+    <Modal title={t("discovery.filterModalTitle")} onClose={onClose}>
       <form className="pilot-form" onSubmit={submit}>
         <div className="form-grid">
           <Field
-            label="Tuổi tối thiểu"
+            label={t("discovery.minAge")}
             type="number"
             min={18}
             max={100}
@@ -101,7 +110,7 @@ function CriteriaForm({
             }
           />
           <Field
-            label="Tuổi tối đa"
+            label={t("discovery.maxAge")}
             type="number"
             min={18}
             max={100}
@@ -113,20 +122,20 @@ function CriteriaForm({
           />
         </div>
         <SelectField
-          label="Giới tính muốn gặp"
+          label={t("discovery.preferredGender")}
           value={draft.preferredGender ?? ""}
           onChange={(event) =>
             setDraft({ ...draft, preferredGender: event.target.value || null })
           }
         >
-          <option value="">Tất cả</option>
-          <option>Nam</option>
-          <option>Nữ</option>
-          <option>Khác</option>
+          <option value="">{t("common.all")}</option>
+          <option value="Nam">{translateGender("Nam", locale)}</option>
+          <option value="Nữ">{translateGender("Nữ", locale)}</option>
+          <option value="Khác">{translateGender("Khác", locale)}</option>
         </SelectField>
         <div className="form-grid">
           <Field
-            label="Khoa muốn gặp"
+            label={t("discovery.preferredFaculty")}
             maxLength={100}
             value={draft.preferredFaculty ?? ""}
             onChange={(event) =>
@@ -135,10 +144,10 @@ function CriteriaForm({
                 preferredFaculty: event.target.value.trimStart() || null,
               })
             }
-            hint="Để trống nếu muốn xem mọi khoa."
+            hint={t("discovery.anyFaculty")}
           />
           <Field
-            label="Khóa muốn gặp"
+            label={t("discovery.preferredCohort")}
             maxLength={50}
             value={draft.preferredCohort ?? ""}
             onChange={(e) =>
@@ -151,7 +160,7 @@ function CriteriaForm({
         </div>
         <LoadFeedback {...interests} />
         <fieldset className="pilot-interests">
-          <legend>Sở thích chung</legend>
+          <legend>{t("discovery.interestsFilter")}</legend>
           {interests.data?.map((item) => (
             <label key={item.id}>
               <input
@@ -166,7 +175,7 @@ function CriteriaForm({
                   })
                 }
               />
-              {item.name}
+              {translateInterest(item.name, locale)}
             </label>
           ))}
         </fieldset>
@@ -177,10 +186,10 @@ function CriteriaForm({
         )}
         <div className="modal-actions">
           <Button variant="ghost" onClick={() => setDraft(defaultCriteria)}>
-            Đặt lại
+            {t("common.reset")}
           </Button>
           <Button type="submit" disabled={busy}>
-            Áp dụng
+            {t("common.apply")}
           </Button>
         </div>
       </form>
@@ -196,21 +205,26 @@ function CandidatePanel({
   person: Candidate;
   remaining: number;
 }) {
-  const study = [person.faculty, person.cohort && `Khóa ${person.cohort}`]
+  const { locale, t } = useI18n();
+  const study = [
+    person.faculty && translateFaculty(person.faculty, locale),
+    person.cohort && t("common.cohort", { cohort: person.cohort }),
+  ]
     .filter(Boolean)
     .join(" · ");
   return (
     <aside
       className="discovery-panel"
-      aria-label={`Thông tin ${person.fullName}`}
+      aria-label={t("discovery.profileTitle", { name: person.fullName })}
     >
       <section className="discovery-panel-card">
-        <h2>Về {person.fullName}</h2>
+        <h2>{t("discovery.aboutPerson", { name: person.fullName })}</h2>
         <dl className="discovery-facts">
           {study && (
             <div>
               <dt>
-                <GraduationCap size={16} aria-hidden="true" /> Học tập
+                <GraduationCap size={16} aria-hidden="true" />{" "}
+                {t("discovery.studyLabel")}
               </dt>
               <dd>{study}</dd>
             </div>
@@ -218,59 +232,59 @@ function CandidatePanel({
           {person.connectionGoal && (
             <div>
               <dt>
-                <Target size={16} aria-hidden="true" /> Mong muốn
+                <Target size={16} aria-hidden="true" />{" "}
+                {t("discovery.goalLabel")}
               </dt>
-              <dd>{person.connectionGoal}</dd>
+              <dd>{translateConnectionGoal(person.connectionGoal, locale)}</dd>
             </div>
           )}
           {person.verified && (
             <div>
               <dt>
-                <BadgeCheck size={16} aria-hidden="true" /> Xác thực
+                <BadgeCheck size={16} aria-hidden="true" />{" "}
+                {t("discovery.verifiedLabel")}
               </dt>
-              <dd>Email sinh viên .edu.vn</dd>
+              <dd>{t("discovery.verifiedStudentEmail")}</dd>
             </div>
           )}
         </dl>
         {person.interests.length > 0 && (
           <div className="discovery-panel-interests">
             <h3>
-              <Sparkles size={16} aria-hidden="true" /> Sở thích
+              <Sparkles size={16} aria-hidden="true" /> {t("common.interests")}
             </h3>
             <ul>
               {person.interests.map((item) => (
-                <li key={item}>{item}</li>
+                <li key={item}>{translateInterest(item, locale)}</li>
               ))}
             </ul>
           </div>
         )}
       </section>
       <section className="discovery-panel-card">
-        <h2>Cách ghép đôi</h2>
+        <h2>{t("discovery.howMatchingWorks")}</h2>
         <ol className="discovery-steps">
           <li>
             <Heart size={16} aria-hidden="true" />
             <span>
-              <strong>Thích</strong> người bạn muốn làm quen. Họ chỉ biết khi
-              cũng thích lại bạn.
+              <strong>{t("common.like")}</strong> · {t("discovery.likeSent")}
             </span>
           </li>
           <li>
             <Users size={16} aria-hidden="true" />
             <span>
-              <strong>Ghép đôi</strong> khi cả hai cùng thích. Xem ai đã thích
-              bạn ở mục Lượt thích.
+              <strong>{t("likes.tabMatched")}</strong> · {t("likes.subtitle")}
             </span>
           </li>
           <li>
             <MessageCircle size={16} aria-hidden="true" />
             <span>
-              <strong>Trò chuyện</strong> mở ngay sau khi ghép đôi.
+              <strong>{t("nav.chat")}</strong> · {t("discovery.startChat")}
             </span>
           </li>
         </ol>
         <p className="discovery-panel-note">
-          Còn {remaining} hồ sơ phù hợp trong lượt này.
+          {t("discovery.remainingCount", { remaining })}
         </p>
       </section>
     </aside>
@@ -282,6 +296,7 @@ export function Discovery({
 }: {
   notificationControl?: ReactNode;
 }) {
+  const { locale, t } = useI18n();
   const { request, refresh } = usePilot();
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -321,6 +336,7 @@ export function Discovery({
       ].filter((item) => !dismissed.includes(item.studentId))
     : [];
   const current = remaining[0];
+  const heldLikeLink = getHeldLikeLink(locale);
 
   async function act(
     person: Candidate,
@@ -360,18 +376,21 @@ export function Discovery({
       setNotice(
         action === "like"
           ? held
-            ? `Đã thích ${person.fullName}. ${HELD_LIKE_HINT}`
-            : `Đã thích ${person.fullName}. Nếu bạn ấy cũng thích bạn, hai bạn sẽ được ghép đôi và có thể trò chuyện ngay.`
+            ? t("discovery.likedPersonHeld", {
+                name: person.fullName,
+                hint: getHeldLikeHint(locale),
+              })
+            : t("discovery.likedPerson", { name: person.fullName })
           : action === "block"
-            ? "Đã chặn hồ sơ."
+            ? t("discovery.blocked")
             : action === "unskip"
-              ? `Đã đưa ${person.fullName} trở lại.`
-              : "Đã bỏ qua hồ sơ.",
+              ? t("discovery.restoredPerson", { name: person.fullName })
+              : t("discovery.skipped"),
       );
       resource.retry();
       refresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       actionPending.current = false;
       setBusy(false);
@@ -379,7 +398,10 @@ export function Discovery({
   }
 
   const detailMeta = details
-    ? [details.faculty, details.cohort && `Khóa ${details.cohort}`]
+    ? [
+        details.faculty && translateFaculty(details.faculty, locale),
+        details.cohort && t("common.cohort", { cohort: details.cohort }),
+      ]
         .filter(Boolean)
         .join(" · ")
     : "";
@@ -390,15 +412,17 @@ export function Discovery({
       aria-labelledby="pilot-discovery-title"
     >
       <header className="discovery-screen-header">
-        <h1 id="pilot-discovery-title">Khám phá</h1>
+        <h1 id="pilot-discovery-title">{t("discovery.title")}</h1>
         <div className="discovery-header-actions">
+          <LanguageToggle />
           {notificationControl}
           <Button
             variant="secondary"
             disabled={!resource.data}
             onClick={() => setFilters(true)}
           >
-            <SlidersHorizontal size={16} aria-hidden="true" /> Bộ lọc
+            <SlidersHorizontal size={16} aria-hidden="true" />{" "}
+            {t("discovery.filters")}
           </Button>
         </div>
       </header>
@@ -410,17 +434,21 @@ export function Discovery({
               <Button
                 variant="ghost"
                 disabled={busy}
-                aria-label={`Hoàn tác bỏ qua ${lastSkipped.fullName}`}
+                aria-label={t("discovery.undoSkipAria", {
+                  name: lastSkipped.fullName,
+                })}
                 onClick={() => void act(lastSkipped, "unskip")}
               >
-                Hoàn tác
+                {t("common.undo")}
               </Button>
-              <Link to="/likes?tab=skipped">Xem mục Đã bỏ qua</Link>
+              <Link to="/likes?tab=skipped">
+                {t("discovery.viewSkippedLink")}
+              </Link>
             </span>
           )}
           {heldLike && (
             <span className="discovery-feedback-actions">
-              <Link to={HELD_LIKE_LINK.to}>{HELD_LIKE_LINK.label}</Link>
+              <Link to={heldLikeLink.to}>{heldLikeLink.label}</Link>
             </span>
           )}
         </div>
@@ -441,21 +469,24 @@ export function Discovery({
               photo={
                 <AssetImage
                   id={current.avatarAssetId}
-                  alt={`Ảnh đại diện ${current.fullName}`}
+                  alt={t("discovery.avatarAlt", { name: current.fullName })}
                 />
               }
               subtitle={[
-                current.faculty,
-                current.cohort && `Khóa ${current.cohort}`,
+                current.faculty && translateFaculty(current.faculty, locale),
+                current.cohort &&
+                  t("common.cohort", { cohort: current.cohort }),
               ]
                 .filter(Boolean)
                 .join(" · ")}
               bio={current.bio}
-              goal={current.connectionGoal}
-              interests={current.interests}
+              goal={translateConnectionGoal(current.connectionGoal, locale)}
+              interests={current.interests.map((item) =>
+                translateInterest(item, locale),
+              )}
               hasNext={remaining.length > 1}
               verified={current.verified}
-              verificationLabel="Đã xác thực email sinh viên"
+              verificationLabel={t("discovery.verifiedStudentEmail")}
               busy={busy}
               onSkip={() => act(current, "skip")}
               onLike={() => act(current, "like")}
@@ -466,13 +497,13 @@ export function Discovery({
             !resource.loading &&
             !resource.error && (
               <div className="discovery-empty">
-                <h2>Bạn đã xem hết hồ sơ phù hợp</h2>
-                <p>Thử nới bộ lọc hoặc ghé lại sau khi có thêm hồ sơ mới.</p>
+                <h2>{t("discovery.emptyTitle")}</h2>
+                <p>{t("discovery.emptyDesc")}</p>
                 <div className="discovery-empty-actions">
                   <Button variant="secondary" onClick={() => setFilters(true)}>
-                    Điều chỉnh bộ lọc
+                    {t("discovery.adjustFilters")}
                   </Button>
-                  <Link to="/profile">Xem hồ sơ của tôi</Link>
+                  <Link to="/profile">{t("discovery.viewMyProfile")}</Link>
                 </div>
               </div>
             )
@@ -494,14 +525,14 @@ export function Discovery({
       )}
       {details && (
         <Modal
-          title={`Hồ sơ ${details.fullName}`}
+          title={t("discovery.profileTitle", { name: details.fullName })}
           className="profile-detail-modal"
           onClose={() => setDetails(null)}
         >
           <div className="pilot-detail-photo">
             <AssetImage
               id={details.avatarAssetId}
-              alt={`Ảnh đại diện ${details.fullName}`}
+              alt={t("discovery.avatarAlt", { name: details.fullName })}
             />
           </div>
           <div className="detail-sheet-head">
@@ -514,7 +545,7 @@ export function Discovery({
                 <BadgeCheck
                   size={18}
                   role="img"
-                  aria-label="Đã xác thực email sinh viên"
+                  aria-label={t("discovery.verifiedStudentEmail")}
                 />
               )}
             </div>
@@ -525,14 +556,20 @@ export function Discovery({
             <dl className="detail-meta-list">
               {details.connectionGoal && (
                 <div className="detail-meta-row">
-                  <dt>Mong muốn</dt>
-                  <dd>{details.connectionGoal}</dd>
+                  <dt>{t("common.connectionGoal")}</dt>
+                  <dd>
+                    {translateConnectionGoal(details.connectionGoal, locale)}
+                  </dd>
                 </div>
               )}
               {details.interests.length > 0 && (
                 <div className="detail-meta-row">
-                  <dt>Sở thích</dt>
-                  <dd>{details.interests.join(" · ")}</dd>
+                  <dt>{t("common.interests")}</dt>
+                  <dd>
+                    {details.interests
+                      .map((item) => translateInterest(item, locale))
+                      .join(" · ")}
+                  </dd>
                 </div>
               )}
             </dl>
@@ -543,10 +580,11 @@ export function Discovery({
               disabled={busy}
               onClick={() => void act(details, "skip")}
             >
-              <X size={16} aria-hidden="true" /> Bỏ qua
+              <X size={16} aria-hidden="true" /> {t("common.skip")}
             </Button>
             <Button disabled={busy} onClick={() => void act(details, "like")}>
-              <Heart size={16} fill="currentColor" aria-hidden="true" /> Thích
+              <Heart size={16} fill="currentColor" aria-hidden="true" />{" "}
+              {t("common.like")}
             </Button>
           </div>
           <div className="pilot-inline-actions detail-safety">
@@ -557,7 +595,7 @@ export function Discovery({
                 setReport(details);
               }}
             >
-              Báo cáo
+              {t("common.report")}
             </Button>
             {details.avatarAssetId && (
               <Button
@@ -567,7 +605,7 @@ export function Discovery({
                   setReport({ ...details, reportImage: true });
                 }}
               >
-                Báo cáo ảnh
+                {t("discovery.reportPhoto")}
               </Button>
             )}
             <Button
@@ -578,20 +616,17 @@ export function Discovery({
                 setBlocking(details);
               }}
             >
-              Chặn
+              {t("common.block")}
             </Button>
           </div>
         </Modal>
       )}
       {blocking && (
         <Modal
-          title={`Chặn ${blocking.fullName}?`}
+          title={t("discovery.blockTitle", { name: blocking.fullName })}
           onClose={() => setBlocking(null)}
         >
-          <p>
-            Hai bạn sẽ không thấy lại hồ sơ của nhau và không thể tiếp tục nhắn
-            tin.
-          </p>
+          <p>{t("discovery.blockConfirmDesc")}</p>
           {error && (
             <p role="alert" className="error">
               {error}
@@ -599,7 +634,7 @@ export function Discovery({
           )}
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setBlocking(null)}>
-              Hủy
+              {t("common.cancel")}
             </Button>
             <Button
               variant="danger"
@@ -608,7 +643,7 @@ export function Discovery({
                 void act(blocking, "block");
               }}
             >
-              Chặn
+              {t("common.block")}
             </Button>
           </div>
         </Modal>
@@ -626,7 +661,7 @@ export function Discovery({
           onClose={() => setReport(null)}
           onSent={() => {
             setReport(null);
-            setNotice("Đã gửi báo cáo.");
+            setNotice(t("discovery.reportSent"));
           }}
         />
       )}

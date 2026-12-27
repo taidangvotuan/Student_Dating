@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { BadgeCheck, Heart, X } from "lucide-react";
+import { useI18n } from "../i18n";
 import "./discovery-deck.css";
 
 type Direction = "like" | "skip";
@@ -195,6 +196,7 @@ export default function DiscoveryDeck({
       void choose(dx > 0 ? "like" : "skip", clampedX);
   }
 
+  const { t } = useI18n();
   const activeExit =
     exiting && exiting.fromProfileId !== profileId ? exiting : null;
   const dragProgress = Math.min(Math.abs(offset) / 95, 1);
@@ -203,15 +205,15 @@ export default function DiscoveryDeck({
   return (
     <div className="discovery-deck" aria-busy={disabled}>
       <span className="sr-only" role="status">
-        Hồ sơ {name}
-        {age != null ? `, ${age} tuổi` : ""}
+        {t("discovery.profileTitle", { name })}
+        {age != null ? `, ${age}` : ""}
       </span>
       <div className="swipe-card-space">
         {hasNext && <div className="swipe-card-backplate" aria-hidden="true" />}
         <article
           key={profileId}
           className={`swipe-card${dragging ? " is-dragging" : ""}${activeExit && !dragging && offset === 0 ? " is-entering" : ""}`}
-          aria-label={`Hồ sơ ${name}`}
+          aria-label={t("discovery.profileTitle", { name })}
           style={{
             transform: `translate3d(${offset}px, ${liftY}px, 0) rotate(${offset * 0.038}deg)`,
           }}
@@ -233,7 +235,7 @@ export default function DiscoveryDeck({
               }}
               aria-hidden="true"
             >
-              {offset >= 0 ? "Thích" : "Bỏ qua"}
+              {offset >= 0 ? t("common.like") : t("common.skip")}
             </span>
           </div>
           <div className="swipe-card-info">
@@ -256,7 +258,7 @@ export default function DiscoveryDeck({
             </div>
             {bio && <p className="swipe-bio">{bio}</p>}
             {interests.length > 0 && (
-              <ul className="swipe-interests" aria-label="Sở thích">
+              <ul className="swipe-interests" aria-label={t("common.interests")}>
                 {interests.slice(0, 4).map((item) => (
                   <li key={item}>{item}</li>
                 ))}
@@ -286,7 +288,9 @@ export default function DiscoveryDeck({
                 className={`swipe-verdict is-${activeExit.direction}`}
                 style={{ opacity: 0.96 }}
               >
-                {activeExit.direction === "like" ? "Thích" : "Bỏ qua"}
+                {activeExit.direction === "like"
+                  ? t("common.like")
+                  : t("common.skip")}
               </span>
             </div>
             <div className="swipe-card-info">
@@ -318,30 +322,30 @@ export default function DiscoveryDeck({
           type="button"
           className="swipe-action swipe-action-skip"
           disabled={disabled}
-          aria-label={`Bỏ qua ${name}`}
+          aria-label={`${t("common.skip")} ${name}`}
           onClick={() => void choose("skip")}
         >
           <X size={18} strokeWidth={2} aria-hidden="true" />
-          <span>Bỏ qua</span>
+          <span>{t("common.skip")}</span>
         </button>
         <button
           type="button"
           className="swipe-action swipe-action-info"
           disabled={disabled}
-          aria-label={`Xem hồ sơ ${name}`}
+          aria-label={t("discovery.viewProfileAria", { name })}
           onClick={onDetails}
         >
-          <span>Xem hồ sơ</span>
+          <span>{t("discovery.viewProfile")}</span>
         </button>
         <button
           type="button"
           className="swipe-action swipe-action-like"
           disabled={disabled}
-          aria-label={`Thích ${name}`}
+          aria-label={`${t("common.like")} ${name}`}
           onClick={() => void choose("like")}
         >
           <Heart size={17} fill="currentColor" aria-hidden="true" />
-          <span>Thích</span>
+          <span>{t("common.like")}</span>
         </button>
       </div>
     </div>
