@@ -1,4 +1,5 @@
 import { ageAt } from "./models";
+import { translate, type Locale } from "../i18n";
 
 export interface LoginValues {
   email: string;
@@ -20,36 +21,48 @@ export function isEduEmail(email: string) {
   );
 }
 
-export function birthDateError(value: string): string | undefined {
+export function birthDateError(
+  value: string,
+  locale: Locale = "vi",
+): string | undefined {
   const date = new Date(`${value}T00:00:00Z`);
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
     Number.isNaN(date.getTime()) ||
     date.toISOString().slice(0, 10) !== value
   )
-    return "Vui lòng nhập ngày sinh hợp lệ.";
+    return translate(locale, "error.invalidBirthDate");
   if (ageAt(value) < 18 || ageAt(value) > 100)
-    return "Student Dating dành cho sinh viên từ 18 đến 100 tuổi.";
+    return translate(locale, "error.ageRange");
 }
 
-export function validateLogin(values: LoginValues): LoginErrors {
+export function validateLogin(
+  values: LoginValues,
+  locale: Locale = "vi",
+): LoginErrors {
   const errors: LoginErrors = {};
   if (!/^[^\s@]+@[^\s@]+\.edu\.vn$/i.test(values.email.trim()))
-    errors.email = "Sử dụng email sinh viên có đuôi .edu.vn.";
+    errors.email = translate(locale, "error.loginEduEmail");
   if (values.password.length < 8)
-    errors.password = "Mật khẩu cần ít nhất 8 ký tự.";
+    errors.password = translate(locale, "error.passwordMin");
   return errors;
 }
 
-export const eduEmailError =
-  "Vui lòng dùng email sinh viên có đuôi .edu.vn (ví dụ: ten@gm.uit.edu.vn).";
+export const getEduEmailError = (locale: Locale = "vi") =>
+  translate(locale, "error.eduEmail");
+
+export const eduEmailError = getEduEmailError("vi");
 
 /** The first problem with a signup form, checked in the pilot signup's order. */
-export function signupError(values: SignupValues): string | undefined {
-  if (!isEduEmail(values.email)) return eduEmailError;
-  const dateError = birthDateError(values.birthDate);
+export function signupError(
+  values: SignupValues,
+  locale: Locale = "vi",
+): string | undefined {
+  if (!isEduEmail(values.email)) return getEduEmailError(locale);
+  const dateError = birthDateError(values.birthDate, locale);
   if (dateError) return dateError;
   if (values.fullName.trim().length < 2)
-    return "Họ và tên cần ít nhất 2 ký tự.";
-  if (values.password.length < 8) return "Mật khẩu cần ít nhất 8 ký tự.";
+    return translate(locale, "error.fullNameMin");
+  if (values.password.length < 8)
+    return translate(locale, "error.passwordMin");
 }
