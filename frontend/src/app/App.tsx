@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { pilotMode } from "../pilot/api";
+import { useI18n } from "../i18n";
 import { DemoProvider, useDemo } from "./DemoProvider";
 import Shell from "../components/layout/Shell";
 import AuthPage from "../pages/auth/AuthPage";
@@ -60,9 +61,10 @@ function AppRoutes() {
   );
 }
 export default function App() {
+  const { t } = useI18n();
   if (pilotMode)
     return (
-      <Suspense fallback={<main role="status">Đang mở bản pilot…</main>}>
+      <Suspense fallback={<main role="status">{t("app.loadingPilot")}</main>}>
         <PilotApp />
       </Suspense>
     );

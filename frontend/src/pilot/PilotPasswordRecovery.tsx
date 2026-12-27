@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Button, Field } from "../components/ui";
+import { useI18n } from "../i18n";
 import { isEduEmail } from "./api";
 import { AuthAlert } from "./AuthAlert";
 import { OtpResendButton, useOtpCooldown } from "./OtpResend";
@@ -8,17 +9,14 @@ import { usePilot } from "./PilotProvider";
 
 const callbackKeys = ["error", "error_code", "error_description"];
 
-function callbackErrorMessage() {
+function getCallbackErrorCode(): string | null {
   const url = new URL(window.location.href);
   const fragment = new URLSearchParams(url.hash.slice(1));
   const hasError = callbackKeys.some(
     (key) => url.searchParams.has(key) || fragment.has(key),
   );
-  if (!hasError) return "";
-  const code = url.searchParams.get("error_code") || fragment.get("error_code");
-  return code === "otp_expired"
-    ? "Liên kết hoặc mã khôi phục đã hết hạn hoặc đã được dùng. Hãy yêu cầu mã mới."
-    : "Liên kết khôi phục không hợp lệ. Hãy yêu cầu mã mới.";
+  if (!hasError) return null;
+  return url.searchParams.get("error_code") || fragment.get("error_code") || "";
 }
 
 function clearCallbackError() {
@@ -30,17 +28,24 @@ function clearCallbackError() {
 }
 
 export function PilotPasswordRecovery() {
+  const { t } = useI18n();
   const { auth, ready, recoveryVerified, recoveryExpiresAt, clearRecovery } =
     usePilot();
-  const [callbackError] = useState(callbackErrorMessage);
+  const [callbackErrorCode] = useState(getCallbackErrorCode);
+  const initialCallbackError =
+    callbackErrorCode === null
+      ? ""
+      : callbackErrorCode === "otp_expired"
+        ? t("auth.recoveryLinkExpired")
+        : t("auth.recoveryLinkInvalid");
   const [callbackBlocked, setCallbackBlocked] = useState(
-    Boolean(callbackError),
+    callbackErrorCode !== null,
   );
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [stage, setStage] = useState<"request" | "code" | "done">("request");
-  const [error, setError] = useState(callbackError);
+  const [error, setError] = useState(initialCallbackError);
   const [codeError, setCodeError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<
@@ -62,21 +67,19 @@ export function PilotPasswordRecovery() {
       setCode("");
       setCodeError("");
       setNotice("");
-      setError(
-        "Phiên khôi phục đã hết hạn. Mã đã xác minh không dùng lại được; hãy gửi mã mới.",
-      );
+      setError(t("auth.resetExpired"));
     }
-  }, [canSetPassword, stage]);
+  }, [canSetPassword, stage, t]);
 
   useEffect(() => {
-    if (!callbackError) return;
+    if (callbackErrorCode === null) return;
     clearRecovery();
     clearCallbackError();
-  }, [callbackError, clearRecovery]);
+  }, [callbackErrorCode, clearRecovery]);
 
   function enterCode() {
     if (!isEduEmail(address)) {
-      setError("Vui lòng nhập email sinh viên của tài khoản.");
+      setError(t("error.eduEmail"));
       return;
     }
     clearRecovery();
@@ -90,7 +93,7 @@ export function PilotPasswordRecovery() {
   async function sendCode() {
     if (busy || cooldown.isCoolingDown()) return;
     if (!isEduEmail(address)) {
-      setError("Vui lòng nhập email sinh viên của tài khoản.");
+      setError(t("error.eduEmail"));
       return;
     }
     clearRecovery();
@@ -108,22 +111,18 @@ export function PilotPasswordRecovery() {
           result.error.code === "over_email_send_rate_limit"
         ) {
           cooldown.start();
-          setError(
-            "Bạn gửi yêu cầu quá nhanh. Hãy đợi 60 giây rồi thử lại, hoặc nhập mã đã nhận.",
-          );
+          setError(t("auth.rateLimited"));
         } else {
-          setError("Chưa gửi được mã khôi phục. Vui lòng thử lại.");
+          setError(t("auth.recoveryFailed"));
         }
         return;
       }
       cooldown.start();
       setCode("");
       setStage("code");
-      setNotice(
-        "Mã khôi phục 6 chữ số đã được gửi nếu email hợp lệ. Kiểm tra hộp thư trường hoặc thư rác (mã có hiệu lực 10 phút).",
-      );
+      setNotice(t("auth.recoverySent"));
     } catch {
-      setError("Không kết nối được với dịch vụ gửi mã. Vui lòng thử lại.");
+      setError(t("error.network"));
     } finally {
       setBusy(null);
     }
@@ -131,7 +130,7 @@ export function PilotPasswordRecovery() {
 
   async function verifyCode() {
     if (!isEduEmail(address) || !/^\d{6}$/.test(code.trim())) {
-      setCodeError("Nhập email sinh viên và mã khôi phục gồm 6 chữ số.");
+      setCodeError(t("auth.wrongOtp"));
       return;
     }
     setBusy("verify");
@@ -145,16 +144,14 @@ export function PilotPasswordRecovery() {
         type: "recovery",
       });
       if (result.error || !result.data.session) {
-        setCodeError(
-          "Mã không đúng, đã dùng hoặc đã hết hạn. Kiểm tra email mới nhất hoặc gửi lại mã.",
-        );
+        setCodeError(t("auth.wrongOtp"));
         return;
       }
       setCallbackBlocked(false);
       setCode("");
-      setNotice("Mã hợp lệ. Hãy đặt mật khẩu mới.");
+      setNotice(t("auth.codeValidSetNew"));
     } catch {
-      setError("Không xác minh được mã do lỗi kết nối. Vui lòng thử lại.");
+      setError(t("error.network"));
     } finally {
       setBusy(null);
     }
@@ -167,7 +164,7 @@ export function PilotPasswordRecovery() {
       if (result.error) throw result.error;
       setLogoutFailed(false);
       setError("");
-      setNotice("Đã đổi mật khẩu và đăng xuất. Vui lòng đăng nhập lại.");
+      setNotice(t("auth.passwordUpdated"));
     } catch {
       let localSessionCleared = false;
       try {
@@ -178,14 +175,12 @@ export function PilotPasswordRecovery() {
       }
       setLogoutFailed(!localSessionCleared);
       setNotice(
-        localSessionCleared
-          ? "Mật khẩu đã đổi và bạn đã đăng xuất trên thiết bị này."
-          : "",
+        localSessionCleared ? t("auth.signoutLocalClearedNotice") : "",
       );
       setError(
         localSessionCleared
-          ? "Máy chủ chưa xác nhận đăng xuất hoàn tất. Bạn có thể đăng nhập lại."
-          : "Mật khẩu đã đổi, nhưng chưa xác nhận được trạng thái đăng xuất. Hãy thử đăng xuất lại.",
+          ? t("auth.signoutRemoteUnconfirmedError")
+          : t("auth.signoutPendingError"),
       );
     } finally {
       setBusy(null);
@@ -199,9 +194,7 @@ export function PilotPasswordRecovery() {
       Date.now() >= recoveryExpiresAt
     ) {
       clearRecovery();
-      setError(
-        "Phiên khôi phục đã hết hạn. Hãy xác minh mã mới trước khi đặt mật khẩu.",
-      );
+      setError(t("auth.resetExpired"));
       return;
     }
     setBusy("update");
@@ -211,19 +204,17 @@ export function PilotPasswordRecovery() {
       const result = await auth.updateUser({ password });
       if (result.error) {
         if (result.error.code === "same_password") {
-          setError("Mật khẩu mới phải khác mật khẩu hiện tại.");
+          setError(t("auth.samePassword"));
         } else if (result.error.code === "weak_password") {
-          setError(
-            "Mật khẩu chưa đủ mạnh. Hãy dùng mật khẩu dài hơn, có chữ, số và ký tự đặc biệt.",
-          );
+          setError(t("auth.weakPassword"));
         } else if (
           result.error.status === 401 ||
           result.error.code === "session_not_found"
         ) {
           clearRecovery();
-          setError("Phiên khôi phục đã hết hạn. Hãy gửi và xác minh mã mới.");
+          setError(t("auth.resetExpired"));
         } else {
-          setError("Chưa đổi được mật khẩu. Vui lòng thử lại.");
+          setError(t("auth.resetFailed"));
         }
         return;
       }
@@ -231,9 +222,7 @@ export function PilotPasswordRecovery() {
       setStage("done");
       await finishSignout();
     } catch {
-      setError(
-        "Không kết nối được với dịch vụ đổi mật khẩu. Vui lòng thử lại.",
-      );
+      setError(t("error.network"));
     } finally {
       setBusy(null);
       setPassword("");
@@ -251,17 +240,17 @@ export function PilotPasswordRecovery() {
   if (!ready)
     return (
       <main className="pilot-center">
-        <p role="status">Đang kiểm tra phiên khôi phục…</p>
+        <p role="status">{t("auth.checkingRecovery")}</p>
       </main>
     );
   return (
     <section className="coastal-form-content">
       <h1>
         {canSetPassword || stage === "done"
-          ? "Đặt lại mật khẩu"
+          ? t("auth.resetPasswordHeading")
           : stage === "code"
-            ? "Nhập mã khôi phục"
-            : "Quên mật khẩu"}
+            ? t("auth.recoveryCodeTitle")
+            : t("auth.recoveryTitle")}
       </h1>
       {error && <AuthAlert message={error} />}
       {notice && <p role="status">{notice}</p>}
@@ -272,12 +261,12 @@ export function PilotPasswordRecovery() {
               disabled={Boolean(busy)}
               onClick={() => void finishSignout()}
             >
-              {busy ? "Đang đăng xuất…" : "Thử đăng xuất lại"}
+              {busy ? t("mod.processing") : t("auth.retrySignOut")}
             </Button>
           ) : (
             !busy && (
               <div className="coastal-form-links">
-                <Link to="/login">Đăng nhập</Link>
+                <Link to="/login">{t("auth.signInTitle")}</Link>
               </div>
             )
           )}
@@ -286,7 +275,7 @@ export function PilotPasswordRecovery() {
         <form className="pilot-form" onSubmit={submit}>
           {canSetPassword ? (
             <Field
-              label="Mật khẩu mới"
+              label={t("auth.newPassword")}
               type="password"
               autoComplete="new-password"
               minLength={8}
@@ -297,14 +286,9 @@ export function PilotPasswordRecovery() {
             />
           ) : (
             <>
-              {stage === "request" && (
-                <p>
-                  Nhập email sinh viên để nhận mã 6 chữ số. Nếu tải lại trang sau khi
-                  xác minh, hãy gửi mã mới vì mã cũ đã được dùng.
-                </p>
-              )}
+              {stage === "request" && <p>{t("auth.recoveryRequestHint")}</p>}
               <Field
-                label="Email sinh viên (.edu.vn)"
+                label={`${t("common.studentEmail")} (.edu.vn)`}
                 type="email"
                 autoComplete="username"
                 value={email}
@@ -315,7 +299,7 @@ export function PilotPasswordRecovery() {
               {stage === "code" && (
                 <div className="pilot-recovery-code">
                   <Field
-                    label="Mã khôi phục"
+                    label={t("auth.recoveryCodeLabel")}
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     pattern="[0-9]{6}"
@@ -336,7 +320,7 @@ export function PilotPasswordRecovery() {
                   {codeError && (
                     <AuthAlert
                       id="recovery-code-error"
-                      title="Mã chưa hợp lệ"
+                      title={t("auth.invalidCodeTitle")}
                       message={codeError}
                     />
                   )}
@@ -352,18 +336,18 @@ export function PilotPasswordRecovery() {
             }
           >
             {busy === "send"
-              ? "Đang gửi mã…"
+              ? t("auth.sendingCode")
               : busy === "verify"
-                ? "Đang xác minh…"
+                ? t("auth.verifyingCode")
                 : busy === "update" || busy === "signout"
-                  ? "Đang lưu mật khẩu…"
+                  ? t("auth.savingPassword")
                   : canSetPassword
-                    ? "Lưu mật khẩu"
+                    ? t("auth.savePassword")
                     : stage === "code"
-                      ? "Xác minh mã"
+                      ? t("auth.verifyRecoveryCode")
                       : cooldown.seconds > 0
-                        ? `Gửi mã sau ${cooldown.seconds} giây`
-                        : "Gửi mã khôi phục"}
+                        ? t("auth.sendAfter", { seconds: cooldown.seconds })
+                        : t("auth.sendRecoveryCode")}
           </Button>
           {!canSetPassword &&
             (stage === "code" ? (
@@ -384,7 +368,7 @@ export function PilotPasswordRecovery() {
                     setError("");
                   }}
                 >
-                  Dùng email khác
+                  {t("auth.changeEmail")}
                 </Button>
               </div>
             ) : (
@@ -393,11 +377,11 @@ export function PilotPasswordRecovery() {
                 disabled={Boolean(busy)}
                 onClick={enterCode}
               >
-                Đã có mã? Nhập mã
+                {t("auth.haveCode")}
               </Button>
             ))}
           <div className="coastal-form-links">
-            <Link to="/login">Quay lại đăng nhập</Link>
+            <Link to="/login">{t("auth.backToLogin")}</Link>
           </div>
         </form>
       )}

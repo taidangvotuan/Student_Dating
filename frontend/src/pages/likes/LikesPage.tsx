@@ -2,12 +2,19 @@ import { useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { BadgeCheck } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
+import {
+  translateConnectionGoal,
+  translateFaculty,
+  translateInterest,
+  useI18n,
+} from "../../i18n";
 import { Modal } from "../../components/ui";
 import { likedProfiles } from "../../services/likes";
 import { ageAt } from "../../services/models";
 import "./likes.css";
 
 export default function LikesPage() {
+  const { locale, t } = useI18n();
   const { state } = useDemo();
   const [selectedId, setSelectedId] = useState("");
   const items = likedProfiles(state);
@@ -17,19 +24,21 @@ export default function LikesPage() {
     <section className="likes-screen">
       <header className="likes-header">
         <div className="likes-header-copy">
-          <h1>Đã thích</h1>
+          <h1>{t("likes.titleDemo")}</h1>
           <p>
             {items.length > 0
-              ? "Những gương mặt bạn đã chủ động gửi lời làm quen."
-              : "Những hồ sơ bạn chọn Thích ở mục Khám phá sẽ lưu lại tại đây."}
+              ? t("demo.likesSentDesc")
+              : t("demo.likesEmptyDesc")}
           </p>
         </div>
         {items.length > 0 && (
-          <span className="likes-count">{items.length} hồ sơ</span>
+          <span className="likes-count">
+            {t("demo.likesCount", { count: items.length })}
+          </span>
         )}
       </header>
       {items.length ? (
-        <ul className="liked-gallery" aria-label="Hồ sơ đã thích">
+        <ul className="liked-gallery" aria-label={t("likes.listAriaSent")}>
           {items.map(({ person, conversationId }, index) => (
             <li
               className="liked-folio-card"
@@ -41,7 +50,7 @@ export default function LikesPage() {
                   <img
                     className="liked-folio-photo"
                     src={person.avatar}
-                    alt={`Ảnh chân dung ${person.fullName}`}
+                    alt={t("discovery.portraitAlt", { name: person.fullName })}
                   />
                 </div>
                 <div className="liked-folio-body">
@@ -56,12 +65,13 @@ export default function LikesPage() {
                       <BadgeCheck
                         size={17}
                         role="img"
-                        aria-label="Đã xác minh MSSV"
+                        aria-label={t("common.verifiedBadge")}
                       />
                     )}
                   </div>
                   <p className="liked-folio-meta">
-                    {person.faculty} · Khóa {person.cohort}
+                    {translateFaculty(person.faculty, locale)} ·{" "}
+                    {t("common.cohort", { cohort: person.cohort })}
                   </p>
                   <p className="liked-folio-bio">{person.bio}</p>
                 </div>
@@ -70,22 +80,24 @@ export default function LikesPage() {
                     <>
                       <span className="liked-folio-status is-connected">
                         <span className="liked-folio-dot" aria-hidden="true" />
-                        Đã kết nối
+                        {t("demo.connected")}
                       </span>
                       <div className="liked-folio-actions">
                         <button
                           className="liked-folio-trigger"
                           type="button"
-                          aria-label={`Xem hồ sơ ${person.fullName}`}
+                          aria-label={t("discovery.viewProfileAria", {
+                            name: person.fullName,
+                          })}
                           onClick={() => setSelectedId(person.id)}
                         >
-                          Xem hồ sơ
+                          {t("discovery.viewProfile")}
                         </button>
                         <Link
                           className="button button-secondary liked-folio-chat"
                           to={`/chat/${conversationId}`}
                         >
-                          Trò chuyện
+                          {t("nav.chat")}
                         </Link>
                       </div>
                     </>
@@ -93,15 +105,17 @@ export default function LikesPage() {
                     <>
                       <span className="liked-folio-status">
                         <span className="liked-folio-dot" aria-hidden="true" />
-                        Chờ phản hồi
+                        {t("demo.awaitingReply")}
                       </span>
                       <button
                         className="liked-folio-trigger"
                         type="button"
-                        aria-label={`Xem hồ sơ ${person.fullName}`}
+                        aria-label={t("discovery.viewProfileAria", {
+                          name: person.fullName,
+                        })}
                         onClick={() => setSelectedId(person.id)}
                       >
-                        Xem hồ sơ
+                        {t("discovery.viewProfile")}
                       </button>
                     </>
                   )}
@@ -112,12 +126,10 @@ export default function LikesPage() {
         </ul>
       ) : (
         <div className="likes-empty">
-          <h2>Bạn chưa thích hồ sơ nào</h2>
-          <p>
-            Dạo qua Khám phá để gặp những bạn cùng trường hợp nhịp trò chuyện.
-          </p>
+          <h2>{t("demo.noLikesTitle")}</h2>
+          <p>{t("demo.noLikesDesc")}</p>
           <Link className="button button-primary" to="/discover">
-            Khám phá ngay
+            {t("likes.discoverNow")}
           </Link>
         </div>
       )}
@@ -130,22 +142,32 @@ export default function LikesPage() {
           <img
             className="liked-profile-detail-photo"
             src={selected.person.avatar}
-            alt={`Ảnh chân dung ${selected.person.fullName}`}
+            alt={t("discovery.portraitAlt", { name: selected.person.fullName })}
           />
           <p className="liked-detail-subline">
-            {selected.person.faculty} · Khóa {selected.person.cohort}
-            {selected.person.verified ? " · Đã xác minh MSSV" : ""}
+            {translateFaculty(selected.person.faculty, locale)} ·{" "}
+            {t("common.cohort", { cohort: selected.person.cohort })}
+            {selected.person.verified ? ` · ${t("common.verifiedBadge")}` : ""}
           </p>
           <p className="liked-detail-bio">{selected.person.bio}</p>
           <dl className="liked-detail-meta">
             <div className="liked-detail-row">
-              <dt>Mong muốn</dt>
-              <dd>{selected.person.connectionGoal}</dd>
+              <dt>{t("discovery.goalLabel")}</dt>
+              <dd>
+                {translateConnectionGoal(
+                  selected.person.connectionGoal,
+                  locale,
+                )}
+              </dd>
             </div>
             {selected.person.interests.length > 0 && (
               <div className="liked-detail-row">
-                <dt>Sở thích</dt>
-                <dd>{selected.person.interests.join(" · ")}</dd>
+                <dt>{t("common.interests")}</dt>
+                <dd>
+                  {selected.person.interests
+                    .map((item) => translateInterest(item, locale))
+                    .join(" · ")}
+                </dd>
               </div>
             )}
           </dl>
@@ -155,7 +177,7 @@ export default function LikesPage() {
                 className="button button-primary"
                 to={`/chat/${selected.conversationId}`}
               >
-                Mở cuộc trò chuyện
+                {t("demo.openConversation")}
               </Link>
             </div>
           )}

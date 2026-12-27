@@ -12,6 +12,13 @@ import {
 } from "../../components/ui";
 import { birthDateError } from "../../services/auth";
 import { ageAt, profileSchema, type Profile } from "../../services/models";
+import {
+  translateConnectionGoal,
+  translateFaculty,
+  translateGender,
+  translateInterest,
+  useI18n,
+} from "../../i18n";
 import DemoControls from "../../components/DemoControls";
 
 const folioStyles = `
@@ -127,6 +134,7 @@ const folioStyles = `
 `;
 
 export default function ProfilePage() {
+  const { locale, t } = useI18n();
   const { state, update, notify } = useDemo();
   const [search] = useSearchParams();
   const [draft, setDraft] = useState<Profile>(() =>
@@ -144,24 +152,24 @@ export default function ProfilePage() {
   function save(event: FormEvent) {
     event.preventDefault();
     const next: Record<string, string> = {};
-    const dateError = birthDateError(draft.birthDate);
+    const dateError = birthDateError(draft.birthDate, locale);
     if (dateError) next.birthDate = dateError;
     if (draft.fullName.trim().length < 2)
-      next.fullName = "Vui lòng nhập họ tên có ít nhất 2 ký tự.";
+      next.fullName = t("profile.demoNameMinError");
     if (!/^\d{4}$/.test(draft.cohort) && draft.cohort)
-      next.cohort = "Khóa học cần có 4 chữ số.";
+      next.cohort = t("profile.demoCohortError");
     const result = profileSchema.safeParse(draft);
     if (!result.success)
       for (const issue of result.error.issues)
         next[String(issue.path[0])] =
           issue.path[0] === "preferences"
-            ? "Độ tuổi cần từ 18 đến 100 và tuổi tối thiểu không lớn hơn tối đa."
-            : "Vui lòng kiểm tra lại thông tin.";
+            ? t("profile.demoAgeRangeError")
+            : t("profile.demoCheckInfoError");
     setErrors(next);
     if (Object.keys(next).length || !result.success) return;
     update((s) => ({ ...s, profile: result.data }));
     setSaved(true);
-    notify("Đã lưu hồ sơ của bạn.");
+    notify(t("profile.savedNotice"));
   }
 
   const sectionStyle = {
@@ -176,7 +184,9 @@ export default function ProfilePage() {
       <style>{folioStyles}</style>
       <div className="page-heading">
         <div>
-          <h1>{search.has("setup") ? "Thiết lập hồ sơ" : "Hồ sơ của tôi"}</h1>
+          <h1>
+            {search.has("setup") ? t("profile.setupTitle") : t("nav.myProfile")}
+          </h1>
         </div>
       </div>
       <div className="profile-layout" style={{ alignItems: "start" }}>
@@ -188,13 +198,12 @@ export default function ProfilePage() {
         >
           <section style={{ display: "grid", gap: "18px" }}>
             <div>
-              <h2 className="folio-subhead">Thông tin cá nhân</h2>
+              <h2 className="folio-subhead">{t("profile.demoPersonalHeading")}</h2>
               <p
                 className="muted"
                 style={{ margin: "4px 0 0", fontSize: "13px" }}
               >
-                Chân dung và thông tin trường lớp hiển thị trên thẻ giới thiệu
-                của bạn.
+                {t("profile.demoPersonalDesc")}
               </p>
             </div>
             <div
@@ -208,24 +217,26 @@ export default function ProfilePage() {
               <img
                 className="profile-avatar folio-avatar-main"
                 src={draft.avatar}
-                alt="Ảnh đại diện đã chọn"
+                alt={t("profile.demoSelectedAvatarAlt")}
               />
               <div>
                 <h3 style={{ margin: 0, fontSize: "14px", fontWeight: 600 }}>
-                  Ảnh đại diện
+                  {t("profile.demoAvatarHeading")}
                 </h3>
                 <p
                   className="muted"
                   style={{ margin: "4px 0 10px", fontSize: "13px" }}
                 >
-                  Chọn một chân dung minh họa cho phiên dùng thử.
+                  {t("profile.demoAvatarDesc")}
                 </p>
                 <div className="avatar-options" style={{ flexWrap: "wrap" }}>
                   {avatars.map((avatar, index) => (
                     <button
                       type="button"
                       key={avatar}
-                      aria-label={`Chọn ảnh mẫu ${index + 1}`}
+                      aria-label={t("profile.demoChooseAvatarAria", {
+                        index: index + 1,
+                      })}
                       aria-pressed={draft.avatar === avatar}
                       className={`folio-avatar-btn ${draft.avatar === avatar ? "chosen" : ""}`}
                       onClick={() => set("avatar", avatar)}
@@ -238,7 +249,7 @@ export default function ProfilePage() {
             </div>
             <div className="form-grid">
               <Field
-                label="Họ và tên"
+                label={t("common.fullName")}
                 required
                 value={draft.fullName}
                 maxLength={80}
@@ -246,34 +257,36 @@ export default function ProfilePage() {
                 onChange={(e) => set("fullName", e.target.value)}
               />
               <DateField
-                label="Ngày sinh"
+                label={t("common.birthDate")}
                 required
                 value={draft.birthDate}
                 error={errors.birthDate}
                 onChange={(value) => set("birthDate", value)}
               />
               <SelectField
-                label="Giới tính"
+                label={t("common.gender")}
                 value={draft.gender}
                 onChange={(e) => set("gender", e.target.value)}
               >
-                <option value="">Chưa chia sẻ</option>
-                <option>Nam</option>
-                <option>Nữ</option>
-                <option>Khác</option>
+                <option value="">{t("profile.genderNotShared")}</option>
+                <option value="Nam">{translateGender("Nam", locale)}</option>
+                <option value="Nữ">{translateGender("Nữ", locale)}</option>
+                <option value="Khác">{translateGender("Khác", locale)}</option>
               </SelectField>
               <SelectField
-                label="Khoa"
+                label={t("common.faculty")}
                 value={draft.faculty}
                 onChange={(e) => set("faculty", e.target.value)}
               >
-                <option value="">Chọn khoa</option>
+                <option value="">{t("common.faculty")}</option>
                 {faculties.map((item) => (
-                  <option key={item}>{item}</option>
+                  <option key={item} value={item}>
+                    {translateFaculty(item, locale)}
+                  </option>
                 ))}
               </SelectField>
               <Field
-                label="Khóa học"
+                label={t("common.cohortLabel")}
                 value={draft.cohort}
                 error={errors.cohort}
                 placeholder="2024"
@@ -281,30 +294,33 @@ export default function ProfilePage() {
                 inputMode="numeric"
                 onChange={(e) => set("cohort", e.target.value)}
               />
-              <Field label="Email sinh viên" value={draft.email} readOnly />
+              <Field
+                label={t("common.studentEmail")}
+                value={draft.email}
+                readOnly
+              />
             </div>
           </section>
 
           <section style={sectionStyle}>
             <div>
-              <h2 className="folio-subhead">Đôi nét về bạn</h2>
+              <h2 className="folio-subhead">{t("profile.demoAboutHeading")}</h2>
               <p
                 className="muted"
                 style={{ margin: "4px 0 0", fontSize: "13px" }}
               >
-                Một lời giới thiệu chân thật giúp cuộc trò chuyện đầu tiên tự
-                nhiên hơn.
+                {t("profile.demoAboutDesc")}
               </p>
             </div>
             <div className="field">
-              <label htmlFor="bio">Giới thiệu bản thân</label>
+              <label htmlFor="bio">{t("profile.bioLabel")}</label>
               <textarea
                 id="bio"
                 rows={4}
                 maxLength={500}
                 value={draft.bio}
                 onChange={(e) => set("bio", e.target.value)}
-                placeholder="Viết vài dòng tự nhiên về nhịp sống, môn học hoặc thói quen cuối tuần của bạn…"
+                placeholder={t("profile.demoBioPlaceholder")}
               />
               <small
                 className="muted"
@@ -325,7 +341,7 @@ export default function ProfilePage() {
                   padding: 0,
                 }}
               >
-                Sở thích
+                {t("common.interests")}
               </legend>
               <div className="tags" style={{ gap: "8px" }}>
                 {interests.map((interest) => {
@@ -348,7 +364,7 @@ export default function ProfilePage() {
                       }
                     >
                       {active && <Check size={14} aria-hidden="true" />}
-                      {interest}
+                      {translateInterest(interest, locale)}
                     </button>
                   );
                 })}
@@ -357,19 +373,25 @@ export default function ProfilePage() {
           </section>
 
           <section style={sectionStyle}>
-            <h2 className="folio-subhead">Tiêu chí gặp gỡ</h2>
+            <h2 className="folio-subhead">{t("profile.demoMatchingHeading")}</h2>
             <SelectField
-              label="Mong muốn kết nối"
+              label={t("common.connectionGoal")}
               value={draft.connectionGoal}
               onChange={(e) => set("connectionGoal", e.target.value)}
             >
-              <option>Mối quan hệ nghiêm túc</option>
-              <option>Bạn bè</option>
-              <option>Cùng khám phá</option>
+              <option value="Mối quan hệ nghiêm túc">
+                {translateConnectionGoal("Mối quan hệ nghiêm túc", locale)}
+              </option>
+              <option value="Bạn bè">
+                {translateConnectionGoal("Bạn bè", locale)}
+              </option>
+              <option value="Cùng khám phá">
+                {translateConnectionGoal("Cùng khám phá", locale)}
+              </option>
             </SelectField>
             <div className="form-grid">
               <Field
-                label="Tuổi tối thiểu"
+                label={t("discovery.minAge")}
                 type="number"
                 min={18}
                 max={100}
@@ -382,7 +404,7 @@ export default function ProfilePage() {
                 }
               />
               <Field
-                label="Tuổi tối đa"
+                label={t("discovery.maxAge")}
                 type="number"
                 min={18}
                 max={100}
@@ -395,7 +417,7 @@ export default function ProfilePage() {
                 }
               />
               <SelectField
-                label="Giới tính muốn gặp"
+                label={t("discovery.preferredGender")}
                 value={draft.preferences.preferredGender}
                 onChange={(e) =>
                   set("preferences", {
@@ -404,13 +426,13 @@ export default function ProfilePage() {
                   })
                 }
               >
-                <option value="">Tất cả</option>
-                <option>Nam</option>
-                <option>Nữ</option>
-                <option>Khác</option>
+                <option value="">{t("common.all")}</option>
+                <option value="Nam">{translateGender("Nam", locale)}</option>
+                <option value="Nữ">{translateGender("Nữ", locale)}</option>
+                <option value="Khác">{translateGender("Khác", locale)}</option>
               </SelectField>
               <SelectField
-                label="Khoa muốn gặp"
+                label={t("discovery.preferredFaculty")}
                 value={draft.preferences.preferredFaculty}
                 onChange={(e) =>
                   set("preferences", {
@@ -419,9 +441,11 @@ export default function ProfilePage() {
                   })
                 }
               >
-                <option value="">Tất cả các khoa</option>
+                <option value="">{t("demo.allFaculties")}</option>
                 {faculties.map((item) => (
-                  <option key={item}>{item}</option>
+                  <option key={item} value={item}>
+                    {translateFaculty(item, locale)}
+                  </option>
                 ))}
               </SelectField>
             </div>
@@ -436,7 +460,7 @@ export default function ProfilePage() {
                   })
                 }
               />
-              Chỉ hồ sơ đã xác thực (mô phỏng)
+              {t("profile.demoVerifiedOnly")}
             </label>
             {errors.preferences && (
               <p role="alert" className="error">
@@ -454,10 +478,10 @@ export default function ProfilePage() {
           >
             <span className="muted" role={saved ? "status" : undefined}>
               {saved
-                ? "Đã lưu thành công"
-                : "Thay đổi lưu cục bộ trên trình duyệt này."}
+                ? t("profile.demoSavedShort")
+                : t("profile.demoSaveLocalHint")}
             </span>
-            <Button type="submit">Lưu hồ sơ</Button>
+            <Button type="submit">{t("profile.saveProfile")}</Button>
           </div>
         </form>
 
@@ -478,7 +502,7 @@ export default function ProfilePage() {
                   color: "var(--ink-soft)",
                 }}
               >
-                Xem trước hồ sơ
+                {t("profile.demoPreviewHeading")}
               </span>
               <span
                 aria-hidden="true"
@@ -491,7 +515,7 @@ export default function ProfilePage() {
               />
             </div>
             <div className="folio-preview-portrait">
-              <img src={draft.avatar} alt="Ảnh minh họa hồ sơ" />
+              <img src={draft.avatar} alt={t("profile.demoPreviewAvatarAlt")} />
             </div>
             <h2
               style={{
@@ -504,7 +528,8 @@ export default function ProfilePage() {
                 color: "var(--ink)",
               }}
             >
-              {draft.fullName || "Tên của bạn"}, {ageAt(draft.birthDate) || "—"}
+              {draft.fullName || t("profile.demoPreviewNameFallback")},{" "}
+              {ageAt(draft.birthDate) || "—"}
             </h2>
             <p
               style={{
@@ -513,9 +538,12 @@ export default function ProfilePage() {
                 color: "var(--ink-soft)",
               }}
             >
-              {[draft.faculty, draft.cohort ? `K${draft.cohort}` : ""]
+              {[
+                draft.faculty ? translateFaculty(draft.faculty, locale) : "",
+                draft.cohort ? `K${draft.cohort}` : "",
+              ]
                 .filter(Boolean)
-                .join(" · ") || "Chưa chọn khoa"}
+                .join(" · ") || t("profile.demoPreviewNoFaculty")}
             </p>
             {draft.bio.trim() && (
               <p
@@ -529,7 +557,7 @@ export default function ProfilePage() {
                 “{draft.bio.trim()}”
               </p>
             )}
-            <Tags items={draft.interests} />
+            <Tags items={draft.interests.map((item) => translateInterest(item, locale))} />
             {draft.connectionGoal && (
               <p
                 style={{
@@ -540,7 +568,9 @@ export default function ProfilePage() {
                   color: "var(--ink-soft)",
                 }}
               >
-                Mong muốn: {draft.connectionGoal}
+                {t("profile.demoPreviewGoalPrefix", {
+                  goal: translateConnectionGoal(draft.connectionGoal, locale),
+                })}
               </p>
             )}
           </section>

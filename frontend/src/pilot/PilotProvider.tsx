@@ -3,12 +3,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { io } from "socket.io-client";
 import type { z } from "zod";
+import { translate, useI18n } from "../i18n";
 import { ApiError, pilotRequest, type RequestOptions } from "./api";
 
 interface PilotConfig {
@@ -52,6 +54,11 @@ export function PilotProvider({
   supabase: SupabaseClient;
   children: ReactNode;
 }) {
+  const { locale } = useI18n();
+  const localeRef = useRef(locale);
+  useEffect(() => {
+    localeRef.current = locale;
+  }, [locale]);
   const [session, setSession] = useState<Session | null>(null);
   const [recoveryGrant, setRecoveryGrant] = useState<{
     accessToken: string;
@@ -116,9 +123,7 @@ export function PilotProvider({
     void supabase.auth.getSession().then(({ error }) => {
       if (!active) return;
       setAuthError(
-        error
-          ? "Không thể kiểm tra phiên đăng nhập. Vui lòng đăng nhập lại."
-          : "",
+        error ? translate(localeRef.current, "auth.sessionCheckError") : "",
       );
       setReady(true);
     });
@@ -180,7 +185,11 @@ export function PilotProvider({
         data: { session: currentSession },
       } = await supabase.auth.getSession();
       const currentToken = currentSession?.access_token;
-      if (!currentToken) throw new ApiError(401, "Vui lòng đăng nhập lại.");
+      if (!currentToken)
+        throw new ApiError(
+          401,
+          translate(localeRef.current, "auth.signInAgainError"),
+        );
       try {
         return await pilotRequest(
           config.api,
@@ -207,7 +216,9 @@ export function PilotProvider({
             );
           }
           if (!renewedToken) {
-            setAuthError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+            setAuthError(
+              translate(localeRef.current, "auth.sessionExpiredError"),
+            );
             await supabase.auth.signOut({ scope: "local" });
           }
         }
@@ -223,7 +234,11 @@ export function PilotProvider({
         auth: supabase.auth,
         storage: supabase.storage,
         download: async (path) => {
-          if (!token) throw new ApiError(401, "Vui lòng đăng nhập lại.");
+          if (!token)
+            throw new ApiError(
+              401,
+              translate(localeRef.current, "auth.signInAgainError"),
+            );
           const response = await fetch(
             `${config.api.replace(/\/$/, "")}/api${path}`,
             {
@@ -234,7 +249,7 @@ export function PilotProvider({
           if (!response.ok)
             throw new ApiError(
               response.status,
-              "Không tải được báo cáo. Vui lòng thử lại.",
+              translate(localeRef.current, "admin.downloadReportError"),
             );
           return response.blob();
         },

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "../components/ui";
+import { useI18n } from "../i18n";
 
 export function useOtpCooldown() {
   const [deadline, setDeadline] = useState(0);
@@ -37,6 +38,7 @@ export function OtpResendButton({
   busy: boolean;
   onClick: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <Button
       variant="secondary"
@@ -44,7 +46,9 @@ export function OtpResendButton({
       disabled={busy || seconds > 0}
       onClick={onClick}
     >
-      {seconds > 0 ? `Gửi lại mã sau ${seconds} giây` : "Gửi lại mã"}
+      {seconds > 0
+        ? t("auth.resendAfter", { seconds })
+        : t("auth.resendCode")}
     </Button>
   );
 }

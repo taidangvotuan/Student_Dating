@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Bell, CheckCheck, Heart, LoaderCircle, X } from "lucide-react";
 import { dateLabel, timeLabel } from "../../services/dates";
+import { useI18n } from "../../i18n";
 import "./notification-menu.css";
 
 export interface NotificationPreview {
@@ -45,6 +46,7 @@ export function NotificationMenu({
     action: NotificationReply,
   ) => Promise<NotificationReplyResult>;
 }) {
+  const { t } = useI18n();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const generation = useRef(0);
@@ -114,7 +116,7 @@ export function NotificationMenu({
         setActionError(
           err instanceof Error
             ? err.message
-            : "Chưa thể trả lời lượt thích. Vui lòng thử lại.",
+            : t("notifications.replyError"),
         );
     } finally {
       setBusy("");
@@ -136,7 +138,7 @@ export function NotificationMenu({
         setActionError(
           err instanceof Error
             ? err.message
-            : "Chưa thể cập nhật thông báo. Vui lòng thử lại.",
+            : t("notifications.updateError"),
         );
     } finally {
       setBusy("");
@@ -149,7 +151,7 @@ export function NotificationMenu({
         type="button"
         ref={triggerRef}
         className="notification-button notification-preview-trigger"
-        aria-label={`Thông báo nhanh, ${unreadCount} chưa đọc`}
+        aria-label={t("notifications.quickAria", { count: unreadCount })}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={dialogId}
@@ -195,11 +197,11 @@ export function NotificationMenu({
         }}
       >
         <header className="notification-preview-header">
-          <h2 id={titleId}>Thông báo</h2>
+          <h2 id={titleId}>{t("notifications.quickTitle")}</h2>
           <button
             type="button"
             className="notification-preview-close"
-            aria-label="Đóng thông báo nhanh"
+            aria-label={t("notifications.closeQuick")}
             onClick={() => close()}
           >
             <X size={18} aria-hidden="true" />
@@ -208,15 +210,16 @@ export function NotificationMenu({
         <div className="notification-preview-toolbar">
           <span>
             {unreadCount
-              ? `${unreadCount} chưa đọc`
-              : "Bạn đã đọc hết thông báo"}
+              ? t("nav.unreadCount", { count: unreadCount })
+              : t("notifications.allRead")}
           </span>
           <button
             type="button"
             disabled={!unreadCount || loading || !!busy}
             onClick={() => void act()}
           >
-            <CheckCheck size={15} aria-hidden="true" /> Đọc tất cả
+            <CheckCheck size={15} aria-hidden="true" />{" "}
+            {t("notifications.readAll")}
           </button>
         </div>
         <div
@@ -232,7 +235,7 @@ export function NotificationMenu({
                   disabled={loading || !!busy}
                   onClick={onRetry}
                 >
-                  Thử lại
+                  {t("common.retry")}
                 </button>
               )}
             </div>
@@ -253,7 +256,8 @@ export function NotificationMenu({
           )}
           {loading && !items.length ? (
             <p className="notification-preview-status" role="status">
-              <LoaderCircle size={18} aria-hidden="true" /> Đang tải…
+              <LoaderCircle size={18} aria-hidden="true" />{" "}
+              {t("common.loading")}
             </p>
           ) : latest.length ? (
             <ul className="notification-preview-list">
@@ -279,7 +283,7 @@ export function NotificationMenu({
                           {timeLabel(item.createdAt)}
                         </time>
                         {" · "}
-                        {item.unread ? "Chưa đọc" : "Đã đọc"}
+                        {item.unread ? t("common.unread") : t("common.read")}
                       </small>
                     </span>
                     {item.unread && (
@@ -293,24 +297,27 @@ export function NotificationMenu({
                     <div
                       className="notification-preview-reply"
                       role="group"
-                      aria-label={`Trả lời lượt thích của ${item.reply.name}`}
+                      aria-label={t("notifications.replyAriaExact", {
+                        name: item.reply.name,
+                      })}
                     >
                       <button
                         type="button"
                         className="is-primary"
                         disabled={!!busy}
-                        aria-label={`Thích lại ${item.reply.name}`}
+                        aria-label={`${t("common.likeBack")} ${item.reply.name}`}
                         onClick={() => void reply(item.id, "like")}
                       >
-                        <Heart size={15} aria-hidden="true" /> Thích lại
+                        <Heart size={15} aria-hidden="true" />{" "}
+                        {t("common.likeBack")}
                       </button>
                       <button
                         type="button"
                         disabled={!!busy}
-                        aria-label={`Bỏ qua ${item.reply.name}`}
+                        aria-label={`${t("common.skip")} ${item.reply.name}`}
                         onClick={() => void reply(item.id, "skip")}
                       >
-                        <X size={15} aria-hidden="true" /> Bỏ qua
+                        <X size={15} aria-hidden="true" /> {t("common.skip")}
                       </button>
                     </div>
                   )}
@@ -319,8 +326,8 @@ export function NotificationMenu({
             </ul>
           ) : !error ? (
             <div className="notification-preview-empty">
-              <strong>Chưa có thông báo</strong>
-              <p>Kết nối và tin nhắn mới sẽ hiện tại đây.</p>
+              <strong>{t("notifications.emptyExactTitle")}</strong>
+              <p>{t("notifications.demoEmptyDesc")}</p>
             </div>
           ) : null}
         </div>
@@ -329,7 +336,7 @@ export function NotificationMenu({
           to="/notifications"
           onClick={() => close(false)}
         >
-          Xem tất cả thông báo
+          {t("notifications.viewAll")}
         </Link>
       </dialog>
     </>

@@ -1,4 +1,5 @@
 import { Button } from "../components/ui";
+import { useI18n } from "../i18n";
 
 export function LoadFeedback({
   error,
@@ -9,6 +10,7 @@ export function LoadFeedback({
   loading: boolean;
   retry: () => void;
 }) {
+  const { t } = useI18n();
   if (error)
     return (
       <div
@@ -26,7 +28,7 @@ export function LoadFeedback({
           {error}
         </p>
         <Button variant="secondary" onClick={retry}>
-          Thử lại
+          {t("common.retry")}
         </Button>
       </div>
     );
@@ -41,7 +43,7 @@ export function LoadFeedback({
           color: "var(--ink-soft)",
         }}
       >
-        Đang tải…
+        {t("common.loading")}
       </p>
     );
   return null;

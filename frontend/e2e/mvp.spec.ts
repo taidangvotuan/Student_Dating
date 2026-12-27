@@ -729,3 +729,52 @@ test("demo unmatch keeps read-only history and reconnect waits after reload or u
   await expect(page.getByLabel("Tin nhắn của bạn")).toBeDisabled();
   await expect(page.getByRole("log")).toContainText("Giữ lịch sử này");
 });
+
+test("language toggle switches whole demo web between VI and EN and persists", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("lang", "vi");
+  const switcher = page.getByRole("group", { name: "Chọn ngôn ngữ" });
+  await switcher.getByRole("button", { name: "English" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(
+    page.getByRole("heading", { name: /Meet someone new\./ }),
+  ).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await page.getByRole("button", { name: "Try demo" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Discover", exact: true }),
+  ).toBeVisible();
+  await audit(page);
+
+  await page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: /^Likes/ })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Likes", exact: true }),
+  ).toBeVisible();
+  await audit(page);
+
+  await page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: /^Profile/ })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "My profile", exact: true }),
+  ).toBeVisible();
+  await audit(page);
+
+  await page
+    .getByRole("group", { name: "Select language" })
+    .filter({ visible: true })
+    .getByRole("button", { name: "Tiếng Việt" })
+    .click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "vi");
+  await expect(
+    page.getByRole("heading", { name: "Hồ sơ của tôi", exact: true }),
+  ).toBeVisible();
+});

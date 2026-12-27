@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { NotificationMenu } from "../components/notifications/NotificationMenu";
+import { useI18n } from "../i18n";
 import { acknowledgement, type Conversation } from "./api";
 import { canReplyToLike, likerName, useLikeReply } from "./like-reply";
 import type { useNotifications } from "./Notifications";
@@ -13,6 +14,7 @@ export function PilotNotificationMenu({
   resource: ReturnType<typeof useNotifications>;
   conversations: Conversation[];
 }) {
+  const { locale, t } = useI18n();
   const { request, refresh } = usePilot();
   const navigate = useNavigate();
   const replyToLike = useLikeReply();
@@ -21,7 +23,9 @@ export function PilotNotificationMenu({
       items={(resource.data?.items ?? []).map((item) => ({
         ...item,
         unread: item.status === "CHUA_DOC",
-        reply: canReplyToLike(item) ? { name: likerName(item) } : undefined,
+        reply: canReplyToLike(item)
+          ? { name: likerName(item, locale) }
+          : undefined,
       }))}
       unreadCount={resource.data?.unreadCount ?? 0}
       loading={resource.loading && !resource.data}
@@ -29,7 +33,7 @@ export function PilotNotificationMenu({
       onRetry={resource.retry}
       onReply={async (id, action) => {
         const item = resource.data?.items.find((value) => value.id === id);
-        if (!item) throw new Error("Thông báo này không còn nữa.");
+        if (!item) throw new Error(t("error.404"));
         return replyToLike(item, action);
       }}
       onSelect={async (id) => {
@@ -37,7 +41,7 @@ export function PilotNotificationMenu({
         if (!item) return;
         if (item.status === "CHUA_DOC") {
           await request(
-            `/notifications/${encodeURIComponent(id)}/read`,
+            `/notifications/${encodeURIComponent(id)}/read${locale === "en" ? "?locale=en" : ""}`,
             acknowledgement,
             { method: "PUT" },
           );

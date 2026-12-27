@@ -9,19 +9,15 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useDemo } from "../../app/DemoProvider";
+import { useI18n } from "../../i18n";
 import { createInitialState } from "../../mocks/data";
+import { LanguageToggle } from "../LanguageToggle";
 import { Brand, Button, Modal } from "../ui";
 import { DemoNotificationMenu } from "../notifications/DemoNotificationMenu";
 import "./discovery-shell.css";
 
-const links = [
-  { to: "/discover", label: "Khám phá", Icon: Compass },
-  { to: "/likes", label: "Đã thích", Icon: Heart },
-  { to: "/chat", label: "Trò chuyện", Icon: MessageCircle },
-  { to: "/profile", label: "Hồ sơ", Icon: UserRound },
-];
-
 export default function Shell() {
+  const { t } = useI18n();
   const { state, update, notice, storageWarning } = useDemo();
   const [reset, setReset] = useState(false);
   const navigate = useNavigate();
@@ -32,30 +28,38 @@ export default function Shell() {
     (sum, item) => sum + (item.hidden ? 0 : item.unreadCount),
     0,
   );
+  const links = [
+    { to: "/discover", label: t("nav.discover"), Icon: Compass },
+    { to: "/likes", label: t("nav.likesDemo"), Icon: Heart },
+    { to: "/chat", label: t("nav.chat"), Icon: MessageCircle },
+    { to: "/profile", label: t("nav.profile"), Icon: UserRound },
+  ];
 
   return (
     <div
       className={`app-shell coastal-shell demo-shell ${isDiscover ? "discovery-shell" : ""}`}
     >
       <a className="skip-link" href="#main-content">
-        Đến nội dung chính
+        {t("app.skipToMain")}
       </a>
       <aside className="sidebar">
         <NavLink
           to="/discover"
           className="brand-link"
-          aria-label="studentdating, về Khám phá"
+          aria-label={t("app.brandDiscoverLabel")}
         >
           <Brand />
         </NavLink>
-        <nav aria-label="Điều hướng chính" className="main-nav">
+        <nav aria-label={t("nav.mainLabel")} className="main-nav">
           {links.map(({ to, label, Icon }) => {
             const count = to === "/chat" ? chatUnread : 0;
             return (
               <NavLink
                 key={to}
                 to={to}
-                aria-label={count ? `${label}, ${count} chưa đọc` : label}
+                aria-label={
+                  count ? t("nav.itemWithUnread", { label, count }) : label
+                }
                 className={({ isActive }) =>
                   `nav-item ${isActive ? "active" : ""}`
                 }
@@ -69,19 +73,19 @@ export default function Shell() {
         </nav>
         <div className="sidebar-bottom">
           <Button variant="ghost" onClick={() => setReset(true)}>
-            <RotateCcw size={15} aria-hidden="true" /> Đặt lại demo
+            <RotateCcw size={15} aria-hidden="true" /> {t("nav.resetDemo")}
           </Button>
           <Button
             variant="ghost"
             onClick={() => update((s) => ({ ...s, session: false }))}
           >
-            <LogOut size={15} aria-hidden="true" /> Thoát trải nghiệm
+            <LogOut size={15} aria-hidden="true" /> {t("nav.exitDemo")}
           </Button>
           <NavLink to="/profile" className="user-mini">
             <img src={state.profile.avatar} alt="" />
             <span>
               <strong>{state.profile.fullName}</strong>
-              <small>Hồ sơ cá nhân</small>
+              <small>{t("common.personalProfile")}</small>
             </span>
           </NavLink>
         </div>
@@ -91,23 +95,24 @@ export default function Shell() {
           <NavLink
             className="mobile-brand"
             to="/discover"
-            aria-label="studentdating, về Khám phá"
+            aria-label={t("app.brandDiscoverLabel")}
           >
             <Brand />
           </NavLink>
           <div className="topbar-right">
+            {!isDiscover && <LanguageToggle />}
             {pathname.startsWith("/profile") && (
               <details className="mobile-account-tools">
-                <summary>Công cụ tài khoản</summary>
-                <nav aria-label="Công cụ tài khoản">
+                <summary>{t("common.accountTools")}</summary>
+                <nav aria-label={t("common.accountTools")}>
                   <Button variant="ghost" onClick={() => setReset(true)}>
-                    Đặt lại demo
+                    {t("nav.resetDemo")}
                   </Button>
                   <Button
                     variant="ghost"
                     onClick={() => update((s) => ({ ...s, session: false }))}
                   >
-                    Thoát trải nghiệm
+                    {t("nav.exitDemo")}
                   </Button>
                 </nav>
               </details>
@@ -116,7 +121,7 @@ export default function Shell() {
             <NavLink
               to="/profile"
               className="top-avatar"
-              aria-label="Hồ sơ của tôi"
+              aria-label={t("nav.myProfile")}
             >
               <img src={state.profile.avatar} alt="" />
             </NavLink>
@@ -142,13 +147,14 @@ export default function Shell() {
         </div>
       )}
       {reset && (
-        <Modal title="Bắt đầu lại trải nghiệm?" onClose={() => setReset(false)}>
-          <p>
-            Hồ sơ, tin nhắn và lượt tương tác thử nghiệm sẽ quay về mặc định.
-          </p>
+        <Modal
+          title={t("demo.resetModalTitle")}
+          onClose={() => setReset(false)}
+        >
+          <p>{t("demo.resetModalDesc")}</p>
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setReset(false)}>
-              Giữ tiến độ
+              {t("demo.keepProgress")}
             </Button>
             <Button
               onClick={() => {
@@ -157,7 +163,7 @@ export default function Shell() {
                 navigate("/discover");
               }}
             >
-              Đặt lại demo
+              {t("nav.resetDemo")}
             </Button>
           </div>
         </Modal>

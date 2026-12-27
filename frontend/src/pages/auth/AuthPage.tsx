@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { Button, Field } from "../../components/ui";
 import { useDemo } from "../../app/DemoProvider";
+import { useI18n } from "../../i18n";
 import {
   validateLogin,
   type LoginErrors,
@@ -10,6 +11,7 @@ import {
 } from "../../services/auth";
 
 export default function AuthPage() {
+  const { locale, t } = useI18n();
   const { update, notice, storageWarning } = useDemo();
   const navigate = useNavigate();
   const [values, setValues] = useState<LoginValues>({
@@ -24,7 +26,7 @@ export default function AuthPage() {
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    const next = validateLogin(values);
+    const next = validateLogin(values, locale);
     setErrors(next);
     if (Object.keys(next).length) return;
     update((state) => ({ ...state, session: true }));
@@ -32,19 +34,17 @@ export default function AuthPage() {
   }
   return (
     <section className="coastal-form-content">
-      <h1>Đăng nhập</h1>
-      <p className="coastal-form-intro">
-        Nhập email sinh viên .edu.vn hoặc mở nhanh bản dùng thử.
-      </p>
+      <h1>{t("auth.signInTitle")}</h1>
+      <p className="coastal-form-intro">{t("auth.demoLoginSubtitle")}</p>
       <div className="auth-tabs">
         <Link to="/login" className="selected">
-          Đăng nhập
+          {t("auth.signInTitle")}
         </Link>
-        <Link to="/register">Đăng ký</Link>
+        <Link to="/register">{t("auth.tabRegister")}</Link>
       </div>
       <form noValidate onSubmit={submit}>
         <Field
-          label="Email sinh viên"
+          label={t("common.studentEmail")}
           type="email"
           autoComplete="email"
           placeholder="24520001@gm.uit.edu.vn"
@@ -55,10 +55,10 @@ export default function AuthPage() {
         />
         <div className="password-field">
           <Field
-            label="Mật khẩu"
+            label={t("common.password")}
             type={visible ? "text" : "password"}
             autoComplete="current-password"
-            placeholder="Ít nhất 8 ký tự"
+            placeholder={t("auth.passwordPlaceholder")}
             value={values.password}
             error={errors.password}
             onChange={(e) => set("password", e.target.value)}
@@ -66,18 +66,20 @@ export default function AuthPage() {
           />
           <Button
             variant="ghost"
-            aria-label={visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+            aria-label={
+              visible ? t("auth.hidePassword") : t("auth.showPassword")
+            }
             onClick={() => setVisible(!visible)}
           >
             {visible ? <EyeOff size={18} /> : <Eye size={18} />}
           </Button>
         </div>
         <Button type="submit" className="full-width">
-          Đăng nhập demo
+          {t("auth.demoSignInButton")}
         </Button>
       </form>
       <div className="or-divider">
-        <span>hoặc</span>
+        <span>{t("common.or")}</span>
       </div>
       <Button
         variant="secondary"
@@ -87,11 +89,9 @@ export default function AuthPage() {
           navigate("/discover");
         }}
       >
-        Trải nghiệm demo
+        {t("welcome.tryDemo")}
       </Button>
-      <p className="auth-disclaimer">
-        Bản mô phỏng cục bộ — mật khẩu không được lưu.
-      </p>
+      <p className="auth-disclaimer">{t("auth.demoBanner")}</p>
       {(notice || storageWarning) && (
         <p role="status">{notice || storageWarning}</p>
       )}

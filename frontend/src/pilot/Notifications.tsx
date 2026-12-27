@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Heart, X } from "lucide-react";
 import { Button, EmptyState } from "../components/ui";
+import { useI18n } from "../i18n";
 import { dateLabel } from "../services/dates";
 import {
   acknowledgement,
@@ -25,11 +26,16 @@ import {
 } from "./like-reply";
 
 export function useNotifications() {
+  const { locale } = useI18n();
   const { request, revision } = usePilot();
   const load = useCallback(
     (signal: AbortSignal) =>
-      request("/notifications?limit=50", notificationsResponse, { signal }),
-    [request],
+      request(
+        `/notifications?limit=50&locale=${locale}`,
+        notificationsResponse,
+        { signal },
+      ),
+    [request, locale],
   );
   return useResource(load, revision);
 }
@@ -41,6 +47,7 @@ export function Notifications({
   resource: ReturnType<typeof useNotifications>;
   conversations: Conversation[];
 }) {
+  const { locale, t } = useI18n();
   const { request, refresh } = usePilot();
   const navigate = useNavigate();
   const [busy, setBusy] = useState("");
@@ -49,11 +56,11 @@ export function Notifications({
   const load = useCallback(
     (signal: AbortSignal) =>
       request(
-        `/notifications?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+        `/notifications?limit=50&locale=${locale}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
         notificationsResponse,
         { signal },
       ),
-    [request, cursor],
+    [request, cursor, locale],
   );
   const page = useResource(load);
   const displayed = cursor ? page : resource;
@@ -74,7 +81,7 @@ export function Notifications({
       setReplyNotice(await replyToLike(item, action));
       page.retry();
     } catch (err) {
-      setError(err instanceof Error ? err.message : errorText(err));
+      setError(err instanceof Error ? err.message : errorText(err, locale));
     } finally {
       setBusy("");
     }
@@ -88,7 +95,7 @@ export function Notifications({
     try {
       if (item.status === "CHUA_DOC") {
         await request(
-          `/notifications/${encodeURIComponent(item.id)}/read`,
+          `/notifications/${encodeURIComponent(item.id)}/read?locale=${locale}`,
           acknowledgement,
           { method: "PUT" },
         );
@@ -102,7 +109,7 @@ export function Notifications({
       );
       if (destination) navigate(destination);
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy("");
     }
@@ -112,9 +119,9 @@ export function Notifications({
   return (
     <div className="pilot-notifications-page">
       <header className="pilot-notifications-header">
-        <h1>Thông báo</h1>
+        <h1>{t("notifications.title")}</h1>
         <span className="pilot-notifications-count">
-          {unreadCount} chưa đọc
+          {t("nav.unreadCount", { count: unreadCount })}
         </span>
       </header>
       {error && (
@@ -141,13 +148,13 @@ export function Notifications({
       {displayed.data && (
         <section
           className="pilot-notifications-feed"
-          aria-label="Danh sách thông báo"
+          aria-label={t("notifications.listAriaExact")}
         >
           {displayed.data.items.length ? (
             <div className="pilot-notifications-list">
               {displayed.data.items.map((item) => {
                 const unread = item.status === "CHUA_DOC";
-                const name = likerName(item);
+                const name = likerName(item, locale);
                 return (
                   <div
                     className={`pilot-notification-entry${unread ? " is-unread" : ""}`}
@@ -173,7 +180,7 @@ export function Notifications({
                         </span>
                         <small className="pilot-notification-meta">
                           {dateLabel(item.createdAt)} ·{" "}
-                          {unread ? "Chưa đọc" : "Đã đọc"}
+                          {unread ? t("common.unread") : t("common.read")}
                         </small>
                       </span>
                       <span className="pilot-notification-body">
@@ -184,22 +191,23 @@ export function Notifications({
                       <div
                         className="pilot-notification-reply"
                         role="group"
-                        aria-label={`Trả lời lượt thích của ${name}`}
+                        aria-label={t("notifications.replyAriaExact", { name })}
                       >
                         <Button
                           disabled={!!busy}
-                          aria-label={`Thích lại ${name}`}
+                          aria-label={`${t("common.likeBack")} ${name}`}
                           onClick={() => void reply(item, "like")}
                         >
-                          <Heart size={16} aria-hidden="true" /> Thích lại
+                          <Heart size={16} aria-hidden="true" />{" "}
+                          {t("common.likeBack")}
                         </Button>
                         <Button
                           variant="secondary"
                           disabled={!!busy}
-                          aria-label={`Bỏ qua ${name}`}
+                          aria-label={`${t("common.skip")} ${name}`}
                           onClick={() => void reply(item, "skip")}
                         >
-                          <X size={16} aria-hidden="true" /> Bỏ qua
+                          <X size={16} aria-hidden="true" /> {t("common.skip")}
                         </Button>
                       </div>
                     )}
@@ -209,15 +217,15 @@ export function Notifications({
             </div>
           ) : (
             <EmptyState
-              title="Chưa có thông báo"
-              description="Các cập nhật ghép đôi và tin nhắn mới sẽ hiển thị tại đây."
+              title={t("notifications.emptyExactTitle")}
+              description={t("notifications.emptyExactDesc")}
             />
           )}
           {(cursor || displayed.data.nextCursor) && (
             <div className="pilot-notifications-pagination">
               {cursor && (
                 <Button variant="ghost" onClick={() => setCursor("")}>
-                  Về đầu danh sách
+                  {t("notifications.backToStart")}
                 </Button>
               )}
               {displayed.data.nextCursor && (
@@ -225,7 +233,7 @@ export function Notifications({
                   variant="secondary"
                   onClick={() => setCursor(displayed.data?.nextCursor ?? "")}
                 >
-                  Trang thông báo tiếp theo
+                  {t("notifications.nextPageExact")}
                 </Button>
               )}
             </div>

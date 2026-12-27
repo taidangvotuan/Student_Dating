@@ -2,21 +2,26 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { LogOut, RotateCcw } from "lucide-react";
 import { useDemo } from "../app/DemoProvider";
+import { useI18n } from "../i18n";
 import { createInitialState } from "../mocks/data";
 import { Button, Modal } from "./ui";
 
 export default function DemoControls() {
+  const { t } = useI18n();
   const { update } = useDemo();
   const navigate = useNavigate();
   const [reset, setReset] = useState(false);
 
   return (
-    <section className="mobile-demo-controls" aria-label="Phiên dùng thử">
-      <p>Dữ liệu dùng thử chỉ lưu trên trình duyệt này.</p>
+    <section
+      className="mobile-demo-controls"
+      aria-label={t("demo.controlsAria")}
+    >
+      <p>{t("demo.controlsDesc")}</p>
       <div className="demo-control-buttons">
         <Button variant="secondary" onClick={() => setReset(true)}>
           <RotateCcw size={15} aria-hidden="true" />
-          Đặt lại demo
+          {t("nav.resetDemo")}
         </Button>
         <Button
           variant="ghost"
@@ -26,17 +31,18 @@ export default function DemoControls() {
           }}
         >
           <LogOut size={15} aria-hidden="true" />
-          Thoát trải nghiệm
+          {t("nav.exitDemo")}
         </Button>
       </div>
       {reset && (
-        <Modal title="Bắt đầu lại trải nghiệm?" onClose={() => setReset(false)}>
-          <p>
-            Hồ sơ, tin nhắn và lượt tương tác thử nghiệm sẽ quay về mặc định.
-          </p>
+        <Modal
+          title={t("demo.resetModalTitle")}
+          onClose={() => setReset(false)}
+        >
+          <p>{t("demo.resetModalDesc")}</p>
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setReset(false)}>
-              Giữ tiến độ
+              {t("demo.keepProgress")}
             </Button>
             <Button
               onClick={() => {
@@ -44,7 +50,7 @@ export default function DemoControls() {
                 navigate("/discover");
               }}
             >
-              Đặt lại demo
+              {t("nav.resetDemo")}
             </Button>
           </div>
         </Modal>

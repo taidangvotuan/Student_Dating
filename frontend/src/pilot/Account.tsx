@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { CoastalAuthLayout } from "../components/auth/CoastalAuthLayout";
 import { Button, Field, Modal } from "../components/ui";
+import { translateAccountStatus, useI18n } from "../i18n";
 import {
   accountResponse,
   acknowledgement,
@@ -14,14 +15,8 @@ import { useResource } from "./useResource";
 
 type AccountData = z.infer<typeof accountResponse>;
 
-const statusLabels: Record<string, string> = {
-  TAM_KHOA: "Tài khoản đang tạm khóa để xem xét.",
-  BI_KHOA: "Tài khoản đã bị khóa quyền truy cập.",
-  CAM_VINH_VIEN: "Tài khoản đã ngừng quyền truy cập.",
-  VO_HIEU_HOA: "Tài khoản đang tạm ngừng hoạt động.",
-};
-
 export function AccountGate({ account }: { account: AccountData }) {
+  const { locale, t } = useI18n();
   const { request, auth, refresh } = usePilot();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -39,19 +34,19 @@ export function AccountGate({ account }: { account: AccountData }) {
           password,
         });
         if (result.error) {
-          setError("Mật khẩu chưa chính xác.");
+          setError(t("account.wrongPassword"));
           return;
         }
         // Use the newly issued token through the provider on the next render.
         const { data } = await auth.getSession();
-        if (!data.session) throw new Error("Missing session");
+        if (!data.session) throw new Error(t("error.missingSession"));
         await request("/account/reactivate", acknowledgement, {
           method: "POST",
         });
       }
       refresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
       setPassword("");
@@ -63,19 +58,19 @@ export function AccountGate({ account }: { account: AccountData }) {
       <section className="coastal-form-content pilot-form">
         <h1>
           {account.deactivated
-            ? "Kích hoạt lại tài khoản"
-            : "Tài khoản đang bị hạn chế"}
+            ? t("account.reactivateTitle")
+            : t("account.restrictedTitle")}
         </h1>
         <p style={{ margin: 0, color: "var(--ink-soft)", lineHeight: 1.55 }}>
           {account.deactivated
-            ? "Nhập mật khẩu hiện tại để mở lại tài khoản của bạn."
-            : (statusLabels[account.accountStatus] ??
-              "Tài khoản hiện chưa thể sử dụng các tính năng kết nối.")}
+            ? t("account.reactivatePrompt")
+            : translateAccountStatus(account.accountStatus, locale) ||
+              t("account.restrictedFallback")}
         </p>
         {account.canReactivate && (
           <form className="pilot-form" onSubmit={submit}>
             <Field
-              label="Mật khẩu xác nhận"
+              label={t("account.confirmPassword")}
               type="password"
               autoComplete="current-password"
               value={password}
@@ -83,7 +78,7 @@ export function AccountGate({ account }: { account: AccountData }) {
               required
             />
             <Button type="submit" disabled={busy}>
-              Kích hoạt lại
+              {t("account.reactivateButton")}
             </Button>
           </form>
         )}
@@ -96,7 +91,7 @@ export function AccountGate({ account }: { account: AccountData }) {
           variant="secondary"
           onClick={() => void auth.signOut({ scope: "local" })}
         >
-          Đăng xuất
+          {t("common.signOut")}
         </Button>
       </section>
     </CoastalAuthLayout>
@@ -108,6 +103,7 @@ export function AccountGate({ account }: { account: AccountData }) {
  * profile, so they get only account deactivation, not the block list.
  */
 export function AccountSettings({ staff = false }: { staff?: boolean }) {
+  const { locale, t } = useI18n();
   const { request, refresh } = usePilot();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -121,7 +117,7 @@ export function AccountSettings({ staff = false }: { staff?: boolean }) {
       await request("/account/deactivate", acknowledgement, { method: "POST" });
       refresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
     }
@@ -130,7 +126,7 @@ export function AccountSettings({ staff = false }: { staff?: boolean }) {
   return (
     <div style={{ maxWidth: "46rem", minWidth: 0 }}>
       <div className="page-heading">
-        <h1>Cài đặt tài khoản</h1>
+        <h1>{t("account.settingsTitle")}</h1>
       </div>
       {error && (
         <p role="alert" className="error">
@@ -190,44 +186,46 @@ export function AccountSettings({ staff = false }: { staff?: boolean }) {
                 color: "var(--ink)",
               }}
             >
-              Tạm ngừng tài khoản
+              {t("account.deactivateHeading")}
             </h2>
             <p
               className="muted"
               style={{ margin: "4px 0 0", fontSize: "13px" }}
             >
               {staff
-                ? "Tài khoản sẽ mất quyền kiểm duyệt và quản trị cho tới khi bạn đăng nhập mở lại."
-                : "Hồ sơ sẽ tạm ẩn khỏi Khám phá và ngừng nhận tương tác mới cho tới khi bạn đăng nhập mở lại."}
+                ? t("account.deactivateStaffDesc")
+                : t("account.deactivateStudentDesc")}
             </p>
           </div>
           <div>
             <Button variant="danger" onClick={() => setConfirm(true)}>
-              Vô hiệu hóa
+              {t("account.deactivateButton")}
             </Button>
           </div>
         </section>
       </div>
 
       {confirm && (
-        <Modal title="Vô hiệu hóa tài khoản?" onClose={() => setConfirm(false)}>
+        <Modal
+          title={t("account.deactivateModalTitle")}
+          onClose={() => setConfirm(false)}
+        >
           <p>
             {staff
-              ? "Tài khoản của bạn sẽ tạm ngừng."
-              : "Hồ sơ của bạn sẽ tạm ẩn."}{" "}
-            Bất cứ lúc nào muốn quay lại, bạn chỉ cần đăng nhập và xác nhận mật
-            khẩu.
+              ? t("account.deactivateModalStaff")
+              : t("account.deactivateModalStudent")}{" "}
+            {t("account.deactivateModalCommon")}
           </p>
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setConfirm(false)}>
-              Hủy
+              {t("common.cancel")}
             </Button>
             <Button
               variant="danger"
               disabled={busy}
               onClick={() => void deactivate()}
             >
-              Xác nhận vô hiệu hóa
+              {t("account.deactivateConfirm")}
             </Button>
           </div>
         </Modal>
@@ -247,6 +245,7 @@ function BlockedUsers({
   setError: (error: string) => void;
   setNotice: (notice: string) => void;
 }) {
+  const { locale, t } = useI18n();
   const { request, refresh } = usePilot();
   const [cursor, setCursor] = useState("");
   const load = useCallback(
@@ -269,11 +268,11 @@ function BlockedUsers({
         acknowledgement,
         { method: "DELETE" },
       );
-      setNotice("Đã bỏ chặn. Hai bên cần thích lại nhau để kết nối.");
+      setNotice(t("account.unblockedNotice"));
       blocks.retry();
       refresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, locale));
     } finally {
       setBusy(false);
     }
@@ -293,10 +292,10 @@ function BlockedUsers({
             color: "var(--ink)",
           }}
         >
-          Danh sách đã chặn
+          {t("account.blockedHeading")}
         </h2>
         <p className="muted" style={{ margin: "4px 0 0", fontSize: "13px" }}>
-          Những người bạn đã chặn sẽ không thể nhắn tin hoặc thấy hồ sơ của bạn.
+          {t("account.blockedDesc")}
         </p>
       </div>
       <LoadFeedback {...blocks} />
@@ -322,7 +321,7 @@ function BlockedUsers({
                 disabled={busy}
                 onClick={() => void unblock(item.id)}
               >
-                Bỏ chặn
+                {t("common.unblock")}
               </Button>
             </div>
           ))}
@@ -330,14 +329,14 @@ function BlockedUsers({
       )}
       {blocks.data && !blocks.data.items.length && (
         <p className="muted" style={{ margin: 0, fontSize: "14px" }}>
-          Bạn chưa chặn ai.
+          {t("account.blockedEmpty")}
         </p>
       )}
       {(cursor || blocks.data?.nextCursor) && (
         <div className="pilot-inline-actions">
           {cursor && (
             <Button variant="ghost" onClick={() => setCursor("")}>
-              Về đầu
+              {t("common.backToStart")}
             </Button>
           )}
           {blocks.data?.nextCursor && (
@@ -345,7 +344,7 @@ function BlockedUsers({
               variant="secondary"
               onClick={() => setCursor(blocks.data?.nextCursor ?? "")}
             >
-              Trang tiếp theo
+              {t("common.nextPage")}
             </Button>
           )}
         </div>

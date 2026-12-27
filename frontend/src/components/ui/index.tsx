@@ -10,6 +10,7 @@ import {
 } from "react";
 import { CalendarDays, Heart, X, Compass } from "lucide-react";
 import { formatDay, maskDay, parseDay } from "../../services/dates";
+import { useI18n } from "../../i18n";
 
 export function Brand() {
   return (
@@ -107,6 +108,7 @@ export function DateField({
   required?: boolean;
   disabled?: boolean;
 }) {
+  const { t } = useI18n();
   const id = useId();
   const calendar = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(() => formatDay(value));
@@ -159,7 +161,7 @@ export function DateField({
             <button
               type="button"
               className="date-field-calendar"
-              aria-label={`Mở lịch – ${label}`}
+              aria-label={t("common.openCalendar", { label })}
               disabled={disabled}
               onClick={() => {
                 try {
@@ -208,7 +210,7 @@ export function DateField({
         </small>
       )}
       <span className="sr-only" id={`${id}-format`}>
-        Nhập theo dạng ngày/tháng/năm, ví dụ 05/09/2004.
+        {t("common.dateFormatHint")}
       </span>
     </div>
   );
@@ -244,6 +246,7 @@ export function Modal({
   onClose: () => void;
   className?: string;
 }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => {
@@ -270,7 +273,7 @@ export function Modal({
     >
       <header className="modal-header">
         <h2 id={id}>{title}</h2>
-        <Button variant="ghost" aria-label="Đóng hộp thoại" onClick={onClose}>
+        <Button variant="ghost" aria-label={t("common.closeDialog")} onClick={onClose}>
           <X size={18} aria-hidden="true" />
         </Button>
       </header>
