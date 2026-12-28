@@ -1,0 +1,42 @@
+@startuml
+' backend/src/modules/profile/profile.repository.ts:140
+title Sơ đồ hoạt động UC-04: Gửi tiểu sử và ảnh để duyệt
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Tài khoản đủ điều kiện và vai trò USER?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự;
+  stop
+endif
+if (Tải ảnh mới?) then (Có)
+  :Xin URL tải lên và gửi ảnh vào Storage;
+  :Gọi finalize để kiểm tra nội dung;
+  if (Ảnh đúng loại, có dữ liệu và tối đa 5 MiB?) then (Có)
+  else (Không)
+    #FFF0EB:422 · Ảnh không hợp lệ hoặc 404 nếu thiếu tài sản;
+    stop
+  endif
+else (Không)
+  :Soạn tiểu sử hoặc bỏ ảnh;
+endif
+:Gửi PATCH có bio hoặc avatarAssetId;
+if (Bio tối đa 2.000 ký tự và ảnh hợp lệ, thuộc chủ hồ sơ?) then (Có)
+else (Không)
+  #FFF0EB:422 · Từ chối nội dung hoặc ảnh chưa hoàn tất;
+  stop
+endif
+if (Trùng bản đang chờ?) then (Có)
+  #FFF0EB:Giữ nguyên bản và phân công hiện tại;
+  stop
+else (Không)
+endif
+:Đánh dấu REJECTED cho bản chờ bị thay thế;
+:Thêm profile_revisions với version tăng và trạng thái PENDING;
+:Chờ AI nếu bật và quyết định duyệt, giữ bản công khai cũ;
+stop
+@enduml

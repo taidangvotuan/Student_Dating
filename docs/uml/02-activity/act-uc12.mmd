@@ -1,0 +1,33 @@
+---
+title: "Sơ đồ hoạt động UC-12: Quản lý thông báo"
+---
+flowchart TD
+    %% backend/src/modules/notification/notification.router.ts:7
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1["Xác thực và tải hộp thư cùng số chưa đọc"]
+    S --> N1
+    N2{"Tài khoản được phép truy cập?"}
+    N1 --> N2
+    N3["401 · Phiên sai hoặc 403 · Không đủ điều kiện"]:::fail
+    N2 -->|Không| N3
+    N3 --> E3((Dừng))
+    N4{"Đánh dấu tất cả?"}
+    N2 -->|Có| N4
+    N5["Cập nhật các dòng chưa đọc của người nhận"]
+    N4 -->|Có| N5
+    N6["Chọn thông báo cần đọc hoặc xóa"]
+    N4 -->|Không| N6
+    N7{"Tìm thấy trong hộp thư của mình?"}
+    N6 --> N7
+    N8["404 · Notification not found."]:::fail
+    N7 -->|Không| N8
+    N8 --> E8((Dừng))
+    N9["Cập nhật trạng thái đọc hoặc xóa mục của người gọi"]
+    N7 -->|Có| N9
+    N10["Đồng bộ số chưa đọc"]
+    N5 --> N10
+    N9 --> N10
+    F((Kết thúc)):::done
+    N10 --> F

@@ -1,0 +1,45 @@
+---
+title: "Sơ đồ hoạt động UC-02: Đăng nhập"
+---
+flowchart TD
+    %% backend/src/modules/user/user.router.ts:16
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1["Nhập email và mật khẩu"]
+    S --> N1
+    N2{"Email thuộc miền .edu.vn?"}
+    N1 --> N2
+    N3["Yêu cầu sửa địa chỉ"]:::fail
+    N2 -->|Không| N3
+    N3 --> E3((Dừng))
+    N4["Gọi signInWithPassword"]
+    N2 -->|Có| N4
+    N5{"Auth trả email_not_confirmed?"}
+    N4 --> N5
+    N6["Chuyển sang xác nhận OTP"]:::fail
+    N5 -->|Có| N6
+    N6 --> E6((Dừng))
+    N7{"Đăng nhập thành công?"}
+    N5 -->|Không| N7
+    N8["Hiển thị lỗi đăng nhập"]:::fail
+    N7 -->|Không| N8
+    N8 --> E8((Dừng))
+    N9["Đọc trạng thái qua GET /api/account/status"]
+    N7 -->|Có| N9
+    N10{"Tài khoản được phép dùng API?"}
+    N9 --> N10
+    N11["Chặn tính năng, đề nghị kích hoạt lại nếu canReactivate"]:::fail
+    N10 -->|Không| N11
+    N11 --> E11((Dừng))
+    N12["Đọc vai trò qua GET /api/users/me"]
+    N10 -->|Có| N12
+    N13{"Vai trò USER?"}
+    N12 --> N13
+    N14["Mở tính năng sinh viên"]
+    N13 -->|Có| N14
+    N15["Chỉ mở chức năng nhân sự theo vai trò"]
+    N13 -->|Không| N15
+    F((Kết thúc)):::done
+    N14 --> F
+    N15 --> F

@@ -1,0 +1,86 @@
+classDiagram
+    direction LR
+    class SinhVien["Sinh viên"] {
+        Trạng thái tài khoản
+        Ngày tham gia
+    }
+    class HoSo["Hồ sơ"] {
+        Tên hiển thị
+        Ngày sinh
+        Quyền riêng tư
+        Mức hiển thị
+    }
+    class SoThich["Sở thích"] {
+        Tên
+        Đang hoạt động
+    }
+    class BanSua["Phiên bản hồ sơ"] {
+        Tiểu sử
+        Ảnh đại diện
+        Trạng thái duyệt
+    }
+    class TieuChi["Tiêu chí tìm kiếm"] {
+        Khoảng tuổi
+        Khoa
+        Khóa học
+    }
+    class TuongTac["Tương tác"] {
+        Thích hoặc bỏ qua
+        Thời điểm
+    }
+    class Chan["Lệnh chặn"] {
+        Thời điểm
+    }
+    class CapGhep["Cặp ghép"] {
+        Trạng thái
+        Ngày kết nối
+    }
+    class CuocTroChuyen["Cuộc trò chuyện"] {
+        Trạng thái
+    }
+    class TinNhan["Tin nhắn"] {
+        Nội dung
+        Thời điểm gửi
+        Trạng thái
+    }
+    class BaoCao["Báo cáo"] {
+        Lý do
+        Ngữ cảnh
+        Trạng thái
+    }
+    class BangChung["Bằng chứng"] {
+        Đường dẫn
+        Thứ tự
+    }
+    class QuyetDinh["Quyết định xử lý"] {
+        Biện pháp
+        Lý do
+        Thời điểm
+    }
+    class NhanSu["Nhân sự"] {
+        Vai trò
+    }
+    class ThongBao["Thông báo"] {
+        Loại
+        Thời điểm
+    }
+    SinhVien "1" --> "0..1" HoSo : sở hữu
+    HoSo "0..*" --> "0..*" SoThich : chọn
+    HoSo "1" --> "0..*" BanSua : có
+    HoSo "1" --> "0..1" TieuChi : đặt
+    NhanSu "0..1" --> "0..*" BanSua : phụ trách
+    HoSo "1" --> "0..*" TuongTac : khởi tạo
+    TuongTac "0..*" --> "1" HoSo : hướng tới
+    HoSo "1" --> "0..*" Chan : tạo
+    Chan "0..*" --> "1" HoSo : ngăn tiếp xúc với
+    HoSo "2" --> "0..*" CapGhep : tham gia
+    CapGhep "1" --> "0..1" CuocTroChuyen : mở
+    CuocTroChuyen "1" --> "0..*" TinNhan : chứa
+    SinhVien "1" --> "0..*" TinNhan : gửi
+    SinhVien "1" --> "0..*" BaoCao : lập
+    BaoCao "0..*" --> "1" SinhVien : phản ánh
+    BaoCao "1" --> "0..5" BangChung : đính kèm
+    NhanSu "0..1" --> "0..*" BaoCao : nhận xử lý
+    BaoCao "1" --> "0..*" QuyetDinh : ghi nhận
+    NhanSu "1" --> "0..*" QuyetDinh : ban hành
+    SinhVien "0..*" --> "0..*" ThongBao : nhận

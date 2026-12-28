@@ -1,0 +1,41 @@
+@startuml
+' backend/src/modules/user/user.router.ts:16
+title Sơ đồ hoạt động UC-02: Đăng nhập
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+:Nhập email và mật khẩu;
+if (Email thuộc miền .edu.vn?) then (Có)
+else (Không)
+  #FFF0EB:Yêu cầu sửa địa chỉ;
+  stop
+endif
+:Gọi signInWithPassword;
+if (Auth trả email_not_confirmed?) then (Có)
+  #FFF0EB:Chuyển sang xác nhận OTP;
+  stop
+else (Không)
+endif
+if (Đăng nhập thành công?) then (Có)
+else (Không)
+  #FFF0EB:Hiển thị lỗi đăng nhập;
+  stop
+endif
+:Đọc trạng thái qua GET /api/account/status;
+if (Tài khoản được phép dùng API?) then (Có)
+else (Không)
+  #FFF0EB:Chặn tính năng, đề nghị kích hoạt lại nếu canReactivate;
+  stop
+endif
+:Đọc vai trò qua GET /api/users/me;
+if (Vai trò USER?) then (Có)
+  :Mở tính năng sinh viên;
+else (Không)
+  :Chỉ mở chức năng nhân sự theo vai trò;
+endif
+stop
+@enduml

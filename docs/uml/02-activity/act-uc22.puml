@@ -1,0 +1,41 @@
+@startuml
+' backend/src/modules/account/account.router.ts:21
+title Sơ đồ hoạt động UC-22: Ngừng và kích hoạt lại tài khoản
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+:Xác thực danh tính và đọc trạng thái tài khoản;
+if (Phiên hợp lệ?) then (Có)
+else (Không)
+  #FFF0EB:401 · Cần đăng nhập lại;
+  stop
+endif
+if (Muốn ngừng sử dụng?) then (Có)
+  :Khóa thay đổi vai trò và dòng tài khoản;
+  if (Đang hoạt động và không phải ADMIN cuối cùng?) then (Có)
+  else (Không)
+    #FFF0EB:403 · Đang bị chế tài hoặc 409 · ADMIN cuối cùng;
+    stop
+  endif
+  :Ghi deactivated_at và ngắt kết nối sau commit;
+else (Không)
+  :Đăng nhập lại bằng mật khẩu;
+  if (Auth xác nhận email và đăng nhập mật khẩu gần đây trong 5 phút?) then (Có)
+  else (Không)
+    #FFF0EB:401 · REAUTH_REQUIRED;
+    stop
+  endif
+  if (Tài khoản còn HOAT_DONG?) then (Có)
+  else (Không)
+    #FFF0EB:403 · Không thể tự gỡ chế tài;
+    stop
+  endif
+  :Đặt deactivated_at về NULL;
+endif
+:Trả trạng thái tài khoản mới;
+stop
+@enduml

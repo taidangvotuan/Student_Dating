@@ -1,0 +1,296 @@
+---
+title: Lược đồ ứng dụng · 17 bảng public và 23 bảng student_private
+---
+erDiagram
+    direction LR
+    classDef publicTable fill:#E5F2FC,stroke:#326893,color:#16354A
+    classDef privateTable fill:#E6F6EE,stroke:#39705B,color:#193F32
+    classDef retired fill:#FBF0DC,stroke:#996923,color:#523A15
+    %% public · 17 bảng
+    blocks["public.blocks"] {
+        uuid blocker_id PK, FK
+        uuid blocked_id PK, FK
+    }
+    conversation_reads["public.conversation_reads"] {
+        uuid conversation_id PK, FK
+        uuid student_id PK, FK
+        uuid last_read_message_id FK
+    }
+    conversations["public.conversations"] {
+        uuid id PK
+        uuid match_id FK, UK
+        ConversationStatus status
+    }
+    interactions["public.interactions"] {
+        uuid actor_id PK, FK
+        uuid target_id PK, FK
+        InteractionKind kind
+    }
+    interests["public.interests"] {
+        uuid id PK
+        text name UK
+    }
+    matches["public.matches"] {
+        uuid id PK
+        uuid student_a_id FK, UK "U1 ghép"
+        uuid student_b_id FK, UK "U1 ghép"
+        MatchStatus status
+    }
+    messages["public.messages"] {
+        uuid id PK
+        uuid conversation_id FK
+        uuid sender_id FK
+        MessageStatus status
+    }
+    notification_recipients["public.notification_recipients"] {
+        uuid id PK
+        uuid notification_id FK, UK "U1 ghép"
+        uuid recipient_id FK, UK "U1 ghép"
+        notification_status status
+    }
+    notifications["public.notifications"] {
+        uuid id PK
+        uuid actor_id FK
+        uuid match_id FK
+        uuid conversation_id FK
+    }
+    profile_interests["public.profile_interests"] {
+        uuid student_id PK, FK
+        uuid interest_id PK, FK
+    }
+    profiles["public.profiles"] {
+        uuid student_id PK, FK
+    }
+    report_evidences["public.report_evidences"] {
+        uuid id PK
+        uuid report_id FK, UK "U1 ghép"
+        smallint position UK "U1 ghép"
+    }
+    report_histories["public.report_histories"] {
+        uuid id PK
+        uuid report_id FK
+        uuid reviewer_id FK
+    }
+    reports["public.reports"] {
+        uuid id PK
+        uuid reporter_id FK "U mở"
+        uuid reported_student_id FK "U mở"
+        text context_fingerprint "U mở"
+        report_status status
+    }
+    search_preferences["public.search_preferences"] {
+        uuid student_id PK, FK
+    }
+    students["public.students"] {
+        uuid id PK, FK "FK ngoài đến auth.users"
+        AccountStatus account_status
+    }
+    user_roles["public.user_roles"] {
+        uuid user_id PK, FK
+    }
+    %% student_private · 23 bảng
+    account_controls["student_private.account_controls"] {
+        uuid student_id PK, FK
+    }
+    account_sanctions["student_private.account_sanctions"] {
+        uuid id PK
+        uuid student_id FK
+        uuid actor_id FK
+        uuid report_id FK
+    }
+    activity_events["student_private.activity_events"] {
+        bigint id PK
+        uuid student_id FK
+        text kind
+        text account_status
+    }
+    ai_moderation_results["student_private.ai_moderation_results"] {
+        uuid id PK
+        text target_type
+        uuid target_id
+        text status
+    }
+    application_settings["student_private.application_settings"] {
+        boolean singleton PK
+    }
+    audit_events["student_private.audit_events"] {
+        uuid id PK
+        uuid actor_id FK
+        uuid subject_id FK
+    }
+    conversation_preferences["student_private.conversation_preferences"] {
+        uuid student_id PK, FK
+        uuid conversation_id PK, FK
+    }
+    discovery_preferences["student_private.discovery_preferences"] {
+        uuid student_id PK, FK
+    }
+    %% Dữ liệu cũ, chờ xóa (giữ lại trong CSDL nhưng không còn đọc sau migration 20261218000100)
+    identity_requests["student_private.identity_requests · Dữ liệu cũ, chờ xóa"] {
+        uuid id PK
+        uuid student_id FK "U khi PENDING"
+        text status
+        uuid assigned_to FK
+        uuid reviewed_by FK
+    }
+    interest_classifications["student_private.interest_classifications"] {
+        uuid interest_id PK, FK
+        uuid group_id FK
+    }
+    interest_groups["student_private.interest_groups"] {
+        uuid id PK
+        text name UK
+    }
+    match_work["student_private.match_work"] {
+        uuid actor_id PK, FK
+        uuid target_id PK, FK
+    }
+    media_assets["student_private.media_assets"] {
+        uuid id PK
+        uuid owner_id FK
+        text object_path UK
+    }
+    pilot_account_audit["student_private.pilot_account_audit"] {
+        uuid id PK
+    }
+    %% Dữ liệu cũ, chờ xóa (giữ lại trong CSDL nhưng không còn đọc sau migration 20261218000100)
+    pilot_invitations["student_private.pilot_invitations · Dữ liệu cũ, chờ xóa"] {
+        text email PK
+    }
+    pilot_settings["student_private.pilot_settings"] {
+        boolean singleton PK
+    }
+    profile_revisions["student_private.profile_revisions"] {
+        uuid id PK, UK "U1 ghép"
+        uuid student_id FK, UK "U1 ghép, U2 ghép, U khi PENDING"
+        uuid avatar_asset_id FK
+        text status
+        integer version UK "U2 ghép"
+        uuid assigned_to FK
+        uuid reviewed_by FK
+    }
+    profile_settings["student_private.profile_settings"] {
+        uuid student_id PK, FK
+        uuid approved_revision_id FK
+    }
+    report_assignments["student_private.report_assignments"] {
+        uuid report_id PK, FK
+        uuid reviewer_id FK
+        uuid assigned_by FK
+    }
+    report_snapshots["student_private.report_snapshots"] {
+        uuid report_id PK, FK
+    }
+    semesters["student_private.semesters"] {
+        uuid id PK
+        text name UK
+    }
+    %% Dữ liệu cũ, chờ xóa (giữ lại trong CSDL nhưng không còn đọc sau migration 20261218000100)
+    student_identities["student_private.student_identities · Dữ liệu cũ, chờ xóa"] {
+        uuid student_id PK, FK
+        text student_number FK, UK
+    }
+    %% Dữ liệu cũ, chờ xóa (giữ lại trong CSDL nhưng không còn đọc sau migration 20261218000100)
+    student_roster["student_private.student_roster · Dữ liệu cũ, chờ xóa"] {
+        text student_number PK
+        text email UK
+    }
+    students ||--o| account_controls : "student_id"
+    students ||..o{ account_sanctions : "actor_id"
+    reports |o..o{ account_sanctions : "report_id"
+    students ||..o{ account_sanctions : "student_id"
+    students |o..o{ activity_events : "student_id"
+    students |o..o{ audit_events : "actor_id"
+    students |o..o{ audit_events : "subject_id"
+    profiles ||--o{ blocks : "blocked_id"
+    profiles ||--o{ blocks : "blocker_id"
+    conversations ||--o{ conversation_preferences : "conversation_id"
+    students ||--o{ conversation_preferences : "student_id"
+    conversations ||--o{ conversation_reads : "conversation_id"
+    messages |o..o{ conversation_reads : "last_read_message_id"
+    profiles ||--o{ conversation_reads : "student_id"
+    matches ||..o| conversations : "match_id"
+    profiles ||--o| discovery_preferences : "student_id"
+    students |o..o{ identity_requests : "assigned_to"
+    students |o..o{ identity_requests : "reviewed_by"
+    students ||..o{ identity_requests : "student_id"
+    profiles ||--o{ interactions : "actor_id"
+    profiles ||--o{ interactions : "target_id"
+    interest_groups |o..o{ interest_classifications : "group_id"
+    interests ||--o| interest_classifications : "interest_id"
+    students ||--o{ match_work : "actor_id"
+    students ||--o{ match_work : "target_id"
+    profiles ||..o{ matches : "student_a_id"
+    profiles ||..o{ matches : "student_b_id"
+    students ||..o{ media_assets : "owner_id"
+    conversations ||..o{ messages : "conversation_id"
+    profiles ||..o{ messages : "sender_id"
+    notifications ||..o{ notification_recipients : "notification_id"
+    students ||..o{ notification_recipients : "recipient_id"
+    students |o..o{ notifications : "actor_id"
+    conversations |o..o{ notifications : "conversation_id"
+    matches |o..o{ notifications : "match_id"
+    interests ||--o{ profile_interests : "interest_id"
+    profiles ||--o{ profile_interests : "student_id"
+    students |o..o{ profile_revisions : "assigned_to"
+    media_assets |o..o{ profile_revisions : "avatar_asset_id"
+    students |o..o{ profile_revisions : "reviewed_by"
+    students ||..o{ profile_revisions : "student_id"
+    profile_revisions |o..o| profile_settings : "student_id, approved_revision_id"
+    students ||--o| profile_settings : "student_id"
+    students ||--o| profiles : "student_id"
+    students ||..o{ report_assignments : "assigned_by"
+    reports ||--o| report_assignments : "report_id"
+    students ||..o{ report_assignments : "reviewer_id"
+    reports ||..o{ report_evidences : "report_id"
+    reports ||..o{ report_histories : "report_id"
+    students ||..o{ report_histories : "reviewer_id"
+    reports ||--o| report_snapshots : "report_id"
+    students ||..o{ reports : "reported_student_id"
+    students ||..o{ reports : "reporter_id"
+    profiles ||--o| search_preferences : "student_id"
+    students ||--o| student_identities : "student_id"
+    student_roster ||..o| student_identities : "student_number"
+    students ||--o| user_roles : "user_id"
+    class blocks publicTable
+    class conversation_reads publicTable
+    class conversations publicTable
+    class interactions publicTable
+    class interests publicTable
+    class matches publicTable
+    class messages publicTable
+    class notification_recipients publicTable
+    class notifications publicTable
+    class profile_interests publicTable
+    class profiles publicTable
+    class report_evidences publicTable
+    class report_histories publicTable
+    class reports publicTable
+    class search_preferences publicTable
+    class students publicTable
+    class user_roles publicTable
+    class account_controls privateTable
+    class account_sanctions privateTable
+    class activity_events privateTable
+    class ai_moderation_results privateTable
+    class application_settings privateTable
+    class audit_events privateTable
+    class conversation_preferences privateTable
+    class discovery_preferences privateTable
+    class identity_requests retired
+    class interest_classifications privateTable
+    class interest_groups privateTable
+    class match_work privateTable
+    class media_assets privateTable
+    class pilot_account_audit privateTable
+    class pilot_invitations retired
+    class pilot_settings privateTable
+    class profile_revisions privateTable
+    class profile_settings privateTable
+    class report_assignments privateTable
+    class report_snapshots privateTable
+    class semesters privateTable
+    class student_identities retired
+    class student_roster retired
+    %% U mở = UNIQUE (reporter_id, reported_student_id, context_fingerprint) khi CHO_DUYET hoặc DANG_XU_LY
+    %% U1, U2 là khóa ghép trong từng bảng. matches yêu cầu student_a_id < student_b_id.

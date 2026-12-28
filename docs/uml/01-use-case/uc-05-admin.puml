@@ -1,0 +1,30 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam usecaseBackgroundColor #EBF4FF
+title Hình 3.6 · Nhóm Quản trị & Kiểm duyệt
+actor "Kiểm duyệt viên" as M
+actor "Quản trị viên" as A
+actor "Dịch vụ AI" as I
+rectangle "Student Dating" {
+  usecase "UC-15\nDuyệt phiên bản hồ sơ" as U15
+  usecase "UC-16\nXử lý báo cáo" as U16
+  usecase "UC-19\nQuản lý tài khoản và phân công" as U19
+  usecase "UC-20\nQuản lý danh mục và cấu hình" as U20
+  usecase "UC-21\nXem thống kê và xuất CSV" as U21
+  usecase "Kiểm tra người phụ trách" as Owner
+  usecase "Kiểm tra phân công báo cáo" as Review
+  usecase "Tải tệp CSV" as Csv
+}
+M -- U15
+A -- U15
+U15 -- I
+M -- U16
+A -- U16
+A -- U19
+A -- U20
+A -- U21
+U15 ..> Owner : <<include>>
+U16 ..> Review : <<include>>
+Csv ..> U21 : <<extend>>
+@enduml

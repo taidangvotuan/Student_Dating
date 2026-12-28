@@ -1,0 +1,70 @@
+---
+title: "Sơ đồ hoạt động UC-08: Thích và ghép đôi"
+---
+flowchart TD
+    %% backend/src/modules/matching/matching.worker.ts:14
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Tài khoản đủ điều kiện và vai trò USER?"}
+    S --> N1
+    N2["403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3{"UUID hợp lệ và khác chính mình?"}
+    N1 -->|Có| N3
+    N4["422 · Đích tương tác không hợp lệ"]:::fail
+    N3 -->|Không| N4
+    N4 --> E4((Dừng))
+    N5["Mở giao dịch và khóa theo cặp bằng advisory lock"]
+    N3 -->|Có| N5
+    N6{"Hai tài khoản đủ điều kiện và hồ sơ đích đã công khai?"}
+    N5 --> N6
+    N7["404 · Hồ sơ đích không khả dụng"]:::fail
+    N6 -->|Không| N7
+    N7 --> E7((Dừng))
+    N8{"Có chặn giữa hai bên?"}
+    N6 -->|Có| N8
+    N9["409 · Không cho phép tương tác"]:::fail
+    N8 -->|Có| N9
+    N9 --> E9((Dừng))
+    N10["Ghi THICH và đưa cặp chuẩn hóa vào match_work cùng giao dịch"]
+    N8 -->|Không| N10
+    N11["Commit, thông báo lượt thích đầu tiên nếu đủ điều kiện"]
+    N10 --> N11
+    N12["Worker chọn việc đến hạn, mở giao dịch mới"]
+    N11 --> N12
+    N13["Worker khóa theo cặp bằng pg_advisory_xact_lock"]
+    N12 --> N13
+    N14["DELETE RETURNING để nhận việc đến hạn"]
+    N13 --> N14
+    N15{"Còn việc sau khi lấy khóa?"}
+    N14 --> N15
+    N16["Kết thúc vì việc đã biến mất hoặc chưa đến hạn"]:::fail
+    N15 -->|Không| N16
+    N16 --> E16((Dừng))
+    N17["Trong giao dịch, khóa tài khoản và kiểm tra lại cả hai hồ sơ"]
+    N15 -->|Có| N17
+    N18{"Đều đủ điều kiện, đã công khai, không bị chặn và đủ hai THICH?"}
+    N17 --> N18
+    N19["Kết thúc giao dịch, không ghép đôi"]:::fail
+    N18 -->|Không| N19
+    N19 --> E19((Dừng))
+    N20["Tạo hoặc dùng lại matches và kích hoạt conversations"]
+    N18 -->|Có| N20
+    N21{"Cặp vốn đang hoạt động?"}
+    N20 --> N21
+    N22["Không tạo thông báo trùng"]
+    N21 -->|Có| N22
+    N23["Lưu GHEP_DOI cho hai người nhận"]
+    N21 -->|Không| N23
+    N24{"Giao dịch worker thành công?"}
+    N22 --> N24
+    N23 --> N24
+    N25["Rollback, tăng attempts và hẹn thử lại tối đa sau 60 giây"]:::fail
+    N24 -->|Không| N25
+    N25 --> E25((Dừng))
+    N26["Sau commit, phát matching.match.created nếu ghép mới hoặc ghép lại"]
+    N24 -->|Có| N26
+    F((Kết thúc)):::done
+    N26 --> F

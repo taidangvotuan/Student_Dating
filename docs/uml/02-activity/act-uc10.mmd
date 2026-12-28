@@ -1,0 +1,36 @@
+---
+title: "Sơ đồ hoạt động UC-10: Quản lý cuộc trò chuyện"
+---
+flowchart TD
+    %% backend/src/modules/chat/chat.router.ts:13
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Tài khoản đủ điều kiện và vai trò USER?"}
+    S --> N1
+    N2["403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3["Tải danh sách phòng hiện hoặc phòng ẩn"]
+    N1 -->|Có| N3
+    N4{"Con trỏ đúng định dạng và còn khớp danh sách?"}
+    N3 --> N4
+    N5["422 · Con trỏ sai hoặc 409 · Tải lại từ đầu"]:::fail
+    N4 -->|Không| N5
+    N5 --> E5((Dừng))
+    N6["Chọn một phòng"]
+    N4 -->|Có| N6
+    N7{"Là người tham gia?"}
+    N6 --> N7
+    N8["404 · Conversation not found."]:::fail
+    N7 -->|Không| N8
+    N8 --> E8((Dừng))
+    N9{"Thay đổi trạng thái ẩn?"}
+    N7 -->|Có| N9
+    N10["Thêm hoặc xóa dấu ẩn riêng, giữ lịch sử"]
+    N9 -->|Có| N10
+    N11["Xem tin theo trang, phòng ngừng hoạt động vẫn đọc được"]
+    N9 -->|Không| N11
+    F((Kết thúc)):::done
+    N10 --> F
+    N11 --> F

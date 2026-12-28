@@ -1,0 +1,69 @@
+@startuml
+left to right direction
+hide circle
+skinparam shadowing false
+skinparam linetype polyline
+skinparam packageStyle rectangle
+title Slide 9 · Tám bảng lõi
+entity "students" as students #E5F2FC {
+  * id : uuid <<PK, FK>>  [FK ngoài đến auth.users]
+  * account_status : AccountStatus
+}
+entity "profiles" as profiles #E5F2FC {
+  * student_id : uuid <<PK, FK>>
+  * visibility : ProfileVisibility
+}
+entity "interactions" as interactions #E5F2FC {
+  * actor_id : uuid <<PK, FK>>
+  * target_id : uuid <<PK, FK>>
+  * kind : InteractionKind
+}
+entity "matches" as matches #E5F2FC {
+  * id : uuid <<PK>>
+  * student_a_id : uuid <<FK, UK>>  [U1 ghép]
+  * student_b_id : uuid <<FK, UK>>  [U1 ghép]
+  * status : MatchStatus
+}
+entity "conversations" as conversations #E5F2FC {
+  * id : uuid <<PK>>
+  * match_id : uuid <<FK, UK>>
+  * status : ConversationStatus
+}
+entity "messages" as messages #E5F2FC {
+  * id : uuid <<PK>>
+  * conversation_id : uuid <<FK>>
+  * sender_id : uuid <<FK>>
+    body : text
+  * status : MessageStatus
+  * sent_at : timestamptz
+}
+entity "blocks" as blocks #E5F2FC {
+  * blocker_id : uuid <<PK, FK>>
+  * blocked_id : uuid <<PK, FK>>
+}
+entity "reports" as reports #E5F2FC {
+  * id : uuid <<PK>>
+  * reporter_id : uuid <<FK>>  [U mở]
+  * reported_student_id : uuid <<FK>>  [U mở]
+  * reason_category : report_reason_category
+  * context_fingerprint : text  [U mở]
+  * status : report_status
+}
+profiles ||--o{ blocks : blocked_id
+profiles ||--o{ blocks : blocker_id
+matches ||..o| conversations : match_id
+profiles ||--o{ interactions : actor_id
+profiles ||--o{ interactions : target_id
+profiles ||..o{ matches : student_a_id
+profiles ||..o{ matches : student_b_id
+conversations ||..o{ messages : conversation_id
+profiles ||..o{ messages : sender_id
+students ||--o| profiles : student_id
+students ||..o{ reports : reported_student_id
+students ||..o{ reports : reporter_id
+legend bottom
+  * Bắt buộc    PK Khóa chính    FK Khóa ngoại    UK Duy nhất
+  U1, U2 đánh số nhóm cột cùng khóa trong từng bảng. Với matches, A nhỏ hơn B.
+  U mở trên reports gồm hai bên và context_fingerprint khi CHO_DUYET hoặc DANG_XU_LY.
+endlegend
+@enduml

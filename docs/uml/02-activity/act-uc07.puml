@@ -1,0 +1,36 @@
+@startuml
+' backend/src/modules/discovery/discovery.schemas.ts:8
+title Sơ đồ hoạt động UC-07: Đặt tiêu chí tìm kiếm
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Tài khoản đủ điều kiện và vai trò USER?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự;
+  stop
+endif
+:Đọc tiêu chí tìm kiếm hiện tại;
+if (Tìm thấy hồ sơ?) then (Có)
+else (Không)
+  #FFF0EB:404 · Profile not found.;
+  stop
+endif
+:Nhập tuổi, giới, khoa, khóa hoặc sở thích;
+if (Có tiêu chí, tuổi 18–100 và tối đa 20 UUID phân biệt?) then (Có)
+else (Không)
+  #FFF0EB:422 · Validation Error;
+  stop
+endif
+:Ghép tiêu chí gửi lên với giá trị hiện tại;
+if (Tuổi nhỏ nhất không vượt tuổi lớn nhất?) then (Có)
+else (Không)
+  #FFF0EB:422 · minAge cannot be greater than maxAge.;
+  stop
+endif
+:Lưu search_preferences và discovery_preferences;
+stop
+@enduml

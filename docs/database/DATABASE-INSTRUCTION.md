@@ -2,7 +2,7 @@
 
 > Source files: [`prisma/schema.prisma`](../../backend/prisma/schema.prisma) · [`src/database/prisma.ts`](../../backend/src/database/prisma.ts)
 
-Tra cứu các bảng lõi, cột và ràng buộc tại [mô tả bảng và cột](DATABASE-SCHEMA.md#31-table-and-column-descriptions). Migration SQL định nghĩa schema đích của pilot.
+Tra cứu 40 bảng ứng dụng (17 `public` và 23 `student_private`), cột và ràng buộc tại [mô tả bảng và cột](DATABASE-SCHEMA.md#31-table-and-column-descriptions). Migration SQL định nghĩa schema đích của pilot.
 
 ---
 
@@ -167,22 +167,19 @@ process.on('SIGTERM', async () => {
 
 ## 2. Migrations
 
-Áp dụng các tệp trong `backend/supabase/migrations/` theo thứ tự timestamp. Đoạn cuối của chuỗi migration cho CR-08/CR-10 gồm:
+Áp dụng đủ 23 tệp trong `backend/supabase/migrations/` theo thứ tự timestamp, từ `20261031000000_initial_student_dating.sql` đến `20261218000100_open_edu_signup_privacy.sql`. Xem [diễn biến số bảng](DATABASE-SCHEMA.md#2-diễn-biến-số-bảng) và [quyền truy cập](DATABASE-SCHEMA.md#rls). Migration `20261212000100` bổ sung `student_private.ai_moderation_results`.
 
-1. `20261203000100_core_identity_profiles.sql`
-2. `20261203000200_admin_operations.sql`
-3. `20261203000300_discovery_conversation_preferences.sql`
-4. `20261209000000_remove_gps_and_legacy_card_verification.sql`
+### Kiểm tra tương thích schema cũ
 
-### Kiểm tra schema xác minh MSSV
+Đăng ký dùng email `.edu.vn`, OTP 6 chữ số và ngày sinh tự khai đủ 18 tuổi. Không đối chiếu MSSV, danh sách sinh viên hoặc thư mời. Bốn bảng `student_roster`, `student_identities`, `identity_requests` và `pilot_invitations` còn trong `student_private` để tương thích lịch sử.
 
-Sau khi áp dụng đầy đủ migration trên PostgreSQL kiểm thử, chạy từ thư mục `backend`:
+Sau khi áp dụng đủ migration trên PostgreSQL kiểm thử, chạy từ thư mục `backend`.
 
 ```bash
 psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/roster_verification_schema.sql
 ```
 
-Suite mới thay `verifications_public.sql`. Kiểm tra schema đích gồm liên kết MSSV qua `student_private.student_identities` và `student_private.student_roster`, RLS và quyền truy cập các bảng riêng tư, cùng việc loại bỏ bảng xác minh thẻ, bảng GPS và cột khoảng cách. Các suite SQL còn lại là `admin_operations.sql`, `core_identity_profiles.sql`, `pilot_admission.sql`, `pilot_operations.sql` và `reports_public.sql`.
+[Tên suite giữ theo lịch sử](../../backend/supabase/tests/roster_verification_schema.sql#L5). Suite kiểm tra quyền và RLS trên hai bảng cũ cùng việc loại bỏ bảng xác minh thẻ, GPS và cột khoảng cách. Điều kiện đăng ký hiện hành nằm trong [migration cuối](../../backend/supabase/migrations/20261218000100_open_edu_signup_privacy.sql#L15).
 
 ### Scripts
 

@@ -1,0 +1,34 @@
+@startuml
+' backend/src/modules/chat/chat.router.ts:13
+title Sơ đồ hoạt động UC-10: Quản lý cuộc trò chuyện
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Tài khoản đủ điều kiện và vai trò USER?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự;
+  stop
+endif
+:Tải danh sách phòng hiện hoặc phòng ẩn;
+if (Con trỏ đúng định dạng và còn khớp danh sách?) then (Có)
+else (Không)
+  #FFF0EB:422 · Con trỏ sai hoặc 409 · Tải lại từ đầu;
+  stop
+endif
+:Chọn một phòng;
+if (Là người tham gia?) then (Có)
+else (Không)
+  #FFF0EB:404 · Conversation not found.;
+  stop
+endif
+if (Thay đổi trạng thái ẩn?) then (Có)
+  :Thêm hoặc xóa dấu ẩn riêng, giữ lịch sử;
+else (Không)
+  :Xem tin theo trang, phòng ngừng hoạt động vẫn đọc được;
+endif
+stop
+@enduml

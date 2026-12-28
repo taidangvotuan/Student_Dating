@@ -1,0 +1,47 @@
+---
+title: "Sơ đồ hoạt động UC-04: Gửi tiểu sử và ảnh để duyệt"
+---
+flowchart TD
+    %% backend/src/modules/profile/profile.repository.ts:140
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Tài khoản đủ điều kiện và vai trò USER?"}
+    S --> N1
+    N2["403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3{"Tải ảnh mới?"}
+    N1 -->|Có| N3
+    N4["Xin URL tải lên và gửi ảnh vào Storage"]
+    N3 -->|Có| N4
+    N5["Gọi finalize để kiểm tra nội dung"]
+    N4 --> N5
+    N6{"Ảnh đúng loại, có dữ liệu và tối đa 5 MiB?"}
+    N5 --> N6
+    N7["422 · Ảnh không hợp lệ hoặc 404 nếu thiếu tài sản"]:::fail
+    N6 -->|Không| N7
+    N7 --> E7((Dừng))
+    N8["Soạn tiểu sử hoặc bỏ ảnh"]
+    N3 -->|Không| N8
+    N9["Gửi PATCH có bio hoặc avatarAssetId"]
+    N6 -->|Có| N9
+    N8 --> N9
+    N10{"Bio tối đa 2.000 ký tự và ảnh hợp lệ, thuộc chủ hồ sơ?"}
+    N9 --> N10
+    N11["422 · Từ chối nội dung hoặc ảnh chưa hoàn tất"]:::fail
+    N10 -->|Không| N11
+    N11 --> E11((Dừng))
+    N12{"Trùng bản đang chờ?"}
+    N10 -->|Có| N12
+    N13["Giữ nguyên bản và phân công hiện tại"]:::fail
+    N12 -->|Có| N13
+    N13 --> E13((Dừng))
+    N14["Đánh dấu REJECTED cho bản chờ bị thay thế"]
+    N12 -->|Không| N14
+    N15["Thêm profile_revisions với version tăng và trạng thái PENDING"]
+    N14 --> N15
+    N16["Chờ AI nếu bật và quyết định duyệt, giữ bản công khai cũ"]
+    N15 --> N16
+    F((Kết thúc)):::done
+    N16 --> F

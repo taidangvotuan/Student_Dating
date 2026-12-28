@@ -1,0 +1,61 @@
+@startuml
+' backend/src/modules/matching/matching.worker.ts:14
+title Sơ đồ hoạt động UC-08: Thích và ghép đôi
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Tài khoản đủ điều kiện và vai trò USER?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự;
+  stop
+endif
+if (UUID hợp lệ và khác chính mình?) then (Có)
+else (Không)
+  #FFF0EB:422 · Đích tương tác không hợp lệ;
+  stop
+endif
+:Mở giao dịch và khóa theo cặp bằng advisory lock;
+if (Hai tài khoản đủ điều kiện và hồ sơ đích đã công khai?) then (Có)
+else (Không)
+  #FFF0EB:404 · Hồ sơ đích không khả dụng;
+  stop
+endif
+if (Có chặn giữa hai bên?) then (Có)
+  #FFF0EB:409 · Không cho phép tương tác;
+  stop
+else (Không)
+endif
+:Ghi THICH và đưa cặp chuẩn hóa vào match_work cùng giao dịch;
+:Commit, thông báo lượt thích đầu tiên nếu đủ điều kiện;
+:Worker chọn việc đến hạn, mở giao dịch mới;
+:Worker khóa theo cặp bằng pg_advisory_xact_lock;
+:DELETE RETURNING để nhận việc đến hạn;
+if (Còn việc sau khi lấy khóa?) then (Có)
+else (Không)
+  #FFF0EB:Kết thúc vì việc đã biến mất hoặc chưa đến hạn;
+  stop
+endif
+:Trong giao dịch, khóa tài khoản và kiểm tra lại cả hai hồ sơ;
+if (Đều đủ điều kiện, đã công khai, không bị chặn và đủ hai THICH?) then (Có)
+else (Không)
+  #FFF0EB:Kết thúc giao dịch, không ghép đôi;
+  stop
+endif
+:Tạo hoặc dùng lại matches và kích hoạt conversations;
+if (Cặp vốn đang hoạt động?) then (Có)
+  :Không tạo thông báo trùng;
+else (Không)
+  :Lưu GHEP_DOI cho hai người nhận;
+endif
+if (Giao dịch worker thành công?) then (Có)
+else (Không)
+  #FFF0EB:Rollback, tăng attempts và hẹn thử lại tối đa sau 60 giây;
+  stop
+endif
+:Sau commit, phát matching.match.created nếu ghép mới hoặc ghép lại;
+stop
+@enduml

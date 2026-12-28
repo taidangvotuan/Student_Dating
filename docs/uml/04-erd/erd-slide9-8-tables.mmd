@@ -1,0 +1,64 @@
+---
+title: Slide 9 · Tám bảng lõi
+---
+erDiagram
+    direction LR
+    %% public · 8 bảng
+    students {
+        uuid id PK, FK "FK ngoài đến auth.users"
+        AccountStatus account_status
+    }
+    profiles {
+        uuid student_id PK, FK
+        ProfileVisibility visibility
+    }
+    interactions {
+        uuid actor_id PK, FK
+        uuid target_id PK, FK
+        InteractionKind kind
+    }
+    matches {
+        uuid id PK
+        uuid student_a_id FK, UK "U1 ghép"
+        uuid student_b_id FK, UK "U1 ghép"
+        MatchStatus status
+    }
+    conversations {
+        uuid id PK
+        uuid match_id FK, UK
+        ConversationStatus status
+    }
+    messages {
+        uuid id PK
+        uuid conversation_id FK
+        uuid sender_id FK
+        text body
+        MessageStatus status
+        timestamptz sent_at
+    }
+    blocks {
+        uuid blocker_id PK, FK
+        uuid blocked_id PK, FK
+    }
+    reports {
+        uuid id PK
+        uuid reporter_id FK "U mở"
+        uuid reported_student_id FK "U mở"
+        report_reason_category reason_category
+        text context_fingerprint "U mở"
+        report_status status
+    }
+    profiles ||--o{ blocks : "blocked_id"
+    profiles ||--o{ blocks : "blocker_id"
+    matches ||..o| conversations : "match_id"
+    profiles ||--o{ interactions : "actor_id"
+    profiles ||--o{ interactions : "target_id"
+    profiles ||..o{ matches : "student_a_id"
+    profiles ||..o{ matches : "student_b_id"
+    conversations ||..o{ messages : "conversation_id"
+    profiles ||..o{ messages : "sender_id"
+    students ||--o| profiles : "student_id"
+    students ||..o{ reports : "reported_student_id"
+    students ||..o{ reports : "reporter_id"
+    %% U mở = UNIQUE (reporter_id, reported_student_id, context_fingerprint) khi CHO_DUYET hoặc DANG_XU_LY
+    %% U1, U2 là khóa ghép trong từng bảng. matches yêu cầu student_a_id < student_b_id.

@@ -1,0 +1,38 @@
+---
+title: "Sơ đồ hoạt động UC-07: Đặt tiêu chí tìm kiếm"
+---
+flowchart TD
+    %% backend/src/modules/discovery/discovery.schemas.ts:8
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Tài khoản đủ điều kiện và vai trò USER?"}
+    S --> N1
+    N2["403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3["Đọc tiêu chí tìm kiếm hiện tại"]
+    N1 -->|Có| N3
+    N4{"Tìm thấy hồ sơ?"}
+    N3 --> N4
+    N5["404 · Profile not found."]:::fail
+    N4 -->|Không| N5
+    N5 --> E5((Dừng))
+    N6["Nhập tuổi, giới, khoa, khóa hoặc sở thích"]
+    N4 -->|Có| N6
+    N7{"Có tiêu chí, tuổi 18–100 và tối đa 20 UUID phân biệt?"}
+    N6 --> N7
+    N8["422 · Validation Error"]:::fail
+    N7 -->|Không| N8
+    N8 --> E8((Dừng))
+    N9["Ghép tiêu chí gửi lên với giá trị hiện tại"]
+    N7 -->|Có| N9
+    N10{"Tuổi nhỏ nhất không vượt tuổi lớn nhất?"}
+    N9 --> N10
+    N11["422 · minAge cannot be greater than maxAge."]:::fail
+    N10 -->|Không| N11
+    N11 --> E11((Dừng))
+    N12["Lưu search_preferences và discovery_preferences"]
+    N10 -->|Có| N12
+    F((Kết thúc)):::done
+    N12 --> F
