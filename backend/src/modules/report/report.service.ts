@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { Prisma, ReportStatus, type ReportReasonCategory } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AppError } from '../../shared/errors/AppError.js';
 import { publishRealtimeEvent } from '../../shared/realtime/realtime.publisher.js';
 import { logger } from '../../shared/logger/logger.js';
 import { reportEventBus, type ReportEvents } from '../../shared/events/report.events.js';
 import type { EventBus } from '../../shared/events/event-bus.js';
+import { Report } from './report.domain.js';
 import { reportRepository, type ReportRecord, type ReportRepository } from './report.repository.js';
 import type { CreateReportBody, ListReportsQuery, ReviewReportBody } from './report.schemas.js';
 
@@ -64,9 +65,7 @@ export function createReportService(
 ) {
   return {
     async createReport(reporterId: string, input: CreateReportBody) {
-      if (reporterId === input.reportedStudentId) {
-        throw new AppError(409, 'You cannot report yourself.');
-      }
+      Report.assertDistinct(reporterId, input.reportedStudentId);
       if (!(await repository.studentExists(input.reportedStudentId))) {
         throw new AppError(404, 'Reported user not found.');
       }
@@ -112,8 +111,6 @@ export function createReportService(
         logger.info('[Report Service] Create report success', {
           action: 'report.created',
           reportId: report.id,
-          reporterId,
-          reportedStudentId: input.reportedStudentId,
         });
         eventBus.publish('report.submitted', {
           reportId: report.id,
@@ -160,15 +157,7 @@ export function createReportService(
     async reviewReport(reviewerId: string, reportId: string, input: ReviewReportBody) {
       const report = await repository.getReport(reportId, reviewerId);
       if (!report) throw new AppError(404, 'Report not found.');
-      if (report.reporterId === reviewerId || report.reportedStudentId === reviewerId) {
-        throw new AppError(403, 'Cannot review a report involving yourself.');
-      }
-      if (report.status !== ReportStatus.CHO_DUYET && report.status !== ReportStatus.DANG_XU_LY) {
-        throw new AppError(409, 'Only active reports can be reviewed.');
-      }
-      if (report.status === ReportStatus.DANG_XU_LY && input.status === ReportStatus.DANG_XU_LY) {
-        throw new AppError(409, 'The report is already being processed.');
-      }
+      new Report(report).review(reviewerId, input);
 
       const reviewed = await repository.reviewReport(reportId, reviewerId, input);
       if (!reviewed) throw new AppError(409, 'The report changed before it was reviewed.');

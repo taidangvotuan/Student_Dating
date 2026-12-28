@@ -2,10 +2,7 @@ import { UserRole } from '@prisma/client';
 import { Router, type Request, type RequestHandler } from 'express';
 import { authenticate } from '../../shared/middleware/authenticate.js';
 import { requireRole } from '../../shared/middleware/rbac.js';
-import { adminRepository } from './admin.repository.js';
-import { moderationRepository } from './admin.moderation.js';
-import { getAnalytics } from './admin.analytics.js';
-import { analyticsCsv } from './admin.csv.js';
+import { adminService } from './admin.service.js';
 import {
   AccountsQuerySchema,
   AssignmentSchema,
@@ -33,136 +30,144 @@ const respond =
     }
   };
 const id = (req: Request) => IdSchema.parse(req.params).id;
-const router = Router();
-router.use(authenticate, requireRole(UserRole.ADMIN));
-router.post(
-  '/reports/:id/assign',
-  respond((req) => {
-    const body = AssignmentSchema.parse(req.body);
-    return adminRepository.assignCase(
-      req.user!.id,
-      'report',
-      id(req),
-      body.reviewerId,
-      body.reason
-    );
-  })
-);
-router.post(
-  '/profiles/:id/assign',
-  respond((req) => {
-    const body = AssignmentSchema.parse(req.body);
-    return adminRepository.assignCase(
-      req.user!.id,
-      'profile',
-      id(req),
-      body.reviewerId,
-      body.reason
-    );
-  })
-);
-router.get(
-  '/accounts',
-  respond((req) => adminRepository.accounts(AccountsQuerySchema.parse(req.query)))
-);
-router.put(
-  '/accounts/:id/role',
-  respond((req) => adminRepository.assignRole(req.user!.id, id(req), RoleSchema.parse(req.body)))
-);
-router.post(
-  '/accounts/:id/restore-profile',
-  respond((req) =>
-    adminRepository.restoreProfile(req.user!.id, id(req), ReasonSchema.parse(req.body).reason)
-  )
-);
-router.post(
-  '/accounts/:id/restore',
-  respond((req) =>
-    adminRepository.restore(req.user!.id, id(req), ReasonSchema.parse(req.body).reason)
-  )
-);
-router.get(
-  '/interests',
-  respond(() => adminRepository.interests())
-);
-router.post(
-  '/interests',
-  respond(
-    (req) => adminRepository.saveInterest(req.user!.id, null, InterestSchema.parse(req.body)),
-    201
-  )
-);
-router.patch(
-  '/interests/:id',
-  respond((req) =>
-    adminRepository.saveInterest(req.user!.id, id(req), InterestPatchSchema.parse(req.body))
-  )
-);
-router.post(
-  '/interest-groups',
-  respond((req) => adminRepository.saveGroup(req.user!.id, null, GroupSchema.parse(req.body)), 201)
-);
-router.patch(
-  '/interest-groups/:id',
-  respond((req) =>
-    adminRepository.saveGroup(req.user!.id, id(req), GroupPatchSchema.parse(req.body))
-  )
-);
-router.get(
-  '/settings',
-  respond(() => adminRepository.settings())
-);
-router.put(
-  '/settings',
-  respond((req) => adminRepository.updateSettings(req.user!.id, SettingsSchema.parse(req.body)))
-);
-router.get(
-  '/semesters',
-  respond(() => adminRepository.semesters())
-);
-router.post(
-  '/semesters',
-  respond(
-    (req) => adminRepository.createSemester(req.user!.id, SemesterSchema.parse(req.body)),
-    201
-  )
-);
-router.get(
-  '/analytics',
-  respond((req) => getAnalytics(AnalyticsQuerySchema.parse(req.query)))
-);
-router.get('/analytics/export', async (req, res, next) => {
-  try {
-    const result = await getAnalytics(AnalyticsQuerySchema.parse(req.query));
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="student-dating-analytics.csv"');
-    res.setHeader('Cache-Control', 'no-store');
-    res.send(analyticsCsv(result.reports));
-  } catch (error) {
-    next(error);
-  }
-});
+export function createAdminRouter(service = adminService) {
+  const router = Router();
+  router.use(authenticate, requireRole(UserRole.ADMIN));
+  router.post(
+    '/reports/:id/assign',
+    respond((req) => {
+      const body = AssignmentSchema.parse(req.body);
+      return service.assignCase(
+        req.user!.id,
+        'report',
+        id(req),
+        body.reviewerId,
+        body.reason
+      );
+    })
+  );
+  router.post(
+    '/profiles/:id/assign',
+    respond((req) => {
+      const body = AssignmentSchema.parse(req.body);
+      return service.assignCase(
+        req.user!.id,
+        'profile',
+        id(req),
+        body.reviewerId,
+        body.reason
+      );
+    })
+  );
+  router.get(
+    '/accounts',
+    respond((req) => service.accounts(AccountsQuerySchema.parse(req.query)))
+  );
+  router.put(
+    '/accounts/:id/role',
+    respond((req) => service.assignRole(req.user!.id, id(req), RoleSchema.parse(req.body)))
+  );
+  router.post(
+    '/accounts/:id/restore-profile',
+    respond((req) =>
+      service.restoreProfile(req.user!.id, id(req), ReasonSchema.parse(req.body).reason)
+    )
+  );
+  router.post(
+    '/accounts/:id/restore',
+    respond((req) =>
+      service.restore(req.user!.id, id(req), ReasonSchema.parse(req.body).reason)
+    )
+  );
+  router.get(
+    '/interests',
+    respond(() => service.interests())
+  );
+  router.post(
+    '/interests',
+    respond(
+      (req) => service.saveInterest(req.user!.id, null, InterestSchema.parse(req.body)),
+      201
+    )
+  );
+  router.patch(
+    '/interests/:id',
+    respond((req) =>
+      service.saveInterest(req.user!.id, id(req), InterestPatchSchema.parse(req.body))
+    )
+  );
+  router.post(
+    '/interest-groups',
+    respond((req) => service.saveGroup(req.user!.id, null, GroupSchema.parse(req.body)), 201)
+  );
+  router.patch(
+    '/interest-groups/:id',
+    respond((req) =>
+      service.saveGroup(req.user!.id, id(req), GroupPatchSchema.parse(req.body))
+    )
+  );
+  router.get(
+    '/settings',
+    respond(() => service.settings())
+  );
+  router.put(
+    '/settings',
+    respond((req) => service.updateSettings(req.user!.id, SettingsSchema.parse(req.body)))
+  );
+  router.get(
+    '/semesters',
+    respond(() => service.semesters())
+  );
+  router.post(
+    '/semesters',
+    respond(
+      (req) => service.createSemester(req.user!.id, SemesterSchema.parse(req.body)),
+      201
+    )
+  );
+  router.get(
+    '/analytics',
+    respond((req) => service.analytics(AnalyticsQuerySchema.parse(req.query)))
+  );
+  router.get('/analytics/export', async (req, res, next) => {
+    try {
+      const csv = await service.exportAnalytics(AnalyticsQuerySchema.parse(req.query));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="student-dating-analytics.csv"');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(csv);
+    } catch (error) {
+      next(error);
+    }
+  });
+  return router;
+}
 
-export const moderationRouter = Router();
-moderationRouter.use(authenticate, requireRole(UserRole.MODERATOR, UserRole.ADMIN));
-moderationRouter.get(
-  '/profiles',
-  respond((req) =>
-    moderationRepository.profiles(req.user!.id, RevisionQuerySchema.parse(req.query))
-  )
-);
-moderationRouter.get(
-  '/profiles/:id',
-  respond((req) => moderationRepository.profile(req.user!.id, id(req)))
-);
-moderationRouter.post(
-  '/profiles/:id/claim',
-  respond((req) => moderationRepository.claim(req.user!.id, id(req)))
-);
-moderationRouter.post(
-  '/profiles/:id/review',
-  respond((req) =>
-    moderationRepository.review(req.user!.id, id(req), RevisionReviewSchema.parse(req.body))
-  )
-);
-export default router;
+export function createModerationRouter(service = adminService) {
+  const moderationRouter = Router();
+  moderationRouter.use(authenticate, requireRole(UserRole.MODERATOR, UserRole.ADMIN));
+  moderationRouter.get(
+    '/profiles',
+    respond((req) =>
+      service.profiles(req.user!.id, RevisionQuerySchema.parse(req.query))
+    )
+  );
+  moderationRouter.get(
+    '/profiles/:id',
+    respond((req) => service.profile(req.user!.id, id(req)))
+  );
+  moderationRouter.post(
+    '/profiles/:id/claim',
+    respond((req) => service.claim(req.user!.id, id(req)))
+  );
+  moderationRouter.post(
+    '/profiles/:id/review',
+    respond((req) =>
+      service.review(req.user!.id, id(req), RevisionReviewSchema.parse(req.body))
+    )
+  );
+  return moderationRouter;
+}
+
+export const moderationRouter = createModerationRouter();
+export default createAdminRouter();

@@ -202,6 +202,7 @@ describe('Report repository moderation', () => {
   it('applies report sanctions and writes history in the review transaction', async () => {
     let report = createRecord();
     const writes: unknown[] = [];
+    const statusWrites: ReportStatus[] = [];
     const transaction = {
       async $queryRaw(parts:TemplateStringsArray) {
         const sql=parts.join('?');
@@ -220,7 +221,10 @@ describe('Report repository moderation', () => {
       },
       report: {
         async findUnique() { return report; },
-        async update() { return report; },
+        async update({ data }: { data: { status: ReportStatus } }) {
+          statusWrites.push(data.status);
+          return report;
+        },
       },
       student: {
         async update(query: { data: { accountStatus: AccountStatus } }) {
@@ -271,6 +275,27 @@ describe('Report repository moderation', () => {
       ['profile', report.reportedStudentId],
       'notification', 'sanction', 'HIDE_CONTENT', 'audit',
     ]);
+
+    for (const action of ['CLOSE', 'WARN', 'BAN'] as const) {
+      report = createRecord();
+      writes.length = 0;
+      statusWrites.length = 0;
+      await repository.reviewReport(report.id, reviewer, { ...hide, moderationAction: action });
+      assert.deepEqual(statusWrites, [ReportStatus.DA_XU_LY]);
+      const expected = {
+        CLOSE: ['CLOSE', 'audit'],
+        WARN: ['notification', 'sanction', 'WARN', 'audit'],
+        BAN: [AccountStatus.KHOA_VINH_VIEN, 'notification', 'sanction', 'BAN', 'audit'],
+      };
+      assert.deepEqual(writes, expected[action]);
+    }
+
+    writes.length = 0;
+    statusWrites.length = 0;
+    report = createRecord({ updatedAt: new Date(now.getTime() + 1) });
+    assert.equal(await repository.reviewReport(report.id, reviewer, hide), undefined);
+    assert.deepEqual(statusWrites, []);
+    assert.deepEqual(writes, []);
   });
 });
 

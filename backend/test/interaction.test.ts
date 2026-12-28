@@ -637,7 +637,7 @@ describe('InteractionController', () => {
         return result;
       };
     const controller = createInteractionController({
-      likeInteraction: createAction('like', { action: 'THICH' as const }),
+      likeInteraction: createAction('like', { action: 'THICH' as const, heldUntilPublished: false }),
       skipInteraction: createAction('skip', { action: 'BO_QUA' as const, matched: false, matchId: null }),
       undoSkipInteraction: createAction('undoSkip', { action: 'HUY_BO_QUA' as const, matched: false, matchId: null }),
       blockInteraction: createAction('block', { action: 'CHAN' as const, matched: false, matchId: null }),
@@ -675,7 +675,7 @@ describe('InteractionController', () => {
     ]);
     assert.deepEqual(responses[0], {
       status: 'success',
-      data: { action: 'THICH' },
+      data: { action: 'THICH', heldUntilPublished: false },
     });
   });
 });
@@ -752,7 +752,7 @@ describe('InteractionService', () => {
     assert.deepEqual(steps, ['commit', 'publish']);
   });
 
-  it('logs likes with the Interaction service source and both participant IDs', async () => {
+  it('logs the interaction source and action without exposing either participant', async () => {
     const service = createInteractionService(createInteractionRepositoryStub());
 
     const logs = await captureInfoLogs(async () => {
@@ -761,12 +761,21 @@ describe('InteractionService', () => {
 
     assert.deepEqual(logs, [{
       message: '[Interaction Service] Like created success',
-      metadata: {
-        action: 'interaction.like.created',
-        actorId,
-        targetId,
-      },
+      metadata: { action: 'interaction.like.created' },
     }]);
+    const otherLogs = await captureInfoLogs(async () => {
+      await service.skip(actorId, targetId);
+      await service.undoSkip(actorId, targetId);
+      await service.block(actorId, targetId);
+      await service.unmatch(actorId, targetId);
+      await service.unblock(actorId, targetId);
+    });
+    assert.equal(otherLogs.length, 5);
+    for (const entry of [...logs, ...otherLogs]) {
+      assert.deepEqual(Object.keys(entry.metadata), ['action']);
+      assert.ok(!JSON.stringify(entry).includes(actorId));
+      assert.ok(!JSON.stringify(entry).includes(targetId));
+    }
   });
 
   it('rejects interacting with the actor profile', async () => {

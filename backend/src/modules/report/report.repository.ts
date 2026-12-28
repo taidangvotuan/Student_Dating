@@ -1,12 +1,10 @@
 import {
-  AccountStatus,
   ReportReasonCategory,
-  UserRole,
   ReportStatus,
   type Prisma,
   type PrismaClient,
 } from '@prisma/client';
-import { z } from 'zod';
+import { ModerationActionStrategyRegistry, Report } from './report.domain.js';
 import { AppError } from '../../shared/errors/AppError.js';
 import { prisma as defaultPrisma } from '../../database/prisma.js';
 import { assertOperator, audit } from '../admin/admin.repository.js';
@@ -52,9 +50,13 @@ export interface ReportRepository {
     reportedStudentId: string
   ): Promise<boolean>;
 }
-export function createReportRepository(db: PrismaClient = defaultPrisma): ReportRepository {
+export function createReportRepository(
+  db: PrismaClient = defaultPrisma,
+  strategies = new ModerationActionStrategyRegistry()
+): ReportRepository {
   return {
     async createReport(input) {
+      Report.assertDistinct(input.reporterId, input.reportedStudentId);
       return db.$transaction(async (tx) => {
         let snapshot: Record<string, unknown> = { type: input.context.type ?? 'PROFILE' };
         if (input.context.type === 'MESSAGE') {
@@ -201,49 +203,37 @@ export function createReportRepository(db: PrismaClient = defaultPrisma): Report
           current.reportedStudentId === reviewerId
         )
           throw new AppError(403, 'Only the assigned, unrelated reviewer can decide this report.');
-        if (
-          ![ReportStatus.CHO_DUYET, ReportStatus.DANG_XU_LY].includes(
-            current.status as 'CHO_DUYET' | 'DANG_XU_LY'
-          ) ||
-          current.updatedAt.toISOString() !== input.version
-        )
-          return undefined;
+        const report = new Report(current);
+        if (!report.isOpen() || current.updatedAt.toISOString() !== input.version) return undefined;
+        report.review(reviewerId, input);
         const action = input.moderationAction;
-        if (action && action !== 'CLOSE') {
+        const strategy = action && strategies.get(action);
+        let target: { role: string; account_status: string } | undefined;
+        if (strategy?.requiresSubject) {
           await tx.$queryRaw`SELECT id FROM public.students WHERE id=${current.reportedStudentId}::uuid FOR UPDATE`;
-          const [target] = await tx.$queryRaw<
+          [target] = await tx.$queryRaw<
             { role: string; account_status: string }[]
           >`SELECT coalesce(r.role::text,'USER') role,s.account_status::text FROM public.students s LEFT JOIN public.user_roles r ON r.user_id=s.id WHERE s.id=${current.reportedStudentId}::uuid FOR UPDATE OF s`;
-          if (!target || target.role !== UserRole.USER)
-            throw new AppError(409, 'Staff accounts require administrative role review first.');
-          if (action === 'SUSPEND' || action === 'BAN') {
-            if (action === 'SUSPEND' && (!input.endsAt || Date.parse(input.endsAt) <= Date.now()))
-              throw new AppError(422, 'Suspension requires a future expiration.');
-            if (action === 'SUSPEND' && target.account_status === AccountStatus.KHOA_VINH_VIEN)
-              throw new AppError(409, 'A permanent ban cannot be replaced by suspension.');
+        }
+        const plan = strategy?.plan({ target, context: current.context, endsAt: input.endsAt });
+        if (plan && action) {
+          if (plan.accountStatus) {
             await tx.student.update({
               where: { id: current.reportedStudentId },
-              data: {
-                accountStatus:
-                  action === 'BAN' ? AccountStatus.KHOA_VINH_VIEN : AccountStatus.TAM_KHOA,
-              },
+              data: { accountStatus: plan.accountStatus },
             });
           }
-          if (action === 'HIDE_CONTENT') {
-            const context = current.context as Record<string, unknown>;
-            if (context?.type === 'MESSAGE' && typeof context.id === 'string')
-              await tx.message.updateMany({
-                where: { id: context.id, senderId: current.reportedStudentId },
-                data: { body: null, status: 'DA_XOA', deletedAt: new Date() },
-              });
-            else if (context?.type === 'IMAGE') {
-              const assetId = z.uuid().safeParse(context.id);
-              if (!assetId.success) throw new AppError(422, 'The report has no valid image to hide.');
-              const affected = await tx.$executeRaw`UPDATE student_private.media_assets SET moderation_hidden=true WHERE id=${assetId.data}::uuid AND owner_id=${current.reportedStudentId}::uuid`;
-              if (!affected) throw new AppError(422, 'The reported image is no longer available.');
-            } else if (!context?.type || context.type === 'PROFILE')
-              await tx.$executeRaw`UPDATE student_private.profile_settings SET moderation_hidden=true WHERE student_id=${current.reportedStudentId}::uuid`;
-            else throw new AppError(422, 'This report context has no content that can be hidden.');
+          const { hide } = plan;
+          if (hide?.type === 'MESSAGE') {
+            await tx.message.updateMany({
+              where: { id: hide.id, senderId: current.reportedStudentId },
+              data: { body: null, status: 'DA_XOA', deletedAt: new Date() },
+            });
+          } else if (hide?.type === 'IMAGE') {
+            const affected = await tx.$executeRaw`UPDATE student_private.media_assets SET moderation_hidden=true WHERE id=${hide.id}::uuid AND owner_id=${current.reportedStudentId}::uuid`;
+            if (!affected) throw new AppError(422, 'The reported image is no longer available.');
+          } else if (hide?.type === 'PROFILE') {
+            await tx.$executeRaw`UPDATE student_private.profile_settings SET moderation_hidden=true WHERE student_id=${current.reportedStudentId}::uuid`;
           }
           await tx.notification.create({
             data: {
@@ -259,13 +249,13 @@ export function createReportRepository(db: PrismaClient = defaultPrisma): Report
           });
           await tx.$executeRaw`INSERT INTO student_private.account_sanctions(student_id,actor_id,report_id,action,reason,ends_at) VALUES(${current.reportedStudentId}::uuid,${reviewerId}::uuid,${reportId}::uuid,${action},${input.decision ?? input.note ?? 'Moderation decision'},${input.endsAt ?? null}::timestamptz)`;
         }
-        await tx.report.update({ where: { id: reportId }, data: { status: input.status } });
+        await tx.report.update({ where: { id: reportId }, data: { status: report.status } });
         await tx.reportHistory.create({
           data: {
             reportId,
             reviewerId,
             fromStatus: current.status,
-            toStatus: input.status,
+            toStatus: report.status,
             decision: input.decision,
             action,
             note: input.note,
@@ -274,7 +264,7 @@ export function createReportRepository(db: PrismaClient = defaultPrisma): Report
         await audit(tx, reviewerId, current.reportedStudentId, 'REPORT_REVIEWED', {
           reportId,
           from: current.status,
-          to: input.status,
+          to: report.status,
           action,
           reason: input.decision ?? input.note,
           endsAt: input.endsAt,
