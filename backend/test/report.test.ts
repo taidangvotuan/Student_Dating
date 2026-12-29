@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import {
   AccountStatus,
+  Prisma,
   ReportReasonCategory,
   type PrismaClient,
   ReportStatus,
@@ -82,6 +84,34 @@ function createRepository(overrides: Partial<ReportRepository> = {}) {
 }
 
 describe('Report request validation', () => {
+  it('rejects invented profile IDs and unverified context types', () => {
+    const input = { reportedStudentId: randomUUID(), reasonCategory: 'SPAM' };
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const context = { type: 'PROFILE', id: randomUUID() };
+      const result = CreateReportSchema.safeParse({ ...input, context });
+      assert.equal(result.success, false);
+      assert.deepEqual(result.error?.issues[0].path, ['context', 'id']);
+    }
+    for (const context of [
+      { type: 'OTHER', id: randomUUID() },
+      { type: 'MATCH', id: randomUUID() },
+      { type: 'INTERACTION', id: randomUUID() },
+      { type: 'PROFILE', metadata: { id: randomUUID() } },
+    ]) {
+      assert.equal(CreateReportSchema.safeParse({ ...input, context }).success, false);
+    }
+  });
+
+  it('accepts each real frontend context and requires IDs for specific content', () => {
+    const id = randomUUID();
+    const input = { reportedStudentId: id, reasonCategory: 'SPAM' };
+    for (const type of ['PROFILE', 'MESSAGE', 'CONVERSATION', 'IMAGE']) {
+      const result = CreateReportSchema.parse({ ...input, context: { type, id: id.toUpperCase() } });
+      assert.deepEqual(result.context, { type, id });
+      assert.equal(CreateReportSchema.safeParse({ ...input, context: { type } }).success, type === 'PROFILE');
+    }
+  });
+
   it('allows reporting without evidence or free-form moderation actions', () => {
     assert.equal(CreateReportSchema.safeParse({
       reportedStudentId: '00000000-0000-4000-8000-000000000003',
@@ -123,6 +153,53 @@ describe('Report request validation', () => {
 });
 
 describe('Report service', () => {
+  it('deduplicates pending profile reports across omitted, explicit and target ID forms', async () => {
+    const { reporterId, reportedStudentId } = createRecord();
+    const fingerprints = new Set<string>();
+    const service = createReportService(createRepository({
+      async findDuplicate(_reporter, _target, fingerprint) {
+        return fingerprints.has(fingerprint) ? createRecord() : undefined;
+      },
+      async createReport({ context, contextFingerprint }) {
+        fingerprints.add(contextFingerprint);
+        assert.ok(context.type);
+        return createRecord();
+      },
+    }));
+    const input = { reportedStudentId, reasonCategory: ReportReasonCategory.SPAM };
+    await service.createReport(reporterId, input);
+    for (const id of [undefined, reportedStudentId]) {
+      await assert.rejects(service.createReport(reporterId, {
+        ...input,
+        context: { type: 'PROFILE', id },
+        reasonCategory: ReportReasonCategory.KHAC,
+        reasonNote: 'Different note',
+        evidenceUrls: ['https://evidence.example/changed.jpg'],
+      }), (error: unknown) => error instanceof AppError && error.statusCode === 409);
+    }
+    const message = { type: 'MESSAGE' as const, id: randomUUID() };
+    await service.createReport(reporterId, { ...input, context: message });
+    await service.createReport(reporterId, { ...input, context: { ...message, id: randomUUID() } });
+    await assert.rejects(service.createReport(reporterId, { ...input, context: message }),
+      (error: unknown) => error instanceof AppError && error.statusCode === 409);
+    assert.equal(fingerprints.size, 3);
+  });
+
+  it('turns a concurrent unique-index conflict into 409 without publishing an event', async () => {
+    const { reporterId, reportedStudentId, reasonCategory } = createRecord();
+    const bus = new EventBus<ReportEvents>();
+    let published = false;
+    bus.subscribe('report.submitted', () => { published = true; });
+    const service = createReportService(createRepository({
+      async createReport() {
+        throw new Prisma.PrismaClientKnownRequestError('duplicate', { code: 'P2002', clientVersion: 'test' });
+      },
+    }), bus);
+    await assert.rejects(service.createReport(reporterId, { reportedStudentId, reasonCategory }),
+      (error: unknown) => error instanceof AppError && error.statusCode === 409);
+    assert.equal(published, false);
+  });
+
   it('rejects a chat report when the participants do not match', async () => {
     const service = createReportService(createRepository({
       async canReportChatContext() {

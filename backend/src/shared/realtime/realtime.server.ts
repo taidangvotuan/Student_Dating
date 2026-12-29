@@ -2,7 +2,9 @@ import type { Server as HttpServer } from 'node:http';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { Server, type Server as SocketServer } from 'socket.io';
 import { z } from 'zod';
+import { permitsSocketOrigin, resolveWebOrigins } from '../web-origin.js';
 import { resolvePilotAccount } from '../middleware/pilot-account.js';
+import { configureRateLimitRedis } from '../middleware/rate-limit.js';
 import { logger } from '../logger/logger.js';
 import { supabaseAdmin } from '../../supabase/supabase.js';
 import { connectRedisClients } from '../../redis/redis.client.js';
@@ -125,34 +127,37 @@ export function registerRealtimeHandlers(
   };
 }
 
+function createSocketServer(httpServer: HttpServer, allowed: string[]): RealtimeSocketServer {
+  return new Server(httpServer, {
+    cors: { origin: allowed },
+    allowRequest: (request, callback) => {
+      callback(null, permitsSocketOrigin(request.headers.origin, allowed));
+    },
+    maxHttpBufferSize: 16 * 1024,
+  });
+}
+
 export async function createRealtimeRuntime(
   httpServer: HttpServer,
   redisUrl: string,
   verifyAccessToken: AccessTokenVerifier = verifySupabaseAccessToken
 ): Promise<RealtimeRuntime> {
+  const allowed = resolveWebOrigins();
   const redisClients = await connectRedisClients(redisUrl);
-
-  const io: RealtimeSocketServer = new Server(httpServer, {
-    cors: { origin: process.env.PILOT_WEB_ORIGIN || '*' },
-    allowRequest: (request, callback) => {
-      const origin = process.env.PILOT_WEB_ORIGIN;
-      callback(null, !origin || request.headers.origin === origin);
-    },
-    maxHttpBufferSize: 16 * 1024,
-  });
+  const io = createSocketServer(httpServer, allowed);
   io.adapter(createAdapter(redisClients.publisher, redisClients.subscriber));
+  configureRateLimitRedis(redisClients.publisher);
   const publisher = registerRealtimeHandlers(io, verifyAccessToken, async (id) => Boolean(await resolvePilotAccount(id)));
 
   return {
     publisher,
     async close() {
-      await new Promise<void>((resolve, reject) => {
-        io.close((error) => {
-          if (error) reject(error);
-          else resolve();
-        });
-      });
-      await redisClients.close();
+      // Socket.IO also closes the attached HTTP server and waits for active responses.
+      try {
+        await io.close();
+      } finally {
+        await redisClients.close();
+      }
     },
   };
 }
@@ -161,9 +166,6 @@ export function createRealtimeTestServer(
   httpServer: HttpServer,
   verifyAccessToken: AccessTokenVerifier
 ): { readonly io: RealtimeSocketServer; readonly publisher: RealtimePublisher } {
-  const io: RealtimeSocketServer = new Server(httpServer, {
-    cors: { origin: '*' },
-    maxHttpBufferSize: 16 * 1024,
-  });
+  const io = createSocketServer(httpServer, resolveWebOrigins());
   return { io, publisher: registerRealtimeHandlers(io, verifyAccessToken) };
 }

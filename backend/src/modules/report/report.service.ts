@@ -9,12 +9,10 @@ import { Report } from './report.domain.js';
 import { reportRepository, type ReportRecord, type ReportRepository } from './report.repository.js';
 import type { CreateReportBody, ListReportsQuery, ReviewReportBody } from './report.schemas.js';
 
-function normalizeContext(context: CreateReportBody['context']): Record<string, unknown> {
-  if (!context) return {};
-  return {
-    type: context.type,
-    ...(context.id ? { id: context.id } : {}),
-  };
+function normalizeContext(context: CreateReportBody['context']): NonNullable<CreateReportBody['context']> {
+  // The pending-report unique index already includes the target student.
+  if (!context || context.type === 'PROFILE') return { type: 'PROFILE' };
+  return { type: context.type, id: context.id.toLowerCase() };
 }
 
 function stableSerialize(value: unknown): string {
@@ -70,28 +68,25 @@ export function createReportService(
         throw new AppError(404, 'Reported user not found.');
       }
 
-      const contextType = input.context?.type;
-      if (contextType === 'MESSAGE' || contextType === 'CONVERSATION') {
-        const contextId = input.context?.id;
-        if (
-          !contextId ||
-          !(await repository.canReportChatContext(
-            contextType,
-            contextId,
-            reporterId,
-            input.reportedStudentId
-          ))
-        ) {
-          throw new AppError(404, 'Report context not found.');
-        }
+      const context = normalizeContext(input.context);
+      if (
+        (context.type === 'MESSAGE' || context.type === 'CONVERSATION') &&
+        !(await repository.canReportChatContext(
+          context.type,
+          context.id,
+          reporterId,
+          input.reportedStudentId
+        ))
+      ) {
+        throw new AppError(404, 'Report context not found.');
       }
 
-      const context = normalizeContext(input.context);
       const contextFingerprint = getContextFingerprint(context);
       const duplicate = await repository.findDuplicate(
         reporterId,
         input.reportedStudentId,
-        contextFingerprint
+        contextFingerprint,
+        context.type
       );
       if (duplicate) {
         throw new AppError(409, 'A matching report is already being reviewed.');

@@ -5,6 +5,7 @@ import express, {
 } from "express";
 import { createServer } from "node:http";
 import cors from "cors";
+import { resolveWebOrigins } from "../shared/web-origin.js";
 import { ZodError } from "zod";
 import { AppError } from "../shared/errors/AppError.js";
 import { logger, requestLogger, errorLogger } from "../shared/logger/logger.js";
@@ -29,13 +30,15 @@ import chatRouter from "../modules/chat/chat.router.js";
 import notificationRouter from "../modules/notification/notification.router.js";
 import mediaRouter from "../modules/media/media.router.js";
 import reportRouter from "../modules/report/report.router.js";
+import { limitApiByIp, parseTrustedProxies } from "../shared/middleware/rate-limit.js";
 
 export const app = express();
 export const httpServer = createServer(app);
 
 // Global Middlewares
-const pilotWebOrigin = process.env.PILOT_WEB_ORIGIN?.trim();
-app.use(cors(pilotWebOrigin ? { origin: pilotWebOrigin } : {}));
+app.use(cors({ origin: resolveWebOrigins(), exposedHeaders: ["Retry-After"] }));
+app.set("trust proxy", parseTrustedProxies(process.env.HTTP_TRUSTED_PROXIES));
+app.use("/api", limitApiByIp);
 app.use(express.json({ limit: "3mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use(requestLogger);
