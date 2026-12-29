@@ -9,6 +9,8 @@ interface StatusRow {
   email: string;
   emailVerified: boolean;
   accountStatus: string;
+  restrictionReason: string | null;
+  restrictionEndsAt: Date | null;
   deactivated: boolean;
 }
 export function createAccountService(
@@ -18,9 +20,17 @@ export function createAccountService(
   async function status(id: string) {
     const [row] = await db.$queryRaw<StatusRow[]>`
       SELECT s.id,coalesce(ur.role::text,'USER') AS role,a.email,(a.email_confirmed_at IS NOT NULL) AS "emailVerified",
-        s.account_status::text AS "accountStatus",(c.deactivated_at IS NOT NULL) AS deactivated
+        s.account_status::text AS "accountStatus",(c.deactivated_at IS NOT NULL) AS deactivated,
+        restriction.reason AS "restrictionReason",restriction.ends_at AS "restrictionEndsAt"
       FROM public.students s JOIN auth.users a ON a.id=s.id LEFT JOIN public.user_roles ur ON ur.user_id=s.id
       LEFT JOIN student_private.account_controls c ON c.student_id=s.id
+      LEFT JOIN LATERAL (
+        SELECT reason, ends_at FROM student_private.account_sanctions
+        WHERE student_id=s.id AND revoked_at IS NULL
+          AND ((s.account_status='TAM_KHOA' AND action='SUSPEND')
+            OR (s.account_status='KHOA_VINH_VIEN' AND action='BAN'))
+        ORDER BY ends_at DESC NULLS FIRST, created_at DESC, id DESC LIMIT 1
+      ) restriction ON true
       WHERE s.id=${id}::uuid
     `;
     if (!row) throw new AppError(404, 'Account not found.');
