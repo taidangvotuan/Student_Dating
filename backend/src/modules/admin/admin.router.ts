@@ -31,9 +31,9 @@ const respond =
     }
   };
 const id = (req: Request) => IdSchema.parse(req.params).id;
-export function createAdminRouter(service = adminService) {
+export function createAdminRouter(service = adminService, auth: RequestHandler = authenticate) {
   const router = Router();
-  router.use(authenticate, requireRole(UserRole.ADMIN));
+  router.use(auth, requireRole(UserRole.ADMIN));
   router.post(
     '/reports/:id/assign',
     respond((req) => {
@@ -65,12 +65,10 @@ export function createAdminRouter(service = adminService) {
     respond((req) => service.accounts(AccountsQuerySchema.parse(req.query)))
   );
   router.post(
-  '/accounts/lookup',
-  respond((req) =>
-    adminRepository.lookupAccount(req.user!.id, AccountLookupSchema.parse(req.body))
-  )
-);
-router.put(
+    '/accounts/lookup',
+    respond((req) => service.lookupAccount(req.user!.id, AccountLookupSchema.parse(req.body)))
+  );
+  router.put(
     '/accounts/:id/role',
     respond((req) => service.assignRole(req.user!.id, id(req), RoleSchema.parse(req.body)))
   );
