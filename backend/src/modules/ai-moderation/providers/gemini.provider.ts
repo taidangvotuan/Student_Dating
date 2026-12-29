@@ -9,7 +9,7 @@ import {
 import {
   buildModerationSystemPrompt,
   extractJsonObject,
-  formatBioForPrompt,
+  formatProfileForPrompt,
 } from '../ai-moderation.prompt.js';
 import { providerHttpError, timeoutError } from '../ai-moderation.errors.js';
 
@@ -50,8 +50,7 @@ export class GeminiModerationProvider implements AiModerationProvider {
       | { inline_data: { mime_type: string; data: string } }
     > = [];
 
-    const bioText = formatBioForPrompt(input.bio);
-    parts.push({ text: bioText });
+    parts.push({ text: formatProfileForPrompt(input) });
 
     if (input.imageBuffer && input.imageMimeType) {
       parts.push({

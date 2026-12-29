@@ -19,6 +19,7 @@ export interface DiscoveryFeedRow {
   readonly gender: string | null;
   readonly bio: string | null;
   readonly faculty: string | null;
+  readonly schoolDomain: string | null;
   readonly connectionGoal: string | null;
   readonly interests: string[];
   readonly verified: boolean;
@@ -43,7 +44,8 @@ export function buildDiscoveryFeedQuery(
     WITH viewer AS (
       SELECT ${studentId}::uuid AS student_id, ${criteria.minAge}::int AS min_age,
         ${criteria.maxAge}::int AS max_age, ${criteria.preferredGender}::text AS preferred_gender,
-        ${criteria.preferredFaculty}::text AS preferred_faculty, ${criteria.preferredCohort ?? null}::text AS preferred_cohort
+        nullif(student_private.faculty_key(${criteria.preferredFaculty}::text), '') AS preferred_faculty,
+        nullif(student_private.cohort_key(${criteria.preferredCohort ?? null}::text), '') AS preferred_cohort
     ), candidate_profiles AS (
       SELECT candidate.*, viewer.student_id AS viewer_id, viewer.min_age, viewer.max_age,
         viewer.preferred_gender, viewer.preferred_faculty, viewer.preferred_cohort,
@@ -62,8 +64,8 @@ export function buildDiscoveryFeedQuery(
       WHERE candidate.candidate_age BETWEEN candidate.min_age AND candidate.max_age
         AND (candidate.public_data->>'age' IS NOT NULL OR (candidate.min_age = 18 AND candidate.max_age = 100))
         AND (candidate.preferred_gender IS NULL OR (candidate.gender = candidate.preferred_gender AND candidate.public_data->>'gender' IS NOT NULL))
-        AND (candidate.preferred_faculty IS NULL OR (candidate.faculty = candidate.preferred_faculty AND candidate.public_data->>'faculty' IS NOT NULL))
-        AND (candidate.preferred_cohort IS NULL OR (candidate.cohort = candidate.preferred_cohort AND candidate.public_data->>'cohort' IS NOT NULL))
+        AND (candidate.preferred_faculty IS NULL OR student_private.faculty_key(candidate.public_data->>'faculty') = candidate.preferred_faculty)
+        AND (candidate.preferred_cohort IS NULL OR student_private.cohort_key(candidate.public_data->>'cohort') = candidate.preferred_cohort)
         AND NOT EXISTS (SELECT 1 FROM public.interactions AS interaction WHERE interaction.actor_id = candidate.viewer_id AND interaction.target_id = candidate.student_id)
         AND NOT EXISTS (SELECT 1 FROM public.matches AS match WHERE match.status <> 'DA_HUY' AND (
           (match.student_a_id = candidate.viewer_id AND match.student_b_id = candidate.student_id) OR
@@ -89,6 +91,7 @@ export function buildDiscoveryFeedQuery(
       candidate.public_data->>'fullName' AS "fullName", (candidate.public_data->>'age')::int AS age,
       candidate.public_data->>'gender' AS gender, candidate.public_data->>'bio' AS bio,
       candidate.public_data->>'faculty' AS faculty, candidate.public_data->>'cohort' AS cohort,
+      candidate.public_data->>'schoolDomain' AS "schoolDomain",
       candidate.public_data->>'connectionGoal' AS "connectionGoal",
       candidate.public_data->>'avatarAssetId' AS "avatarAssetId",
       ARRAY(SELECT shown->>'name' FROM jsonb_array_elements(coalesce(candidate.public_data->'interests', '[]'::jsonb)) shown) AS interests,

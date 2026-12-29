@@ -9,7 +9,7 @@ import {
 import {
   buildModerationSystemPrompt,
   extractJsonObject,
-  formatBioForPrompt,
+  formatProfileForPrompt,
 } from '../ai-moderation.prompt.js';
 import { providerHttpError, timeoutError } from '../ai-moderation.errors.js';
 
@@ -48,8 +48,7 @@ export class SelfHostedModerationProvider implements AiModerationProvider {
       | { type: 'image_url'; image_url: { url: string } }
     > = [];
 
-    const bioText = formatBioForPrompt(input.bio);
-    userContent.push({ type: 'text', text: bioText });
+    userContent.push({ type: 'text', text: formatProfileForPrompt(input) });
 
     if (input.imageBuffer && input.imageMimeType) {
       const base64 = input.imageBuffer.toString('base64');

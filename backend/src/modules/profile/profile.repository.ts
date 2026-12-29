@@ -49,6 +49,7 @@ export type ProfileUpdate = UpdateProfileBody;
 export interface EditorialRevision {
   id: string;
   version: number;
+  displayName: string;
   bio: string;
   avatarAssetId: string | null;
   avatarModerationHidden: boolean;
@@ -57,6 +58,7 @@ export interface EditorialRevision {
 }
 export interface EditorialProfile {
   displayName: string;
+  schoolDomain: string | null;
   phone: string | null;
   privacy: Record<string, boolean>;
   approvedRevision: EditorialRevision | null;
@@ -69,11 +71,12 @@ async function loadEditorial(
 ): Promise<EditorialProfile> {
   const [result] = await db.$queryRaw<EditorialProfile[]>`
     SELECT coalesce(ps.display_name,'Sinh viên') AS "displayName",ps.phone,
+      student_private.school_domain(p.student_id) AS "schoolDomain",
       coalesce(ps.privacy,'{}'::jsonb) AS privacy,
-      CASE WHEN approved.id IS NOT NULL THEN jsonb_build_object('id',approved.id,'version',approved.version,'bio',approved.bio,
+      CASE WHEN approved.id IS NOT NULL THEN jsonb_build_object('id',approved.id,'version',approved.version,'displayName',approved.display_name,'bio',approved.bio,
         'avatarAssetId',approved.avatar_asset_id,'avatarModerationHidden',coalesce(approved_asset.moderation_hidden,false),
         'status',approved.status,'reason',approved.reason,'aiStatus',approved.ai_status,'reviewedByAi',approved.reviewed_by_ai) END AS "approvedRevision",
-      (SELECT jsonb_build_object('id',rev.id,'version',rev.version,'bio',rev.bio,'avatarAssetId',rev.avatar_asset_id,
+      (SELECT jsonb_build_object('id',rev.id,'version',rev.version,'displayName',rev.display_name,'bio',rev.bio,'avatarAssetId',rev.avatar_asset_id,
           'avatarModerationHidden',coalesce(asset.moderation_hidden,false),'status',rev.status,'reason',rev.reason,
           'aiStatus',rev.ai_status,'aiSummary',rev.ai_summary,'reviewedByAi',rev.reviewed_by_ai)
         FROM student_private.profile_revisions rev LEFT JOIN student_private.media_assets asset ON asset.id=rev.avatar_asset_id
@@ -87,6 +90,7 @@ async function loadEditorial(
   return (
     result ?? {
       displayName: 'Sinh viên',
+      schoolDomain: null,
       phone: null,
       privacy: {},
       approvedRevision: null,
@@ -142,25 +146,26 @@ export function createProfileRepository(
         await tx.$queryRaw`SELECT id FROM public.students WHERE id=${studentId}::uuid FOR UPDATE`;
         await tx.$executeRaw`INSERT INTO student_private.profile_settings(student_id) VALUES(${studentId}::uuid) ON CONFLICT DO NOTHING`;
         const editorial = await loadEditorial(tx, studentId);
-        if (
-          data.displayName !== undefined ||
-          data.phone !== undefined ||
-          data.privacy !== undefined
-        ) {
+        if (data.phone !== undefined || data.privacy !== undefined) {
           await tx.$executeRaw`UPDATE student_private.profile_settings SET
-            display_name=${data.displayName ?? editorial.displayName},
             phone=${data.phone === undefined ? editorial.phone : data.phone},
             privacy=${JSON.stringify(data.privacy ?? editorial.privacy)}::jsonb WHERE student_id=${studentId}::uuid`;
         }
-        const pending = editorial.pendingRevision;
+        const pending =
+          editorial.pendingRevision?.status === 'PENDING' ? editorial.pendingRevision : null;
+        // A partial edit may inherit a pending draft, never a rejected one.
+        const previous = pending ?? editorial.approvedRevision;
+        const nameChanged =
+          data.displayName !== undefined && data.displayName !== previous?.displayName;
         const repeatsPending =
-          pending?.status === 'PENDING' &&
+          pending &&
+          !nameChanged &&
           (data.bio === undefined || data.bio === pending.bio) &&
           (data.avatarAssetId === undefined ||
             (data.avatarAssetId === pending.avatarAssetId && !pending.avatarModerationHidden));
         if (
           !repeatsPending &&
-          (data.bio !== undefined || data.avatarAssetId !== undefined)
+          (nameChanged || data.bio !== undefined || data.avatarAssetId !== undefined)
         ) {
           if (data.avatarAssetId) {
             const [asset] = await tx.$queryRaw<
@@ -176,11 +181,9 @@ export function createProfileRepository(
           // Only changed content replaces a pending revision and invalidates its assignment.
           await tx.$executeRaw`UPDATE student_private.profile_revisions SET status='REJECTED',reason='Superseded by a newer submission.',reviewed_at=now()
             WHERE student_id=${studentId}::uuid AND status='PENDING'`;
-          const previous =
-            editorial.pendingRevision ?? editorial.approvedRevision;
           const inheritedAvatar = previous?.avatarModerationHidden ? null : (previous?.avatarAssetId ?? null);
-          await tx.$executeRaw`INSERT INTO student_private.profile_revisions(student_id,bio,avatar_asset_id,version)
-            SELECT ${studentId}::uuid,${data.bio ?? previous?.bio ?? ''},
+          await tx.$executeRaw`INSERT INTO student_private.profile_revisions(student_id,display_name,bio,avatar_asset_id,version)
+            SELECT ${studentId}::uuid,${data.displayName ?? previous?.displayName ?? editorial.displayName},${data.bio ?? previous?.bio ?? ''},
               ${data.avatarAssetId === undefined ? inheritedAvatar : data.avatarAssetId}::uuid,
               coalesce(max(version),0)+1 FROM student_private.profile_revisions WHERE student_id=${studentId}::uuid`;
         }

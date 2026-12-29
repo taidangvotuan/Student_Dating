@@ -27,7 +27,11 @@ export async function getAnalytics(query: AnalyticsQuery, db: PrismaClient = pri
       const dims = (a: string) => {
         // Aliases are fixed internal values, never user input.
         const field = (name: string) => Prisma.raw(`${a}.${name}`);
-        return Prisma.sql`(${query.faculty ?? null}::text IS NULL OR ${field('faculty')}=${query.faculty ?? null}) AND (${query.cohort ?? null}::text IS NULL OR ${field('cohort')}=${query.cohort ?? null}) AND (${query.accountStatus ?? null}::text IS NULL OR ${field('account_status')}=${query.accountStatus ?? null})`;
+        return Prisma.sql`
+          (nullif(${query.faculty ?? null}::text, '') IS NULL OR student_private.faculty_key(${field('faculty')}) = student_private.faculty_key(${query.faculty ?? null}::text))
+          AND (nullif(${query.cohort ?? null}::text, '') IS NULL OR student_private.cohort_key(${field('cohort')}) = student_private.cohort_key(${query.cohort ?? null}::text))
+          AND (${query.accountStatus ?? null}::text IS NULL OR ${field('account_status')}=${query.accountStatus ?? null})
+        `;
       };
       const events = Prisma.sql`WITH e AS (SELECT * FROM student_private.activity_events a WHERE ${period(Prisma.sql`a.occurred_at`)} AND ${dims('a')})`;
       const current = Prisma.sql`WITH population AS (SELECT s.id,s.created_at,p.visibility::text,p.faculty,p.cohort,CASE WHEN c.deactivated_at IS NOT NULL THEN 'NGUNG_SU_DUNG' ELSE s.account_status::text END account_status,coalesce(ps.moderation_hidden,false) moderation_hidden FROM public.students s LEFT JOIN public.profiles p ON p.student_id=s.id LEFT JOIN student_private.account_controls c ON c.student_id=s.id LEFT JOIN student_private.profile_settings ps ON ps.student_id=s.id), selected AS (SELECT * FROM population p WHERE ${dims('p')}), selected_reports AS (SELECT r.* FROM public.reports r JOIN selected s ON s.id=r.reported_student_id WHERE ${period(Prisma.sql`r.created_at`)})`;

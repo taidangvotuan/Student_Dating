@@ -29,6 +29,7 @@ export type AiDecision = 'SAFE' | 'REVIEW' | 'REJECT';
 export type AiRevisionStatus = 'PENDING' | 'SAFE' | 'REVIEW' | 'REJECT' | 'FAILED' | 'SKIPPED';
 
 export interface ModerationInput {
+  displayName?: string | null;
   bio?: string | null;
   imageBuffer?: Buffer;
   imageMimeType?: string;

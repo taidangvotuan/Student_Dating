@@ -88,6 +88,7 @@ export function createDefaultAiProvider(): AiModerationProvider {
 interface RevisionRow {
   id: string;
   student_id: string;
+  display_name: string;
   bio: string;
   avatar_asset_id: string | null;
   status: string;
@@ -124,7 +125,7 @@ export function createAiModerationService(
     const config = await loadConfig();
 
     const [revision] = await db.$queryRaw<RevisionRow[]>`
-      SELECT id, student_id, bio, avatar_asset_id, status, assigned_to, version, ai_attempts
+      SELECT id, student_id, display_name, bio, avatar_asset_id, status, assigned_to, version, ai_attempts
       FROM student_private.profile_revisions
       WHERE id = ${revisionId}::uuid
     `;
@@ -172,6 +173,7 @@ export function createAiModerationService(
     let verdict: ModerationVerdict;
     try {
       verdict = await provider.analyzeProfile({
+        displayName: revision.display_name,
         bio: revision.bio,
         imageBuffer,
         imageMimeType,
@@ -252,7 +254,7 @@ export function createAiModerationService(
         SELECT id FROM public.students WHERE id = ${revision.student_id}::uuid FOR UPDATE
       `;
       const [locked] = await tx.$queryRaw<RevisionRow[]>`
-        SELECT id, student_id, bio, avatar_asset_id, status, assigned_to, version, ai_attempts
+        SELECT id, student_id, display_name, bio, avatar_asset_id, status, assigned_to, version, ai_attempts
         FROM student_private.profile_revisions
         WHERE id = ${revisionId}::uuid FOR UPDATE
       `;
