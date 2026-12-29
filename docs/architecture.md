@@ -8,7 +8,7 @@ Supabase Auth owns passwords and email OTP. Signup is open to any `.edu.vn` stud
 
 ### `modules/admin`
 
-Admin owns staff roles, catalog/groups, versioned settings and semesters. The account list masks emails and shows no names unless an admin searches one exact address. Assigned moderators claim/review profile revisions and reports. Sanctions, audit and subject notices commit atomically; expiration respects newer bans. Analytics records immutable events with dimensions at event time and reports coverage start explicitly. CSV exports protect spreadsheet formula cells.
+Admin owns staff roles, catalog/groups, versioned settings and semesters. The account list masks emails and shows no names. An admin finds one account by its whole address or its ID; the address goes in the request body, each lookup is audited without it, and a lookup by ID keeps the email masked. Assigned moderators claim/review profile revisions and reports. Sanctions, audit and subject notices commit atomically; expiration respects newer bans. Analytics records immutable events with dimensions at event time and reports coverage start explicitly. CSV exports protect spreadsheet formula cells.
 
 
 

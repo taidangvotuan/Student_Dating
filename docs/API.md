@@ -969,7 +969,8 @@ All responses use `{status:"success",data:...}`. Role checks use the database, i
 | `POST /api/moderation/profiles/:id/review` | `{version,decision:"APPROVED"|"REJECTED",reason}`; stale version returns409 |
 | `POST /api/reports/:id/claim` | Claim before full report/evidence access |
 | `PATCH /api/reports/:id/status` | `version` is exact previous `updatedAt` ISO value; resolved report needs action WARN/HIDE_CONTENT/SUSPEND/BAN/CLOSE; SUSPEND needs future `endsAt` |
-| `GET /api/admin/accounts?email=` | Admin-only account list. Emails are masked (`a***@gm.uit.edu.vn`) and no names are returned; an exact `email` search shows that one address in full. Role changes via `PUT /:id/role {role,reason}` |
+| `GET /api/admin/accounts` | Admin-only account list. Emails are masked (`a***@gm.uit.edu.vn`) and no names are returned. Only `limit` and `offset` are accepted; an `email` in the URL returns 422. Role changes via `PUT /:id/role {role,reason}` |
+| `POST /api/admin/accounts/lookup` | Admin-only lookup of one account by `{email}` (whole address, shown in full in the result) or `{id}` (account ID, for example from a report; the email stays masked). Returns the list shape, empty when nothing matches. Every lookup writes an `ACCOUNT_LOOKUP` audit row with the admin, the time, the account ID found (null when none) and `by: email\|id`, never the address |
 | `POST /api/admin/accounts/:id/restore` | Revoke active sanctions with audit; self-deactivation remains separate |
 | `POST /api/admin/accounts/:id/restore-profile` | Remove moderation hide with reason/audit |
 | `GET/POST/PATCH /api/admin/interests` | Catalog CRUD/activation; groups via `/interest-groups` |

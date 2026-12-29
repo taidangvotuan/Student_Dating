@@ -7,6 +7,7 @@ import { moderationRepository } from './admin.moderation.js';
 import { getAnalytics } from './admin.analytics.js';
 import { analyticsCsv } from './admin.csv.js';
 import {
+  AccountLookupSchema,
   AccountsQuerySchema,
   AssignmentSchema,
   AnalyticsQuerySchema,
@@ -64,6 +65,12 @@ router.post(
 router.get(
   '/accounts',
   respond((req) => adminRepository.accounts(AccountsQuerySchema.parse(req.query)))
+);
+router.post(
+  '/accounts/lookup',
+  respond((req) =>
+    adminRepository.lookupAccount(req.user!.id, AccountLookupSchema.parse(req.body))
+  )
 );
 router.put(
   '/accounts/:id/role',

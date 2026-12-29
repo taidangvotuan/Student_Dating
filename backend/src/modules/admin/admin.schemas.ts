@@ -12,10 +12,13 @@ export const PageSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(100000).default(0),
 });
-// Admins look up one account by its exact address; the list never shows full addresses or names.
-export const AccountsQuerySchema = PageSchema.extend({
-  email: z.string().trim().toLowerCase().email().max(320).optional(),
-});
+// Strict, so an address sent in the URL is refused instead of ignored.
+export const AccountsQuerySchema = PageSchema.strict();
+/** One whole address or one whole account ID, sent in the body to keep it out of URLs and access logs. */
+export const AccountLookupSchema = z.union([
+  z.object({ email: z.string().trim().toLowerCase().email().max(320) }).strict(),
+  IdSchema.strict(),
+]);
 export const RoleSchema = z
   .object({
     role: z.enum(['USER', 'MODERATOR', 'ADMIN']),
@@ -76,4 +79,4 @@ export const AnalyticsQuerySchema = z
   .refine((value) => !value.from || !value.to || value.from <= value.to, 'Invalid date range.');
 export type AnalyticsQuery = z.infer<typeof AnalyticsQuerySchema>;
 export type Page = z.infer<typeof PageSchema>;
-export type AccountsQuery = z.infer<typeof AccountsQuerySchema>;
+export type AccountLookup = z.infer<typeof AccountLookupSchema>;

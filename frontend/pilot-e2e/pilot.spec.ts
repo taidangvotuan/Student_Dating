@@ -1964,34 +1964,44 @@ test("OTP starts a cooldown on signup, resends after expiry, and verifies the em
   ).toBeVisible();
 });
 
-test("admin sees masked accounts, searches by exact email and saves the settings version", async ({
+test("admin sees masked accounts, looks one up by email or ID and saves the settings version", async ({
   page,
 }, info) => {
   await mockAuth(page);
   await mockApi(page, { role: "ADMIN" });
   let settingsVersion = 1;
-  const searches: (string | null)[] = [];
+  const lookups: object[] = [];
+  const accountUrls: string[] = [];
+  const account = {
+    id: otherId,
+    email: "a***@gm.uit.edu.vn",
+    role: "USER",
+    accountStatus: "HOAT_DONG",
+    deactivatedAt: null,
+  };
   await page.route("https://api.pilot.test/api/admin/**", (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     const method = route.request().method();
     if (method === "OPTIONS") return reply(route, {});
-    if (path === "/api/admin/accounts") {
-      const email = url.searchParams.get("email");
-      searches.push(email);
+    if (path.startsWith("/api/admin/accounts")) accountUrls.push(url.href);
+    if (path === "/api/admin/accounts" && method === "GET")
       return reply(
         route,
         success({
-          items: [
-            {
-              id: otherId,
-              email: email ?? "a***@gm.uit.edu.vn",
-              role: "USER",
-              accountStatus: "HOAT_DONG",
-              deactivatedAt: null,
-            },
-          ],
-          total: 1,
+          items: [account, { ...account, id: secondId }],
+          total: 2,
+        }),
+      );
+    if (path === "/api/admin/accounts/lookup" && method === "POST") {
+      const body = route.request().postDataJSON();
+      lookups.push(body);
+      const found = body.id !== matchId;
+      return reply(
+        route,
+        success({
+          items: found ? [{ ...account, ...body }] : [],
+          total: found ? 1 : 0,
         }),
       );
     }
@@ -2022,9 +2032,20 @@ test("admin sees masked accounts, searches by exact email and saves the settings
   });
   await signIn(page);
   await page.getByRole("link", { name: "Quản trị", exact: true }).click();
-  await expect(
-    page.getByRole("cell", { name: "a***@gm.uit.edu.vn", exact: true }),
-  ).toBeVisible();
+  for (const code of ["#222222", "#555555"]) {
+    await expect(
+      page.getByRole("cell", {
+        name: `a***@gm.uit.edu.vn ${code}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: `Chỉnh sửa tài khoản a***@gm.uit.edu.vn ${code}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+  }
   await expect(page.getByText("Bạn An")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Sinh viên", exact: true }),
@@ -2038,12 +2059,42 @@ test("admin sees masked accounts, searches by exact email and saves the settings
     fullPage: true,
     animations: "disabled",
   });
-  await page.getByLabel(/email chính xác/i).fill("an@gm.uit.edu.vn");
-  await page.getByRole("button", { name: "Tìm", exact: true }).click();
+  const search = page.getByLabel("Tìm theo email đầy đủ hoặc ID tài khoản");
+  const submit = page.getByRole("button", { name: "Tìm", exact: true });
+  for (const partial of ["an", "a***@gm.uit.edu.vn", "#222222"]) {
+    await search.fill(partial);
+    await submit.click();
+    await expect(page.getByRole("alert")).toHaveText(
+      "Nhập đầy đủ email hoặc ID tài khoản.",
+    );
+  }
+  expect(lookups).toEqual([]);
+  await search.fill(" An@gm.uit.edu.vn ");
+  await submit.click();
   await expect(
-    page.getByRole("cell", { name: "an@gm.uit.edu.vn", exact: true }),
+    page.getByRole("cell", { name: "an@gm.uit.edu.vn #222222", exact: true }),
   ).toBeVisible();
-  expect(searches).toContain("an@gm.uit.edu.vn");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(lookups.at(-1)).toEqual({ email: "an@gm.uit.edu.vn" });
+  await search.fill(otherId);
+  await submit.click();
+  await expect(
+    page.getByRole("cell", { name: "a***@gm.uit.edu.vn #222222", exact: true }),
+  ).toBeVisible();
+  expect(lookups.at(-1)).toEqual({ id: otherId });
+  await page.screenshot({
+    path: info.outputPath("admin-account-lookup.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  await search.fill(matchId);
+  await submit.click();
+  await expect(
+    page.getByText("Không có tài khoản với email hoặc ID này."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Xem tất cả" }).click();
+  await expect(page.getByText("2 tài khoản", { exact: true })).toBeVisible();
+  expect(accountUrls.join()).not.toMatch(/@|%40|email/);
   await page.getByRole("button", { name: "Cấu hình", exact: true }).click();
   await expect(page.getByText(/Đăng ký luôn mở/)).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Mở đăng ký" })).toHaveCount(
@@ -2306,11 +2357,12 @@ test("admin updates an account role in its dialog and restores focus on close", 
   await signIn(page);
   await page.getByRole("link", { name: "Quản trị", exact: true }).click();
   const edit = page.getByRole("button", {
-    name: `Chỉnh sửa tài khoản ${account.email}`,
+    name: `Chỉnh sửa tài khoản ${account.email} #222222`,
     exact: true,
   });
   await edit.click();
   const dialog = page.getByRole("dialog", { name: "Chỉnh sửa tài khoản" });
+  await expect(dialog.getByText("#222222", { exact: true })).toBeVisible();
   await dialog.getByLabel("Quyền mới").selectOption("MODERATOR");
   await dialog
     .getByLabel("Lý do thay đổi tài khoản")

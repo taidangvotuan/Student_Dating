@@ -415,26 +415,46 @@ function useAction() {
     },
   };
 }
+/** What to look up: a whole address or a whole account ID, or null for anything else. */
+function accountLookup(
+  text: string,
+): { id: string } | { email: string } | null {
+  const value = text.trim().toLowerCase();
+  if (z.uuid().safeParse(value).success) return { id: value };
+  if (z.email().safeParse(value).success) return { email: value };
+  return null;
+}
+/** The start of the account ID, which tells apart rows whose masked addresses look the same. */
+const accountCode = (id: string) => `#${id.slice(0, 6)}`;
+
 function Accounts() {
   const { locale, t, formatNumber } = useI18n();
   const { request } = usePilot();
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
-  const [email, setEmail] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const [lookup, setLookup] = useState<ReturnType<typeof accountLookup>>(null);
   const [id, setId] = useState("");
   const [role, setRole] = useState("USER");
   const [reason, setReason] = useState("");
   const action = useAction();
   const load = useCallback(
     (signal: AbortSignal) =>
-      request(
-        `/admin/accounts?limit=50&offset=${offset}${email ? `&email=${encodeURIComponent(email)}` : ""}`,
-        accountsResponse,
-        { signal },
-      ),
-    [request, offset, email],
+      lookup
+        ? request("/admin/accounts/lookup", accountsResponse, {
+            method: "POST",
+            body: lookup,
+            signal,
+          })
+        : request(
+            `/admin/accounts?limit=50&offset=${offset}`,
+            accountsResponse,
+            { signal },
+          ),
+    [request, offset, lookup],
   );
   const r = useResource(load);
+  const editing = r.data?.items.find((item) => item.id === id);
   return (
     <section className="admin-section">
       <header className="admin-section-header">
@@ -454,26 +474,34 @@ function Accounts() {
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
+          const next = accountLookup(search);
+          const invalid = Boolean(search.trim()) && !next;
+          setSearchError(invalid ? t("admin.searchAccountInvalid") : "");
+          if (invalid) return;
           setOffset(0);
-          setEmail(search.trim().toLowerCase());
+          setLookup(next);
         }}
       >
         <Field
-          label={t("admin.searchExactEmail")}
-          type="email"
+          label={t("admin.searchAccount")}
           placeholder={t("admin.searchEmailPlaceholder")}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={!!searchError}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <Button type="submit" variant="secondary">
           <Search size={16} aria-hidden="true" /> {t("admin.searchButton")}
         </Button>
-        {email && (
+        {lookup && (
           <Button
             variant="ghost"
             onClick={() => {
               setSearch("");
-              setEmail("");
+              setSearchError("");
+              setLookup(null);
               setOffset(0);
             }}
           >
@@ -481,6 +509,7 @@ function Accounts() {
           </Button>
         )}
       </form>
+      <Feedback error={searchError} />
       <LoadFeedback {...r} />
       <Feedback {...action} />
       {r.data && (
@@ -495,7 +524,7 @@ function Accounts() {
             ]}
             empty={!r.data.items.length}
             emptyMessage={
-              email ? t("admin.noAccountForEmail") : t("admin.noAccountsYet")
+              lookup ? t("admin.noAccountFound") : t("admin.noAccountsYet")
             }
           >
             {r.data.items.map((item) => (
@@ -503,7 +532,10 @@ function Accounts() {
                 <td className="admin-account-name">
                   <span>
                     <UserRound size={16} aria-hidden="true" />
-                    {item.email}
+                    {item.email}{" "}
+                    <code className="admin-account-code">
+                      {accountCode(item.id)}
+                    </code>
                   </span>
                 </td>
                 <td>
@@ -537,6 +569,7 @@ function Accounts() {
                     variant="secondary"
                     aria-label={t("admin.editAccountAria", {
                       email: item.email,
+                      code: accountCode(item.id),
                     })}
                     onClick={() => {
                       setId(item.id);
@@ -592,7 +625,8 @@ function Accounts() {
             }}
           >
             <p className="admin-account-name">
-              {r.data?.items.find((item) => item.id === id)?.email ?? id}
+              {editing?.email}{" "}
+              <code className="admin-account-code">{accountCode(id)}</code>
             </p>
             <SelectField
               label={t("admin.newRoleLabel")}
@@ -615,8 +649,7 @@ function Accounts() {
               <Button type="submit" disabled={action.busy}>
                 {t("admin.saveRole")}
               </Button>
-              {r.data?.items.find((item) => item.id === id)
-                ?.moderationHidden && (
+              {editing?.moderationHidden && (
                 <Button
                   variant="secondary"
                   disabled={action.busy || !reason.trim()}

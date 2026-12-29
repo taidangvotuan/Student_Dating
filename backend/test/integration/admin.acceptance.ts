@@ -319,9 +319,28 @@ try {
   log('settings optimistic concurrency rejects a lost update');
   const listed = await adminRepo.accounts({ limit: 100, offset: 0 });
   assert.ok(listed.items.every((item) => /^.\*\*\*@/.test(item.email) && !('fullName' in item)));
-  const searched = await adminRepo.accounts({ limit: 10, offset: 0, email: `${first.replaceAll('-', '').slice(0, 20)}@uit.edu.vn` });
-  assert.equal(searched.total, 1);
-  log('account list masks every address and finds one exact address');
+  const firstEmail = `${first.replaceAll('-', '').slice(0, 20)}@uit.edu.vn`;
+  const byEmail = await adminRepo.lookupAccount(admin, { email: firstEmail });
+  assert.deepEqual(
+    byEmail.items.map((item) => [item.id, item.email]),
+    [[first, firstEmail]]
+  );
+  const byId = await adminRepo.lookupAccount(admin, { id: first });
+  assert.deepEqual(
+    byId.items.map((item) => [item.id, item.email]),
+    [[first, `${firstEmail[0]}***@uit.edu.vn`]]
+  );
+  assert.equal((await adminRepo.lookupAccount(admin, { id: randomUUID() })).total, 0);
+  await assert.rejects(adminRepo.lookupAccount(moderator, { id: first }), code(403));
+  const lookups = await db.$queryRaw<
+    { subject: string | null; details: unknown }[]
+  >`SELECT subject_id subject,details FROM student_private.audit_events WHERE actor_id=${admin}::uuid AND action='ACCOUNT_LOOKUP' ORDER BY created_at`;
+  assert.deepEqual(lookups, [
+    { subject: first, details: { by: 'email' } },
+    { subject: first, details: { by: 'id' } },
+    { subject: null, details: { by: 'id' } },
+  ]);
+  log('account list masks every address and each lookup is audited without the address');
   await adminRepo.assignCase(admin, 'report', raceReport.id, moderator2, 'Balance review queue');
   await assert.rejects(reportService.getReport(moderator, raceReport.id), code(403));
   assert.equal((await reportService.getReport(moderator2, raceReport.id)).id, raceReport.id);
