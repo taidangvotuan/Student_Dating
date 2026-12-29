@@ -23,7 +23,7 @@ Student eligibility requires a confirmed `.edu.vn` email, age 18+ and an account
 - Start with two published profiles that have never matched. A first unanswered like creates one `DUOC_THICH` for the target. Repeating the like creates no duplicate. Liking back or skipping marks that notice read. A like from an unpublished sender is held until publication and a qualifying inbox read. Reconnect likes stay private.
 - On desktop and mobile, complete profiles, like from both accounts, check the worker creates one `GHEP_DOI` with both recipients, open the one resulting conversation, exchange messages, and follow a notification. Repeat with parallel likes and after restarting the backend with queued matching work. Disconnect Socket.IO, change state from another client, and check REST synchronization on reconnect.
 - Try reading a conversation with a third account. Block from one participant and check discovery, likes and message sends from both sides. Submit a report without an attachment. Verify ordinary users cannot review it. Apply a suspension, check REST and realtime access, then restore with an admin and check the audit row.
-- In **Quản trị › Tài khoản**, check that emails are masked and no names are shown, and that **Thống kê** has no per-pair or per-student report.
+- In **Quản trị › Tài khoản**, check that emails are masked and no names are shown, that looking up a reported account's ID keeps its email masked, that each lookup adds an `ACCOUNT_LOOKUP` audit row without the address, and that **Thống kê** has no per-pair or per-student report.
 
 ## Pilot operations
 

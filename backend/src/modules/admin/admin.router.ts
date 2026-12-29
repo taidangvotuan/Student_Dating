@@ -4,6 +4,7 @@ import { authenticate } from '../../shared/middleware/authenticate.js';
 import { requireRole } from '../../shared/middleware/rbac.js';
 import { adminService } from './admin.service.js';
 import {
+  AccountLookupSchema,
   AccountsQuerySchema,
   AssignmentSchema,
   AnalyticsQuerySchema,
@@ -63,7 +64,13 @@ export function createAdminRouter(service = adminService) {
     '/accounts',
     respond((req) => service.accounts(AccountsQuerySchema.parse(req.query)))
   );
-  router.put(
+  router.post(
+  '/accounts/lookup',
+  respond((req) =>
+    adminRepository.lookupAccount(req.user!.id, AccountLookupSchema.parse(req.body))
+  )
+);
+router.put(
     '/accounts/:id/role',
     respond((req) => service.assignRole(req.user!.id, id(req), RoleSchema.parse(req.body)))
   );

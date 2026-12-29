@@ -94,7 +94,7 @@ _Last updated: 2026-12-09_
 - **Status: ✅ Complete**
 - Assigns ADMIN/MODERATOR roles behind authenticated ADMIN-only authorization.
 - Supabase Auth confirms ownership of a `.edu.vn` student email via OTP; that confirmation is the student verification. Signup is open, with no roster or MSSV step.
-- Staff use their own role. Admins see masked emails and no names in the account list.
+- Staff use their own role. Admins see masked emails and no names in the account list; looking up one account by email or ID is audited.
 
 | Method | Path | Authorization | Description |
 |--------|------|---------------|-------------|

@@ -526,6 +526,13 @@
   font-variant-numeric: normal;
 }
 
+.admin-account-code {
+  color: var(--admin-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 400;
+}
+
 .admin-account-name svg {
   flex-shrink: 0;
   color: var(--admin-muted);

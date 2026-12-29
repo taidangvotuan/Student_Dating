@@ -1,8 +1,9 @@
 import { describe,it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { PrismaClient } from '@prisma/client';
+import { Prisma,type PrismaClient } from '@prisma/client';
 import { analyticsCsv } from '../src/modules/admin/admin.csv.js';
 import { createAdminRepository,maskEmail } from '../src/modules/admin/admin.repository.js';
+import { AccountLookupSchema,AccountsQuerySchema } from '../src/modules/admin/admin.schemas.js';
 import { createModerationRepository } from '../src/modules/admin/admin.moderation.js';
 import { expireSuspensions } from '../src/modules/admin/admin.worker.js';
 import { AppError } from '../src/shared/errors/AppError.js';
@@ -26,16 +27,55 @@ describe('Account privacy',()=>{
   assert.equal(maskEmail('b@hcmut.edu.vn'),'b***@hcmut.edu.vn');
   assert.equal(maskEmail('broken'),'***');
  });
- it('lists accounts without names and masks every address unless one exact address is searched',async()=>{
+ const address='student.one@gm.uit.edu.vn';
+ const row={id:target,email:address,role:'USER',accountStatus:'HOAT_DONG',deactivatedAt:null,moderationHidden:false};
+ function lookupDb({role='ADMIN',found=true}={}){
+  const queries:Prisma.Sql[]=[];const writes:Prisma.Sql[]=[];
+  const tx={
+   async $queryRaw(parts:TemplateStringsArray,...values:unknown[]){const query=Prisma.sql(parts,...values);queries.push(query);return query.sql.includes('SELECT role::text')?[{role}]:query.sql.includes('a.email')&&found?[row]:[];},
+   async $executeRaw(parts:TemplateStringsArray,...values:unknown[]){writes.push(Prisma.sql(parts,...values));return 1;},
+  };
+  const db={async $transaction(run:(tx:unknown)=>Promise<unknown>){return run(tx);}} as unknown as PrismaClient;
+  return {db,queries,writes};
+ }
+ it('lists accounts without names and masks every address',async()=>{
   const queries:string[]=[];
-  const row={id:target,email:'student.one@gm.uit.edu.vn',role:'USER',accountStatus:'HOAT_DONG',deactivatedAt:null,moderationHidden:false};
-  const db={async $queryRaw(parts:TemplateStringsArray){const sql=parts.join('?');queries.push(sql);return sql.includes('count(*)')?[{total:1}]:[row];}} as unknown as PrismaClient;
+  const db={async $queryRaw(parts:TemplateStringsArray,...values:unknown[]){const {sql}=Prisma.sql(parts,...values);queries.push(sql);return sql.includes('count(*)')?[{total:1}]:[row];}} as unknown as PrismaClient;
   const listed=await createAdminRepository(db).accounts({limit:50,offset:0});
   assert.equal(listed.items[0].email,'s***@gm.uit.edu.vn');
   assert.equal('fullName' in listed.items[0],false);
-  assert.ok(!queries[0].includes('full_name'));
-  const found=await createAdminRepository(db).accounts({limit:50,offset:0,email:'student.one@gm.uit.edu.vn'});
-  assert.equal(found.items[0].email,'student.one@gm.uit.edu.vn');
+  assert.ok(queries[0].includes('a.email')&&!queries[0].includes('full_name'));
+ });
+ it('refuses an address in the list URL and a lookup by anything but one whole address or ID',()=>{
+  assert.equal(AccountsQuerySchema.safeParse({limit:'50',email:address}).success,false);
+  assert.deepEqual(AccountLookupSchema.parse({email:' Student.One@gm.uit.edu.vn '}),{email:address});
+  assert.deepEqual(AccountLookupSchema.parse({id:target}),{id:target});
+  for(const body of [undefined,{},{email:'student.one'},{email:'s***'},{id:'000000'},{email:address,id:target}])
+   assert.equal(AccountLookupSchema.safeParse(body).success,false,JSON.stringify(body));
+ });
+ it('shows the address an admin typed and audits the lookup without storing it',async()=>{
+  const {db,writes}=lookupDb();
+  const result=await createAdminRepository(db).lookupAccount(actor,{email:address});
+  assert.equal(result.items[0]?.email,address);
+  assert.equal(writes.length,1);assert.ok(writes[0].sql.includes('audit_events'));
+  assert.deepEqual(writes[0].values,[actor,target,'ACCOUNT_LOOKUP','{"by":"email"}']);
+ });
+ it('keeps the address masked when looking up an account ID',async()=>{
+  const {db,queries,writes}=lookupDb();
+  const result=await createAdminRepository(db).lookupAccount(actor,{id:target});
+  assert.equal(result.items[0]?.email,'s***@gm.uit.edu.vn');
+  assert.deepEqual(queries.at(-1)?.values,[target]);
+  assert.deepEqual(writes[0].values,[actor,target,'ACCOUNT_LOOKUP','{"by":"id"}']);
+ });
+ it('audits a lookup that matches nobody',async()=>{
+  const {db,writes}=lookupDb({found:false});
+  assert.deepEqual(await createAdminRepository(db).lookupAccount(actor,{email:address}),{items:[],total:0});
+  assert.deepEqual(writes[0].values,[actor,null,'ACCOUNT_LOOKUP','{"by":"email"}']);
+ });
+ it('refuses a lookup once the actor is no longer an administrator',async()=>{
+  const {db,queries,writes}=lookupDb({role:'MODERATOR'});
+  await assert.rejects(createAdminRepository(db).lookupAccount(actor,{id:target}),(e:unknown)=>e instanceof AppError&&e.statusCode===403);
+  assert.ok(!queries.some(query=>query.sql.includes('a.email')));assert.equal(writes.length,0);
  });
 });
 describe('Admin transaction guards',()=>{

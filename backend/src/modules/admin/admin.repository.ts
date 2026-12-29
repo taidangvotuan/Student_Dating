@@ -2,7 +2,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
 import { AppError } from '../../shared/errors/AppError.js';
 import { disconnectPilotAccount } from '../../shared/realtime/realtime.publisher.js';
-import type { AccountsQuery } from './admin.schemas.js';
+import type { AccountLookup, Page } from './admin.schemas.js';
 import { z } from 'zod';
 import {
   InterestPatchSchema,
@@ -44,6 +44,19 @@ export function maskEmail(email: string): string {
   if (at < 1) return '***';
   return `${email[0]}***${email.slice(at)}`;
 }
+type AccountRow = {
+  id: string;
+  email: string;
+  role: string;
+  accountStatus: string;
+  deactivatedAt: Date | null;
+  moderationHidden: boolean;
+};
+// Staff manage roles and sanctions without seeing who uses the app, so no names are read.
+const accountRows = Prisma.sql`SELECT s.id,a.email,coalesce(r.role::text,'USER') AS role,
+    s.account_status::text AS "accountStatus",c.deactivated_at AS "deactivatedAt",coalesce(ps.moderation_hidden,false) AS "moderationHidden"
+    FROM public.students s JOIN auth.users a ON a.id=s.id
+    LEFT JOIN public.user_roles r ON r.user_id=s.id LEFT JOIN student_private.account_controls c ON c.student_id=s.id LEFT JOIN student_private.profile_settings ps ON ps.student_id=s.id`;
 export function createAdminRepository(db: PrismaClient = prisma) {
   return {
     async assignCase(
@@ -91,35 +104,39 @@ export function createAdminRepository(db: PrismaClient = prisma) {
         return { id, assignedTo: reviewerId };
       });
     },
-    async accounts(page: AccountsQuery) {
-      // Staff manage roles and sanctions without seeing who uses the app:
-      // no names, and only a masked address unless they search for an exact one.
-      const email = page.email ?? null;
+    async accounts(page: Page) {
       const items = await db.$queryRaw<
-        {
-          id: string;
-          email: string;
-          role: string;
-          accountStatus: string;
-          deactivatedAt: Date | null;
-          moderationHidden: boolean;
-        }[]
-      >`SELECT s.id,a.email,coalesce(r.role::text,'USER') AS role,
-    s.account_status::text AS "accountStatus",c.deactivated_at AS "deactivatedAt",coalesce(ps.moderation_hidden,false) AS "moderationHidden"
-    FROM public.students s JOIN auth.users a ON a.id=s.id
-    LEFT JOIN public.user_roles r ON r.user_id=s.id LEFT JOIN student_private.account_controls c ON c.student_id=s.id LEFT JOIN student_private.profile_settings ps ON ps.student_id=s.id
-    WHERE (${email}::text IS NULL OR lower(btrim(a.email))=${email})
-    ORDER BY s.created_at,s.id LIMIT ${page.limit} OFFSET ${page.offset}`;
+        AccountRow[]
+      >`${accountRows} ORDER BY s.created_at,s.id LIMIT ${page.limit} OFFSET ${page.offset}`;
       const [count] = await db.$queryRaw<
         { total: number }[]
-      >`SELECT count(*)::int total FROM public.students s JOIN auth.users a ON a.id=s.id WHERE (${email}::text IS NULL OR lower(btrim(a.email))=${email})`;
+      >`SELECT count(*)::int total FROM public.students s JOIN auth.users a ON a.id=s.id`;
       return {
-        items: items.map((item) => ({
-          ...item,
-          email: email ? item.email : maskEmail(item.email),
-        })),
+        items: items.map((item) => ({ ...item, email: maskEmail(item.email) })),
         total: count.total,
       };
+    },
+    /**
+     * Finds one account and records who looked, including when nothing matches. The audit row
+     * never holds the address, and the result shows it in full only to an admin who typed it.
+     */
+    async lookupAccount(actor: string, input: AccountLookup) {
+      return db.$transaction(async (tx) => {
+        await assertOperator(tx, actor);
+        const byEmail = 'email' in input;
+        const match = byEmail
+          ? Prisma.sql`lower(btrim(a.email))=${input.email}`
+          : Prisma.sql`s.id=${input.id}::uuid`;
+        const [account] = await tx.$queryRaw<AccountRow[]>`${accountRows} WHERE ${match}`;
+        await audit(tx, actor, account?.id ?? null, 'ACCOUNT_LOOKUP', {
+          by: byEmail ? 'email' : 'id',
+        });
+        if (!account) return { items: [], total: 0 };
+        return {
+          items: [byEmail ? account : { ...account, email: maskEmail(account.email) }],
+          total: 1,
+        };
+      });
     },
     async assignRole(actor: string, id: string, input: z.infer<typeof RoleSchema>) {
       const value = await db.$transaction(async (tx) => {
