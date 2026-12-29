@@ -7,10 +7,26 @@ declare
   first_user uuid := gen_random_uuid();
   second_user uuid := gen_random_uuid();
   threshold date := ((now() at time zone 'Asia/Ho_Chi_Minh')::date - interval '18 years')::date;
-  threshold_metadata jsonb := jsonb_build_object('fullname', 'Pilot Test', 'birthdate', threshold);
+  threshold_metadata jsonb := jsonb_build_object('terms_accepted',true,'terms_version','2026-12-29','fullname', 'Pilot Test', 'birthdate', threshold);
   first_email text := 'pilot-test-one@gm.uit.edu.vn';
   second_email text := 'pilot-test-two@hcmut.edu.vn';
+  invalid_metadata jsonb;
 begin
+  foreach invalid_metadata in array array[
+    threshold_metadata - 'terms_accepted',
+    threshold_metadata - 'terms_version',
+    threshold_metadata || '{"terms_accepted":false}',
+    threshold_metadata || '{"terms_accepted":"true"}',
+    threshold_metadata || '{"terms_version":"obsolete"}'
+  ] loop
+    begin
+      insert into auth.users (id, email, raw_user_meta_data)
+      values (first_user, first_email, invalid_metadata);
+      raise exception 'Signup without explicit consent to the current terms should be rejected.';
+    exception when check_violation then
+      null;
+    end;
+  end loop;
   -- Signup is open to every *.edu.vn address; nobody imports or invites students.
   begin
     insert into auth.users (id, email, raw_user_meta_data)
@@ -51,6 +67,16 @@ begin
   values
     (first_user, first_email, threshold_metadata),
     (second_user, second_email, threshold_metadata);
+
+  update auth.users set raw_user_meta_data = raw_user_meta_data - 'terms_version' where id = first_user;
+  assert (select terms_version = '2026-12-29' and accepted_at = now()
+          from student_private.signup_consents where user_id = first_user),
+    'Server-side consent evidence should survive changes to user-editable metadata.';
+  assert not has_table_privilege('authenticated', 'student_private.signup_consents', 'UPDATE'),
+    'A client may not change consent records.';
+  assert not has_table_privilege('anon', 'student_private.account_requests', 'SELECT')
+     and not has_table_privilege('authenticated', 'student_private.account_requests', 'INSERT'),
+    'Private account requests must go through the server.';
 
   assert not student_private.is_pilot_member(first_user),
     'An unconfirmed user cannot access the pilot.';

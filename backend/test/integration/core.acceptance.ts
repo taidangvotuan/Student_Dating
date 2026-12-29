@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
@@ -113,7 +113,7 @@ try {
   const outsider = await newClient().auth.signUp({
     email: `core-outsider-${suffix}@gmail.com`,
     password,
-    options: { data: { fullname: 'Synthetic outsider', birthday: '2000-01-01' } },
+    options: { data: { terms_accepted: true, terms_version: '2026-12-29', fullname: 'Synthetic outsider', birthday: '2000-01-01' } },
   });
   assert.ok(outsider.error, 'A non-*.edu.vn address cannot sign up');
   pass(step);
@@ -123,7 +123,7 @@ try {
     email: a.email,
     password,
     options: {
-      data: { fullname: 'Untrusted signup label', birthday: '2000-01-01' },
+      data: { terms_accepted: true, terms_version: '2026-12-29', fullname: 'Untrusted signup label', birthday: '2000-01-01' },
     },
   });
   assert.ok(
@@ -159,6 +159,18 @@ try {
   step = 'confirmed student email is the verification';
   const initial = await api(a.token, '/account/status', 200);
   assert.equal(initial.verified, true);
+  assert.equal(initial.restrictionReason, null);
+  assert.equal(initial.restrictionEndsAt, null);
+  const rules = await fetch(new URL('/api/account/community-rules', apiUrl));
+  assert.equal(rules.status, 200);
+  const { data: publicRules } = (await rules.json()) as { data: { communityRules: string } };
+  assert.deepEqual(Object.keys(publicRules), ['communityRules']);
+  assert.ok(publicRules.communityRules);
+  await api(a.token, '/account/requests', 422, { kind: 'DELETION', confirm: false });
+  await api(a.token, '/account/requests', 422, { kind: 'DELETION', confirm: true, studentId: a.id });
+  await api(a.token, '/account/requests', 403, { kind: 'APPEAL', message: 'No restriction' });
+  await api(a.token, '/account/requests/queue', 403);
+  assert.deepEqual(await api(a.token, '/account/requests', 200), []);
   assert.equal(Object.hasOwn(initial, 'identity'), false);
   await api(a.token, '/account/enroll', 404, { studentNumber: 'CORE' });
   for (const path of ['/users/me', '/users/verification']) {
@@ -196,6 +208,7 @@ try {
   const criteria = await api(a.token, '/discovery/criteria', 200);
   assert.equal(Object.hasOwn(criteria, 'maxDistanceKm'), false);
   const profile = await api(a.token, '/profile', 200);
+  assert.equal(profile.schoolDomain, 'gm.uit.edu.vn');
   assert.ok(
     profile.searchPreference && typeof profile.searchPreference === 'object'
   );
@@ -216,6 +229,8 @@ try {
       password,
       email_confirm: true,
       user_metadata: {
+        terms_accepted: true,
+        terms_version: '2026-12-29',
         fullname: 'Synthetic Core Acceptance',
         birthday: '2000-01-01',
       },
@@ -370,6 +385,23 @@ try {
   });
   await api(reviewer.token, `/media/${assetId}`, 200);
   await api(b.token, `/media/${assetId}`, 404);
+  pass(step);
+
+  step = 'one profile report across 20 HTTP submissions with varying context IDs';
+  const base = { reportedStudentId: b.id, reasonCategory: 'SPAM' };
+  await api(a.token, '/reports', 201, { ...base, context: { type: 'PROFILE', id: b.id } });
+  await api(a.token, '/reports', 409, base);
+  await api(a.token, '/reports', 409, { ...base, context: { type: 'PROFILE' } });
+  for (let i = 3; i < 20; i++) {
+    const expected = i < 5 ? 422 : 429;
+    const result = await api(a.token, '/reports', expected, {
+      ...base, context: { type: 'PROFILE', id: randomUUID() },
+    });
+    if (expected === 429) assert.equal(result.code, 'RATE_LIMITED');
+  }
+  assert.equal(await db.report.count({
+    where: { reporterId: a.id, reportedStudentId: b.id },
+  }), 1);
   pass(step);
   console.log(
     'PASS core acceptance: real Auth, email OTP, open *.edu.vn signup, lifecycle, Storage, and reviewer media ACL'

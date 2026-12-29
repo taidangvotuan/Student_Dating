@@ -5,7 +5,7 @@ do $$
 declare
  first_id uuid:=gen_random_uuid(); second_id uuid:=gen_random_uuid(); staff_id uuid:=gen_random_uuid();
  first_email text:=first_id::text||'@uit.edu.vn'; second_email text:=second_id::text||'@uit.edu.vn'; staff_email text:=staff_id::text||'@uit.edu.vn';
- metadata jsonb:=jsonb_build_object('fullname','Synthetic Admin Test','birthdate','2000-01-01','faculty','CS','cohort','2022');
+ metadata jsonb:=jsonb_build_object('terms_accepted',true,'terms_version','2026-12-29','fullname','Synthetic Admin Test','birthdate','2000-01-01','faculty','CS','cohort','2022');
  match_id uuid; conversation_id uuid; message_id uuid; v_report_id uuid; relation_name text; api_role text; operation text;
 begin
  foreach relation_name in array array['audit_events','activity_events','interest_groups','interest_classifications','application_settings','semesters','report_assignments','report_snapshots','account_sanctions'] loop

@@ -37,13 +37,13 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
         const number = `race${id.replaceAll("-", "").slice(0, 12)}`;
         const email = `${number}@gm.uit.edu.vn`;
         await tx.$executeRaw`INSERT INTO auth.users(id,email,email_confirmed_at,raw_user_meta_data)
-          VALUES(${id}::uuid,${email},now(),'{"fullname":"PRIVATE LEGAL NAME","birthday":"2000-01-01"}'::jsonb)`;
+          VALUES(${id}::uuid,${email},now(),'{"terms_accepted":true,"terms_version":"2026-12-29","fullname":"PRIVATE LEGAL NAME","birthday":"2000-01-01"}'::jsonb)`;
         await tx.$executeRaw`INSERT INTO student_private.account_controls(student_id) VALUES(${id}::uuid) ON CONFLICT DO NOTHING`;
-        await tx.$executeRaw`INSERT INTO student_private.profile_settings(student_id,display_name)
-          VALUES(${id}::uuid,${`Public ${index}`}) ON CONFLICT(student_id) DO UPDATE SET display_name=excluded.display_name`;
+        await tx.$executeRaw`INSERT INTO student_private.profile_settings(student_id)
+          VALUES(${id}::uuid) ON CONFLICT DO NOTHING`;
         const revisionId = randomUUID();
-        await tx.$executeRaw`INSERT INTO student_private.profile_revisions(id,student_id,bio,status,version)
-          VALUES(${revisionId}::uuid,${id}::uuid,'Approved bio','APPROVED',1)`;
+        await tx.$executeRaw`INSERT INTO student_private.profile_revisions(id,student_id,display_name,bio,status,version)
+          VALUES(${revisionId}::uuid,${id}::uuid,${`Public ${index}`},'Approved bio','APPROVED',1)`;
         await tx.$executeRaw`UPDATE student_private.profile_settings SET approved_revision_id=${revisionId}::uuid WHERE student_id=${id}::uuid`;
         await tx.$executeRaw`UPDATE public.profiles SET visibility='CON_HOAT_DONG',faculty='Fixture faculty',cohort='Fixture cohort' WHERE student_id=${id}::uuid`;
       }
@@ -65,6 +65,7 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
         const feed = await discovery.findFeed(a, criteria, 50, 0);
         assert.equal(feed[0].studentId, b);
         assert.equal(feed[0].fullName, "Public 1");
+        assert.equal(feed[0].schoolDomain, null);
         assert.equal(
           JSON.stringify(feed).includes("PRIVATE LEGAL NAME"),
           false,
@@ -79,9 +80,19 @@ test("Real PostgreSQL discovery, matching, chat, privacy and concurrent mutation
           ),
           [b],
         );
-        await db.$executeRaw`UPDATE student_private.profile_settings SET privacy=privacy||'{"faculty":false,"age":false}'::jsonb WHERE student_id=${b}::uuid`;
+        await db.$executeRaw`UPDATE public.profiles SET faculty='Công nghệ thông tin',cohort='Khóa 2022' WHERE student_id=${b}::uuid`;
+        await db.$executeRaw`UPDATE student_private.profile_settings SET privacy=privacy||'{"school":true}'::jsonb WHERE student_id=${b}::uuid`;
+        const byStudy = { ...filtered, preferredFaculty: "cntt", preferredCohort: "K2022" };
+        const [student] = await discovery.findFeed(a, byStudy, 50, 0);
+        assert.equal(student.studentId, b);
+        assert.equal(student.schoolDomain, "gm.uit.edu.vn");
+        assert.ok(!JSON.stringify(student).includes("@"));
+        await db.$executeRaw`UPDATE student_private.profile_settings SET privacy=privacy||'{"school":false,"faculty":false,"age":false}'::jsonb WHERE student_id=${b}::uuid`;
+        assert.deepEqual(await discovery.findFeed(a, byStudy, 50, 0), []);
+        await db.$executeRaw`UPDATE public.profiles SET faculty='Fixture faculty',cohort='Fixture cohort' WHERE student_id=${b}::uuid`;
         const privateFeed = await discovery.findFeed(a, filtered, 50, 0);
         assert.equal(privateFeed[0].faculty, null);
+        assert.equal(privateFeed[0].schoolDomain, null);
         assert.equal(privateFeed[0].age, null);
         assert.equal(
           (
