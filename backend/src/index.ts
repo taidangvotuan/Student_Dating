@@ -1,5 +1,6 @@
 import "dotenv/config";
-import { app, httpServer } from "./app/app.js";
+import { httpServer } from "./app/app.js";
+import { createDrain, handleTermination, startRecurringTask } from "./app/shutdown.js";
 import { getRedisUrl } from "./redis/redis.client.js";
 import {
   getSupabaseConfig,
@@ -10,13 +11,13 @@ import {
   createRealtimeRuntime,
   RealtimeRuntime,
 } from "./shared/realtime/realtime.server.js";
-import { prisma } from "./database/prisma.js";
+import { disconnectPrisma, prisma } from "./database/prisma.js";
 import { configureRealtimePublisher } from "./shared/realtime/realtime.publisher.js";
 import { startModerationWorker } from "./modules/admin/admin.worker.js";
 import { startAiModerationWorker } from "./modules/ai-moderation/ai-moderation.worker.js";
 import { cleanupUnusedMedia } from "./modules/media/media.service.js";
 import { startMatchingWorker } from "./modules/matching/matching.worker.js";
-import { initializeNotificationModule } from "./modules/notification/notification.listener.js";
+import { initializeNotificationModule, stopNotificationModule } from "./modules/notification/notification.listener.js";
 
 const isTestEnvironment =
   process.env.NODE_ENV === "test" || Boolean(process.env.NODE_TEST_CONTEXT);
@@ -27,10 +28,13 @@ const port = Number(process.env.PORT) || 3000;
 export async function startApplication(exitOnError = true): Promise<void> {
   let supabaseUrl = "unknown";
   let realtimeRuntime: RealtimeRuntime | undefined;
-  let stopMatchingWorker: (() => void) | undefined;
-  let stopModerationWorker: (() => void) | undefined;
-  let stopAiModerationWorker: (() => void) | undefined;
-  let mediaCleanupTimer: ReturnType<typeof setInterval> | undefined;
+  const workers: Array<() => Promise<void>> = [];
+  const drain = createDrain(
+    workers,
+    async () => { await realtimeRuntime?.close(); },
+    stopNotificationModule,
+    disconnectPrisma,
+  );
   try {
     const redisUrl = getRedisUrl();
     const { url } = getSupabaseConfig();
@@ -52,31 +56,15 @@ export async function startApplication(exitOnError = true): Promise<void> {
     configureRealtimePublisher(realtimeRuntime.publisher);
     logger.info("Connected to Redis for realtime delivery.");
 
-    stopMatchingWorker = startMatchingWorker();
-    httpServer.once("close", stopMatchingWorker);
-    stopModerationWorker = startModerationWorker();
-    httpServer.once("close", stopModerationWorker);
-    stopAiModerationWorker = startAiModerationWorker();
-    httpServer.once("close", stopAiModerationWorker);
-    let cleaningMedia = false;
-    mediaCleanupTimer = setInterval(
-      () => {
-        if (cleaningMedia) return;
-        cleaningMedia = true;
-        void cleanupUnusedMedia()
-          .catch(() =>
-            logger.error("Unused media cleanup failed.", {
-              action: "media.cleanup.failed",
-            }),
-          )
-          .finally(() => {
-            cleaningMedia = false;
-          });
-      },
+    workers.push(startMatchingWorker());
+    workers.push(startModerationWorker());
+    workers.push(startAiModerationWorker());
+    workers.push(startRecurringTask(
+      cleanupUnusedMedia,
       60 * 60 * 1000,
-    );
-    mediaCleanupTimer.unref();
-    httpServer.once("close", () => clearInterval(mediaCleanupTimer));
+      () => logger.error("Unused media cleanup failed.", { action: "media.cleanup.failed" }),
+      false,
+    ));
     initializeNotificationModule();
 
     await new Promise<void>((resolve, reject) => {
@@ -95,26 +83,9 @@ export async function startApplication(exitOnError = true): Promise<void> {
       httpServer.once("error", onError);
       httpServer.listen(port);
     });
+    handleTermination(drain);
   } catch (err: unknown) {
-    stopMatchingWorker?.();
-    stopModerationWorker?.();
-    stopAiModerationWorker?.();
-    clearInterval(mediaCleanupTimer);
-    if (realtimeRuntime) {
-      try {
-        await realtimeRuntime.close();
-      } catch (closeError: unknown) {
-        logger.error(
-          "Realtime cleanup failed during application startup failure.",
-          {
-            error:
-              closeError instanceof Error
-                ? closeError.message
-                : String(closeError),
-          },
-        );
-      }
-    }
+    await drain().catch(() => logger.error("Application cleanup failed during startup."));
     const message = err instanceof Error ? err.message : String(err);
     logger.error(`Application startup failure: ${message}`, {
       url: supabaseUrl,

@@ -25,33 +25,40 @@ export function registerReportNotificationListener(
     NotificationService,
     'notifyReportSubmitted' | 'notifyReportReviewed'
   > = notificationService
-): () => void {
+): () => Promise<void> {
+  const pending = new Set<Promise<unknown>>();
+  function track(eventName: string, event: unknown, job: Promise<string>) {
+    const task = job.catch((error: unknown) => defaultReportError(eventName, event, error))
+      .finally(() => pending.delete(task));
+    pending.add(task);
+  }
   const unsubscribeSubmitted = reportBus.subscribe(
     'report.submitted',
     (event: ReportSubmittedEvent) => {
-      void service.notifyReportSubmitted(event.reporterId).catch((error: unknown) => {
-        defaultReportError('report.submitted', event, error);
-      });
+      track('report.submitted', event, service.notifyReportSubmitted(event.reporterId));
     }
   );
   const unsubscribeReviewed = reportBus.subscribe(
     'report.reviewed',
     (event: ReportReviewedEvent) => {
-      void service.notifyReportReviewed(event.reporterId, event.status).catch(
-        (error: unknown) => {
-          defaultReportError('report.reviewed', event, error);
-        }
-      );
+      track('report.reviewed', event, service.notifyReportReviewed(event.reporterId, event.status));
     }
   );
 
-  return () => {
+  return async () => {
     unsubscribeSubmitted();
     unsubscribeReviewed();
+    await Promise.allSettled(pending);
   };
 }
 
-let unregisterReportNotificationListener: (() => void) | undefined;
+let unregisterReportNotificationListener: (() => Promise<void>) | undefined;
+
+export async function stopNotificationModule(): Promise<void> {
+  const unsubscribe = unregisterReportNotificationListener;
+  unregisterReportNotificationListener = undefined;
+  await unsubscribe?.();
+}
 
 export function initializeNotificationModule(): void {
   if (unregisterReportNotificationListener) {

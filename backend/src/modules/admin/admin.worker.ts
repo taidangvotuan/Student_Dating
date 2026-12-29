@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { startRecurringTask } from '../../app/shutdown.js';
 import { prisma } from '../../database/prisma.js';
 import { logger } from '../../shared/logger/logger.js';
 
@@ -22,23 +23,10 @@ export async function expireSuspensions(db: PrismaClient = prisma): Promise<numb
     return restored;
   });
 }
-export function startModerationWorker(intervalMs = 30_000): () => void {
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await expireSuspensions();
-    } catch {
-      logger.error('Suspension expiry failed.', { action: 'moderation.expiry.failed' });
-    } finally {
-      running = false;
-    }
-  };
-  const timer = setInterval(() => {
-    void tick();
-  }, intervalMs);
-  timer.unref();
-  void tick();
-  return () => clearInterval(timer);
+export function startModerationWorker(intervalMs = 30_000) {
+  return startRecurringTask(
+    () => expireSuspensions(),
+    intervalMs,
+    () => logger.error('Suspension expiry failed.', { action: 'moderation.expiry.failed' })
+  );
 }
