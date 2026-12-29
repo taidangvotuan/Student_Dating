@@ -6,6 +6,7 @@ export const preferencesSchema = z
     maxAge: z.number().int().min(18).max(100),
     preferredGender: z.string(),
     preferredFaculty: z.string(),
+    preferredCohort: z.string().optional(),
     verifiedOnly: z.boolean(),
   })
   .refine((value) => value.minAge <= value.maxAge, {

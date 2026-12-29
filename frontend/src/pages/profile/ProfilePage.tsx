@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Check } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
-import { avatars, faculties, interests } from "../../mocks/data";
+import { avatars, cohorts, faculties, interests } from "../../mocks/data";
 import {
   Button,
   DateField,
@@ -301,6 +301,11 @@ export default function ProfilePage() {
                 value={draft.email}
                 readOnly
               />
+              <Field
+                label={t("profile.schoolDomain")}
+                value={draft.email.split("@")[1]?.toLowerCase() ?? ""}
+                readOnly
+              />
             </div>
           </section>
 
@@ -449,6 +454,23 @@ export default function ProfilePage() {
                 {faculties.map((item) => (
                   <option key={item} value={item}>
                     {translateFaculty(item, locale)}
+                  </option>
+                ))}
+              </SelectField>
+              <SelectField
+                label={t("discovery.preferredCohort")}
+                value={draft.preferences.preferredCohort ?? ""}
+                onChange={(e) =>
+                  set("preferences", {
+                    ...draft.preferences,
+                    preferredCohort: e.target.value,
+                  })
+                }
+              >
+                <option value="">{t("common.all")}</option>
+                {cohorts.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
                   </option>
                 ))}
               </SelectField>

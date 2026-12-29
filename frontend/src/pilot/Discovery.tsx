@@ -38,6 +38,7 @@ import {
   type Criteria,
 } from "./api";
 import { LoadFeedback } from "./Feedback";
+import { StudyField } from "./StudyField";
 import { usePilot } from "./PilotProvider";
 import { ReportDialog } from "./ReportDialog";
 import { useResource } from "./useResource";
@@ -134,9 +135,9 @@ function CriteriaForm({
           <option value="Khác">{translateGender("Khác", locale)}</option>
         </SelectField>
         <div className="form-grid">
-          <Field
+          <StudyField
+            kind="faculty"
             label={t("discovery.preferredFaculty")}
-            maxLength={100}
             value={draft.preferredFaculty ?? ""}
             onChange={(event) =>
               setDraft({
@@ -144,11 +145,12 @@ function CriteriaForm({
                 preferredFaculty: event.target.value.trimStart() || null,
               })
             }
-            hint={t("discovery.anyFaculty")}
+            hint={t("discovery.facultyHint")}
           />
-          <Field
+          <StudyField
+            kind="cohort"
             label={t("discovery.preferredCohort")}
-            maxLength={50}
+            hint={t("discovery.cohortHint")}
             value={draft.preferredCohort ?? ""}
             onChange={(e) =>
               setDraft({
@@ -207,6 +209,7 @@ function CandidatePanel({
 }) {
   const { locale, t } = useI18n();
   const study = [
+    person.schoolDomain,
     person.faculty && translateFaculty(person.faculty, locale),
     person.cohort && t("common.cohort", { cohort: person.cohort }),
   ]
@@ -399,6 +402,7 @@ export function Discovery({
 
   const detailMeta = details
     ? [
+        details.schoolDomain,
         details.faculty && translateFaculty(details.faculty, locale),
         details.cohort && t("common.cohort", { cohort: details.cohort }),
       ]
@@ -473,6 +477,7 @@ export function Discovery({
                 />
               }
               subtitle={[
+                current.schoolDomain,
                 current.faculty && translateFaculty(current.faculty, locale),
                 current.cohort &&
                   t("common.cohort", { cohort: current.cohort }),

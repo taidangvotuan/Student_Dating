@@ -280,6 +280,7 @@ function LikesList({ tab }: { tab: LikesTab }) {
             <ul className="pilot-liked-gallery" aria-label={copy.listLabel}>
               {items.map((person, index) => {
                 const subline = [
+                  person.schoolDomain,
                   person.faculty && translateFaculty(person.faculty, locale),
                   person.cohort &&
                     t("common.cohort", { cohort: person.cohort }),
@@ -407,9 +408,12 @@ function LikesList({ tab }: { tab: LikesTab }) {
                 {selected.fullName}
                 {selected.age !== null && `, ${selected.age}`}
               </h3>
-              {(selected.faculty || selected.cohort) && (
+              {(selected.schoolDomain ||
+                selected.faculty ||
+                selected.cohort) && (
                 <p className="pilot-liked-detail-subline">
                   {[
+                    selected.schoolDomain,
                     selected.faculty &&
                       translateFaculty(selected.faculty, locale),
                     selected.cohort &&

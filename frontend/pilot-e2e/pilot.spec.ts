@@ -47,7 +47,13 @@ async function mockAuth(page: Page, { expired = false } = {}) {
     if (route.request().method() === "OPTIONS") return reply(route, {});
     const url = new URL(route.request().url());
     const path = url.pathname;
-    if (path === "/auth/v1/signup") return reply(route, user);
+    if (path === "/auth/v1/signup") {
+      expect(route.request().postDataJSON().data).toMatchObject({
+        terms_accepted: true,
+        terms_version: "2026-12-29",
+      });
+      return reply(route, user);
+    }
     if (path === "/auth/v1/logout") return reply(route, {});
     if (
       path === "/auth/v1/token" &&
@@ -182,9 +188,13 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
     const method = request.method();
     if (method === "OPTIONS") return reply(route, {});
     if (path.startsWith("/socket.io")) return reply(route, {}, 503);
+    if (path === "/api/account/community-rules")
+      return reply(route, success({ communityRules: "Tôn trọng nhau." }));
     const authenticated =
       request.headers()["authorization"] === "Bearer test-access-token";
     if (!authenticated) return reply(route, { message: "Unauthorized" }, 401);
+    if (path === "/api/account/requests" && method === "GET")
+      return reply(route, success([]));
     if (
       role !== "USER" &&
       (/^\/api\/(discovery|interactions|chat|profile)(\/|$)/.test(path) ||
@@ -327,6 +337,7 @@ async function mockApi(page: Page, options: ApiFixture = {}) {
         success({
           fullName: "Nguyễn Văn A",
           displayName: name,
+          schoolDomain: "gm.uit.edu.vn",
           birthDate: "2000-01-01",
           visibility,
           bio,
@@ -1138,7 +1149,15 @@ test("recovery accepts a valid legacy recovery link event", async ({
 
 test("pending email confirmation stays outside the pilot", async ({ page }) => {
   await mockAuth(page);
+  await mockApi(page);
   await page.goto("/register");
+  const consent = page.getByRole("checkbox", { name: /Tôi đã đọc và đồng ý/ });
+  await expect(consent).not.toBeChecked();
+  await page.getByText("Điều khoản sử dụng", { exact: true }).click();
+  await expect(page.getByText(/Dùng email sinh viên/)).toBeVisible();
+  await page.getByText("Quy tắc cộng đồng", { exact: true }).click();
+  await expect(page.getByText("Tôn trọng nhau.")).toBeVisible();
+  await consent.check();
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
   await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
@@ -1207,6 +1226,7 @@ for (const response of [
       );
     });
     await page.goto("/register");
+    await page.getByRole("checkbox", { name: /Tôi đã đọc và đồng ý/ }).check();
     await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
     await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
     await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
@@ -1264,6 +1284,7 @@ test("pending invited signup with empty identities can verify its email", async 
         }),
   );
   await page.goto("/register");
+  await page.getByRole("checkbox", { name: /Tôi đã đọc và đồng ý/ }).check();
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
   await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
@@ -1368,6 +1389,10 @@ test("registration validates the .edu.vn email and adult birth date before calli
   await expect(page.getByRole("alert")).toContainText(
     "Vui lòng nhập ngày sinh hợp lệ.",
   );
+  await birthDate.fill("01/01/2000");
+  await page.getByLabel("Mật khẩu").fill("test-password");
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText("đồng ý với điều khoản");
   expect(signupRequests).toEqual([]);
 });
 
@@ -1526,15 +1551,19 @@ test("discovery validates and persists criteria, lets a user skip or block, and 
   await expect(filters.getByLabel("Tuổi tối thiểu")).toHaveValue("18");
   await filters.getByLabel("Tuổi tối đa").fill("24");
   await filters.getByLabel("Giới tính muốn gặp").selectOption("Nữ");
-  await filters.getByLabel("Khoa muốn gặp").fill("Khoa học máy tính");
+  await expect(
+    filters.locator('datalist option[value="Công nghệ thông tin"]'),
+  ).toHaveCount(1);
+  await filters.getByLabel("Khoa muốn gặp").fill("CNTT");
+  await filters.getByLabel("Khóa muốn gặp").fill("K2022");
   await filters.getByRole("button", { name: "Áp dụng" }).click();
   await expect(filters).toHaveCount(0);
   expect(getCriteria()).toEqual({
     minAge: 18,
     maxAge: 24,
     preferredGender: "Nữ",
-    preferredFaculty: "Khoa học máy tính",
-    preferredCohort: null,
+    preferredFaculty: "CNTT",
+    preferredCohort: "K2022",
     interestIds: [],
     verifiedOnly: true,
   });
@@ -1577,6 +1606,15 @@ test("profile shows account facts as read-only text, shows partial save and pers
   });
   await expect(account).toContainText(user.email);
   await expect(account).toContainText("Đã xác thực");
+  await expect(
+    account.getByText("gm.uit.edu.vn", { exact: true }),
+  ).toBeVisible();
+  const shareSchool = page.getByRole("checkbox", {
+    name: "Trường (tên miền email)",
+  });
+  await expect(shareSchool).not.toBeChecked();
+  await shareSchool.check();
+  await expect(shareSchool).toBeChecked();
   await expect(page.getByLabel("Họ và tên")).toHaveCount(0);
   await expect(page.getByLabel("Ngày sinh")).toHaveCount(0);
   await expect(
@@ -1800,6 +1838,79 @@ test("peer cancellation closes the match banner and ignores a delayed created ev
   await expect(page.getByRole("log")).toContainText("Chào từ An");
 });
 
+test("locked students see their sanction and can appeal and request deletion without reactivating", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  await mockApi(page, { role: "USER" });
+  const submissions: object[] = [];
+  await page.route("https://api.pilot.test/api/account/status", (route) =>
+    route.request().method() === "OPTIONS"
+      ? reply(route, {})
+      : reply(
+          route,
+          success({
+            id: studentId,
+            role: "USER",
+            email: user.email,
+            verified: true,
+            emailVerified: true,
+            accountStatus: "TAM_KHOA",
+            deactivated: true,
+            canReactivate: false,
+            restrictionReason: "Nội dung lặp lại",
+            restrictionEndsAt: "2027-01-21T10:00:00.000Z",
+          }),
+        ),
+  );
+  await page.route("https://api.pilot.test/api/account/requests", (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return reply(route, {});
+    expect(request.headers()["authorization"]).toBe("Bearer test-access-token");
+    if (request.method() === "POST") {
+      submissions.push(request.postDataJSON());
+      return reply(route, success({ id: matchId }), 201);
+    }
+    return reply(
+      route,
+      success(
+        submissions.map((entry, i) => ({
+          ...entry,
+          id: i ? secondId : matchId,
+          createdAt: sentAt,
+          closedAt: null,
+          response: null,
+        })),
+      ),
+    );
+  });
+  await signIn(page);
+  await expect(page.getByText(/Nội dung lặp lại/)).toBeVisible();
+  await expect(page.getByText(/21\/01\/2027/)).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await expect(page.getByLabel("Mật khẩu xác nhận")).toHaveCount(0);
+  const help = page.getByRole("link", { name: "Liên hệ hỗ trợ" });
+  await expect(help).toHaveAttribute(
+    "href",
+    /^https:\/\/support\.pilot\.test\/?$/,
+  );
+  await expect(help).toHaveAttribute("rel", /noreferrer/);
+  await page.getByRole("button", { name: "Khiếu nại quyết định" }).click();
+  await page.getByLabel("Nội dung khiếu nại").fill("Xin kiểm tra lại.");
+  await page.getByRole("button", { name: "Gửi khiếu nại" }).click();
+  await expect(page.getByText("Khiếu nại đang chờ xử lý.")).toBeVisible();
+  await page.getByRole("button", { name: "Yêu cầu xóa tài khoản" }).click();
+  await page.getByRole("button", { name: "Gửi yêu cầu xóa" }).click();
+  await expect(
+    page.getByText("Yêu cầu xóa tài khoản đang chờ xử lý."),
+  ).toBeVisible();
+  expect(submissions).toEqual([
+    { kind: "APPEAL", message: "Xin kiểm tra lại." },
+    { kind: "DELETION", confirm: true },
+  ]);
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+});
+
 test("deactivated account reauthenticates and reactivates outside the shell", async ({
   page,
 }) => {
@@ -1912,6 +2023,7 @@ test("OTP starts a cooldown on signup, resends after expiry, and verifies the em
     });
   });
   await page.goto("/register");
+  await page.getByRole("checkbox", { name: /Tôi đã đọc và đồng ý/ }).check();
   await page.getByLabel("Họ và tên").fill("Nguyễn Văn A");
   await page.getByLabel("Ngày sinh", { exact: true }).fill("01/01/2000");
   await page.getByLabel("Email sinh viên (.edu.vn)").fill(user.email);
@@ -1962,6 +2074,61 @@ test("OTP starts a cooldown on signup, resends after expiry, and verifies the em
   await expect(
     page.getByRole("heading", { name: "Hồ sơ của tôi" }),
   ).toBeVisible();
+});
+
+test("admin responds to an appeal without changing account status", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  await mockApi(page, { role: "ADMIN" });
+  let reviewed = false;
+  await page.route("https://api.pilot.test/api/admin/accounts*", (route) =>
+    route.request().method() === "OPTIONS"
+      ? reply(route, {})
+      : reply(route, success({ items: [], total: 0 })),
+  );
+  await page.route(
+    "https://api.pilot.test/api/account/requests/**",
+    (route) => {
+      const request = route.request();
+      if (request.method() === "OPTIONS") return reply(route, {});
+      if (request.method() === "POST") {
+        expect(new URL(request.url()).pathname).toBe(
+          "/api/account/requests/" + matchId + "/respond",
+        );
+        expect(request.postDataJSON()).toEqual({ response: "Đã xem xét lại." });
+        reviewed = true;
+        return reply(route, success({ id: matchId }));
+      }
+      return reply(
+        route,
+        success(
+          reviewed
+            ? []
+            : [
+                {
+                  id: matchId,
+                  studentId: otherId,
+                  kind: "APPEAL",
+                  message: "Xin kiểm tra lại.",
+                  createdAt: sentAt,
+                },
+              ],
+        ),
+      );
+    },
+  );
+  await signIn(page);
+  await page.getByRole("link", { name: "Quản trị", exact: true }).click();
+  await page.getByRole("button", { name: "Yêu cầu hỗ trợ" }).click();
+  await expect(page.getByText("Xin kiểm tra lại.")).toBeVisible();
+  await page.getByRole("button", { name: "Phản hồi", exact: true }).click();
+  await page.getByLabel("Phản hồi cho người gửi").fill("Đã xem xét lại.");
+  await page.getByRole("button", { name: "Gửi và đóng yêu cầu" }).click();
+  await expect(
+    page.getByText("Không có yêu cầu nào đang chờ xử lý."),
+  ).toBeVisible();
+  expect(reviewed).toBe(true);
 });
 
 test("admin sees masked accounts, looks one up by email or ID and saves the settings version", async ({
@@ -2324,6 +2491,124 @@ test("admin creates, edits and pauses interests in their selected group", async 
     fullPage: true,
     animations: "disabled",
   });
+});
+
+test("a name-only change goes to review and the student can distinguish the public name", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  await mockApi(page, { role: "USER" });
+  const approved = {
+    id: "approved",
+    displayName: "Minh",
+    version: 1,
+    bio: "Xin chào",
+    status: "APPROVED",
+    avatarAssetId: null,
+  };
+  let draft = "Minh Anh";
+  const changes: Record<string, unknown>[] = [];
+  await page.route("https://api.pilot.test/api/profile", (route) => {
+    const method = route.request().method();
+    if (method === "OPTIONS") return reply(route, {});
+    if (method === "PATCH") {
+      const body = route.request().postDataJSON();
+      changes.push(body);
+      draft = body.displayName ?? draft;
+      return reply(route, success({}));
+    }
+    return reply(
+      route,
+      success({
+        fullName: "Nguyễn Minh",
+        displayName: approved.displayName,
+        birthDate: "2000-01-01",
+        visibility: "CON_HOAT_DONG",
+        profileInterests: [],
+        bio: approved.bio,
+        approvedRevision: approved,
+        pendingRevision: {
+          ...approved,
+          id: "pending",
+          version: 2,
+          status: "PENDING",
+          displayName: draft,
+        },
+      }),
+    );
+  });
+  await signIn(page);
+  await page.getByRole("link", { name: "Hồ sơ", exact: true }).click();
+  const name = page.getByLabel("Tên hiển thị");
+  await expect(name).toHaveValue("Minh Anh");
+  await expect(page.getByText("Tên đã được duyệt: Minh")).toBeVisible();
+  await name.fill("Minh An");
+  await page.getByRole("button", { name: "Lưu hồ sơ" }).click();
+  await expect(
+    page.getByText(/Nội dung mới đang chờ kiểm duyệt/),
+  ).toBeVisible();
+  expect(changes[0]).toMatchObject({ displayName: "Minh An" });
+  expect(changes[0]).not.toHaveProperty("bio");
+  expect(changes[0]).not.toHaveProperty("avatarAssetId");
+});
+
+test("an admin can restore one hidden image without restoring the whole profile", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  await mockApi(page, { role: "ADMIN" });
+  const assetId = "77777777-7777-4777-8777-777777777777";
+  const account = {
+    id: otherId,
+    email: "a***@gm.uit.edu.vn",
+    role: "USER",
+    accountStatus: "HOAT_DONG",
+    moderationHidden: true,
+    hiddenImages: [
+      { assetId, uploadedAt: sentAt, isCurrent: true },
+      { assetId: secondId, uploadedAt: sentAt, isCurrent: false },
+    ],
+  };
+  let restored: unknown;
+  await page.route("https://api.pilot.test/api/admin/accounts**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    if (method === "OPTIONS") return reply(route, {});
+    if (path === "/api/admin/accounts" && method === "GET")
+      return reply(route, success({ items: [account], total: 1 }));
+    if (
+      path === `/api/admin/accounts/${otherId}/restore-image` &&
+      method === "POST"
+    ) {
+      restored = route.request().postDataJSON();
+      account.hiddenImages = account.hiddenImages.filter(
+        (image) => image.assetId !== assetId,
+      );
+      return reply(route, success({}));
+    }
+    return reply(route, { message: "Unexpected account request" }, 404);
+  });
+  await signIn(page);
+  await page.getByRole("link", { name: "Quản trị", exact: true }).click();
+  await page.getByRole("button", { name: /Chỉnh sửa tài khoản/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Chỉnh sửa tài khoản" });
+  const restore = dialog.getByRole("button", {
+    name: "Hiện lại ảnh #77777777",
+  });
+  await expect(restore).toBeDisabled();
+  await expect(dialog.getByText("Ảnh đại diện hiện tại")).toBeVisible();
+  await dialog
+    .getByLabel("Lý do thay đổi tài khoản")
+    .fill("Đã xác minh khiếu nại");
+  await restore.click();
+  await expect(restore).toHaveCount(0);
+  expect(restored).toEqual({ assetId, reason: "Đã xác minh khiếu nại" });
+  await expect(
+    dialog.getByRole("button", { name: "Hiện lại ảnh #55555555" }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Hiện lại hồ sơ" }),
+  ).toBeVisible();
 });
 
 test("admin updates an account role in its dialog and restores focus on close", async ({
@@ -3081,6 +3366,31 @@ test("notification preview retains unread item after a failed read and allows re
   await item.click();
   await expect(page).toHaveURL(new RegExp(conversationId));
   await expect(preview).not.toBeVisible();
+});
+
+test("a failed discovery request follows the selected language", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  await mockApi(page, { role: "USER" });
+  await page.route("https://api.pilot.test/api/discovery?*", (route) =>
+    reply(route, { error: "Internal Server Error" }, 503),
+  );
+  await signIn(page);
+  await expect(
+    page.getByText("Máy chủ đang gặp sự cố. Vui lòng thử lại."),
+  ).toBeVisible();
+  await page
+    .getByRole("group", { name: "Chọn ngôn ngữ" })
+    .filter({ visible: true })
+    .getByRole("button", { name: "English" })
+    .click();
+  await expect(
+    page.getByText("The server ran into a problem. Please try again."),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Máy chủ đang gặp sự cố. Vui lòng thử lại."),
+  ).toHaveCount(0);
 });
 
 test("language toggle switches pilot UI to EN and requests locale=en notifications", async ({

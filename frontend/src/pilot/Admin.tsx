@@ -32,6 +32,8 @@ import {
 import { dateLabel, dateTimeLabel, formatDay } from "../services/dates";
 import { acknowledgement, errorText, payload } from "./api";
 import { LoadFeedback } from "./Feedback";
+import { StudyField } from "./StudyField";
+import { AccountRequestQueue } from "./AccountSupport";
 import { usePilot } from "./PilotProvider";
 import { useResource } from "./useResource";
 import { reasonLabel } from "./ReportDialog";
@@ -232,6 +234,15 @@ const accountsResponse = payload(
         accountStatus: z.string(),
         deactivatedAt: z.string().nullish(),
         moderationHidden: z.boolean().default(false),
+        hiddenImages: z
+          .array(
+            z.object({
+              assetId: z.uuid(),
+              uploadedAt: z.string(),
+              isCurrent: z.boolean(),
+            }),
+          )
+          .default([]),
       }),
     ),
     total: z.number(),
@@ -429,7 +440,7 @@ const accountCode = (id: string) => `#${id.slice(0, 6)}`;
 
 function Accounts() {
   const { locale, t, formatNumber } = useI18n();
-  const { request } = usePilot();
+  const { request, session } = usePilot();
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [searchError, setSearchError] = useState("");
@@ -563,6 +574,13 @@ function Accounts() {
                       {t("admin.moderationHiddenNote")}
                     </small>
                   )}
+                  {item.hiddenImages.length > 0 && (
+                    <small className="admin-secondary">
+                      {t("admin.hiddenImages", {
+                        count: formatNumber(item.hiddenImages.length),
+                      })}
+                    </small>
+                  )}
                 </td>
                 <td>
                   <Button
@@ -649,7 +667,7 @@ function Accounts() {
               <Button type="submit" disabled={action.busy}>
                 {t("admin.saveRole")}
               </Button>
-              {editing?.moderationHidden && (
+              {editing?.moderationHidden && session?.user.id !== id && (
                 <Button
                   variant="secondary"
                   disabled={action.busy || !reason.trim()}
@@ -680,6 +698,53 @@ function Accounts() {
                 {t("admin.restoreAccount")}
               </Button>
             </div>
+            {editing &&
+              editing.hiddenImages.length > 0 &&
+              session?.user.id !== id && (
+                <section>
+                  <h3>
+                    {t("admin.hiddenImages", {
+                      count: formatNumber(editing.hiddenImages.length),
+                    })}
+                  </h3>
+                  {editing.hiddenImages.map(
+                    ({ assetId, uploadedAt, isCurrent }) => {
+                      const code = `#${assetId.slice(0, 8)}`;
+                      return (
+                        <div className="admin-inline-review" key={assetId}>
+                          <div className="admin-list-copy">
+                            <code title={assetId}>{code}</code>
+                            <time dateTime={uploadedAt}>
+                              {dateTimeLabel(uploadedAt)}
+                            </time>
+                            {isCurrent && (
+                              <strong>{t("admin.currentAvatar")}</strong>
+                            )}
+                          </div>
+                          <Button
+                            variant="secondary"
+                            aria-label={t("admin.restoreImageAria", { code })}
+                            disabled={action.busy || !reason.trim()}
+                            onClick={() =>
+                              void action.run(
+                                `/admin/accounts/${encodeURIComponent(id)}/restore-image`,
+                                "POST",
+                                { assetId, reason: reason.trim() },
+                                () => {
+                                  setReason("");
+                                  r.retry();
+                                },
+                              )
+                            }
+                          >
+                            {t("admin.restoreImage")}
+                          </Button>
+                        </div>
+                      );
+                    },
+                  )}
+                </section>
+              )}
           </form>
         </Modal>
       )}
@@ -1386,7 +1451,8 @@ function Analytics() {
           />
         ))}
         {(["faculty", "cohort"] as const).map((key) => (
-          <Field
+          <StudyField
+            kind={key}
             key={key}
             label={filterLabels[key]}
             value={draft[key]}
@@ -1514,6 +1580,7 @@ export function Admin() {
   const [tab, setTab] = useState("accounts");
   const tabs = {
     accounts: t("admin.tabUsers"),
+    requests: t("help.queue"),
     analytics: t("admin.analyticsTab"),
     catalog: t("admin.catalogTab"),
     settings: t("admin.settingsTab"),
@@ -1538,6 +1605,8 @@ export function Admin() {
       <div className="admin-content">
         {tab === "accounts" ? (
           <Accounts />
+        ) : tab === "requests" ? (
+          <AccountRequestQueue />
         ) : tab === "catalog" ? (
           <Catalog />
         ) : tab === "settings" ? (

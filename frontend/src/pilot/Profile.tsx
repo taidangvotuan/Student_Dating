@@ -30,6 +30,7 @@ import {
 } from "./api";
 import { AssetImage } from "./AssetImage";
 import { LoadFeedback } from "./Feedback";
+import { StudyField } from "./StudyField";
 import { usePilot } from "./PilotProvider";
 import { useResource } from "./useResource";
 import { formatDay } from "../services/dates";
@@ -46,6 +47,7 @@ const uploadResponse = payload(
 const privacyKeys = [
   "age",
   "gender",
+  "school",
   "faculty",
   "cohort",
   "interests",
@@ -121,13 +123,19 @@ function ProfileForm({
 }) {
   const { locale, t } = useI18n();
   const { request, storage, session } = usePilot();
+  const previous =
+    profile.pendingRevision?.status === "PENDING"
+      ? profile.pendingRevision
+      : profile.approvedRevision;
+  const previousName =
+    previous?.displayName || profile.displayName || t("common.student");
   const [draft, setDraft] = useState({
-    displayName: profile.displayName || profile.fullName,
+    displayName: previousName,
     phone: profile.phone,
     gender: profile.gender,
     faculty: profile.faculty,
     cohort: profile.cohort,
-    bio: profile.pendingRevision?.bio ?? profile.bio,
+    bio: previous?.bio ?? profile.bio,
     connectionGoal: profile.connectionGoal,
     visibility: profile.visibility === "BI_AN" ? "BI_AN" : "CON_HOAT_DONG",
     privacy: profile.privacy,
@@ -187,13 +195,14 @@ function ProfileForm({
     setError("");
     setNotice("");
     try {
-      const { bio, ...fields } = draft;
-      const previous = profile.pendingRevision ?? profile.approvedRevision;
+      const { bio, displayName, ...fields } = draft;
+      const submitName = !previous || displayName.trim() !== previousName;
       const submitBio = !previous || bio !== previous.bio;
       await request("/profile", acknowledgement, {
         method: "PATCH",
         body: {
           ...fields,
+          ...(submitName ? { displayName: displayName.trim() } : {}),
           ...(submitBio ? { bio } : {}),
           ...(assetId !== undefined ? { avatarAssetId: assetId } : {}),
         },
@@ -216,7 +225,7 @@ function ProfileForm({
         return;
       }
       setNotice(
-        submitBio || assetId !== undefined
+        submitName || submitBio || assetId !== undefined
           ? t("profile.savedPendingModeration")
           : t("profile.savedNotice"),
       );
@@ -261,6 +270,7 @@ function ProfileForm({
       ? null
       : profile.approvedRevision?.avatarAssetId);
   const previewMeta = [
+    draft.privacy.school && profile.schoolDomain,
     draft.privacy.faculty && draft.faculty,
     draft.privacy.cohort &&
       draft.cohort &&
@@ -370,10 +380,20 @@ function ProfileForm({
             <Field
               label={t("common.displayName")}
               value={draft.displayName}
+              hint={
+                profile.approvedRevision &&
+                profile.displayName &&
+                draft.displayName.trim() !== profile.displayName
+                  ? t("profile.currentDisplayName", {
+                      name: profile.displayName,
+                    })
+                  : undefined
+              }
               onChange={(e) =>
                 setDraft({ ...draft, displayName: e.target.value })
               }
               required
+              minLength={2}
               maxLength={80}
             />
             <SelectField
@@ -386,14 +406,16 @@ function ProfileForm({
               <option value="Nữ">{translateGender("Nữ", locale)}</option>
               <option value="Khác">{translateGender("Khác", locale)}</option>
             </SelectField>
-            <Field
+            <StudyField
+              kind="faculty"
               label={t("common.faculty")}
               value={draft.faculty}
               onChange={(e) => setDraft({ ...draft, faculty: e.target.value })}
               placeholder={t("profile.facultyPlaceholder")}
               maxLength={100}
             />
-            <Field
+            <StudyField
+              kind="cohort"
               label={t("common.cohortLabel")}
               value={draft.cohort}
               onChange={(e) => setDraft({ ...draft, cohort: e.target.value })}
@@ -545,6 +567,7 @@ function ProfileForm({
                 const labelMap = {
                   age: t("profile.privacyAge"),
                   gender: t("profile.privacyGender"),
+                  school: t("profile.schoolDomain"),
                   faculty: t("profile.privacyFaculty"),
                   cohort: t("profile.privacyCohort"),
                   interests: t("profile.privacyInterests"),
@@ -678,6 +701,15 @@ function ProfileForm({
         <section className="pilot-folio-sheet pilot-account-facts">
           <h2 className="pilot-folio-subhead">{t("profile.accountTitle")}</h2>
           <dl>
+            {profile.schoolDomain && (
+              <div>
+                <dt>
+                  <GraduationCap size={16} aria-hidden="true" />{" "}
+                  {t("profile.schoolDomain")}
+                </dt>
+                <dd>{profile.schoolDomain}</dd>
+              </div>
+            )}
             <div>
               <dt>
                 <UserRound size={16} aria-hidden="true" />{" "}
