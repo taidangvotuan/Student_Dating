@@ -1,6 +1,9 @@
 import { ageAt } from "./models";
 import { translate, type Locale } from "../i18n";
 
+// Change together with the database consent trigger when publishing new terms.
+export const TERMS_VERSION = "2026-12-29";
+
 export interface LoginValues {
   email: string;
   password: string;

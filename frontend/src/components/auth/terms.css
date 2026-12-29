@@ -1,0 +1,39 @@
+.community-info {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.community-disclosure {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.community-disclosure summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.community-disclosure ul {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  padding-inline-start: 1.25rem;
+}
+
+.community-disclosure p {
+  white-space: pre-wrap;
+  margin: 8px 0;
+}
+
+.coastal-auth .coastal-form-content .checkbox-row input {
+  flex: 0 0 16px;
+  min-height: 16px;
+  padding: 0;
+}

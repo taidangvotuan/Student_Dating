@@ -4,9 +4,38 @@ import {
   reportsResponse,
   conversationSchema,
   candidateSchema,
+  profileResponse,
 } from "./api";
 
 describe("pilot API compatibility", () => {
+  it("keeps the approved and proposed names separate", () => {
+    const profile = profileResponse.parse({
+      status: "success",
+      data: {
+        fullName: "Private identity",
+        displayName: "Published name",
+        birthDate: "2000-01-01",
+        visibility: "CON_HOAT_DONG",
+        profileInterests: [],
+        approvedRevision: {
+          id: "approved",
+          version: 1,
+          displayName: "Published name",
+          avatarAssetId: null,
+          status: "APPROVED",
+        },
+        pendingRevision: {
+          id: "pending",
+          version: 2,
+          displayName: "Draft name",
+          avatarAssetId: null,
+          status: "PENDING",
+        },
+      },
+    });
+    expect(profile.approvedRevision?.displayName).toBe(profile.displayName);
+    expect(profile.pendingRevision?.displayName).toBe("Draft name");
+  });
   it("renders terminal notification and report pages when the server omits the cursor", () => {
     const notifications = notificationsResponse.parse({
       status: "success",

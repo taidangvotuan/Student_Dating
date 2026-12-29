@@ -3,6 +3,8 @@ import { z } from "zod";
 import { CoastalAuthLayout } from "../components/auth/CoastalAuthLayout";
 import { Button, Field, Modal } from "../components/ui";
 import { translateAccountStatus, useI18n } from "../i18n";
+import { dateTimeLabel } from "../services/dates";
+import { AccountSupport } from "./AccountSupport";
 import {
   accountResponse,
   acknowledgement,
@@ -18,6 +20,9 @@ type AccountData = z.infer<typeof accountResponse>;
 export function AccountGate({ account }: { account: AccountData }) {
   const { locale, t } = useI18n();
   const { request, auth, refresh } = usePilot();
+  const restricted =
+    account.accountStatus === "TAM_KHOA" ||
+    account.accountStatus === "KHOA_VINH_VIEN";
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,7 +32,7 @@ export function AccountGate({ account }: { account: AccountData }) {
     setBusy(true);
     setError("");
     try {
-      if (!account.deactivated) return;
+      if (!account.canReactivate || restricted) return;
       {
         const result = await auth.signInWithPassword({
           email: account.email,
@@ -57,17 +62,34 @@ export function AccountGate({ account }: { account: AccountData }) {
     <CoastalAuthLayout>
       <section className="coastal-form-content pilot-form">
         <h1>
-          {account.deactivated
+          {account.deactivated && !restricted
             ? t("account.reactivateTitle")
             : t("account.restrictedTitle")}
         </h1>
         <p style={{ margin: 0, color: "var(--ink-soft)", lineHeight: 1.55 }}>
-          {account.deactivated
+          {account.deactivated && !restricted
             ? t("account.reactivatePrompt")
             : translateAccountStatus(account.accountStatus, locale) ||
               t("account.restrictedFallback")}
         </p>
-        {account.canReactivate && (
+        {restricted && (
+          <div className="account-restriction">
+            <strong>{t("help.reason")}</strong>
+            <p className="support-message">
+              {account.restrictionReason || t("help.reasonMissing")}
+            </p>
+            <p>
+              {account.accountStatus === "KHOA_VINH_VIEN"
+                ? t("help.permanent")
+                : account.restrictionEndsAt
+                  ? t("help.ends", {
+                      date: dateTimeLabel(account.restrictionEndsAt),
+                    })
+                  : t("help.endsMissing")}
+            </p>
+          </div>
+        )}
+        {account.canReactivate && !restricted && (
           <form className="pilot-form" onSubmit={submit}>
             <Field
               label={t("account.confirmPassword")}
@@ -87,6 +109,7 @@ export function AccountGate({ account }: { account: AccountData }) {
             {error}
           </p>
         )}
+        <AccountSupport restricted={restricted} />
         <Button
           variant="secondary"
           onClick={() => void auth.signOut({ scope: "local" })}
@@ -100,7 +123,7 @@ export function AccountGate({ account }: { account: AccountData }) {
 
 /**
  * Account settings. Staff accounts (moderators and admins) have no dating
- * profile, so they get only account deactivation, not the block list.
+ * profile and do not need the block list.
  */
 export function AccountSettings({ staff = false }: { staff?: boolean }) {
   const { locale, t } = useI18n();
@@ -203,6 +226,7 @@ export function AccountSettings({ staff = false }: { staff?: boolean }) {
             </Button>
           </div>
         </section>
+        <AccountSupport />
       </div>
 
       {confirm && (

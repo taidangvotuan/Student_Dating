@@ -118,6 +118,9 @@ export const vi = {
     "Tài khoản chưa đủ điều kiện hoặc không có quyền thực hiện thao tác này.",
   "error.404": "Không tìm thấy nội dung này.",
   "error.409": "Trạng thái vừa thay đổi hoặc thao tác đã được thực hiện.",
+  "error.interestGroupNameTaken": "Tên nhóm sở thích này đã tồn tại.",
+  "error.interestNameTaken": "Tên sở thích này đã tồn tại.",
+  "error.semesterNameTaken": "Tên học kỳ này đã tồn tại.",
   "error.422": "Vui lòng kiểm tra lại thông tin đã nhập.",
   "error.429": "Bạn đã thực hiện quá nhiều thao tác. Vui lòng đợi rồi thử lại.",
   "error.500": "Máy chủ đang gặp sự cố. Vui lòng thử lại.",
@@ -159,7 +162,7 @@ export const vi = {
   "welcome.line2": "Bắt đầu từ",
   "welcome.line3": "một lời chào.",
   "welcome.lede":
-    "Kết nối với sinh viên cùng trường qua hồ sơ rõ ràng và những điểm chung gần gũi. Chỉ mở trò chuyện khi cả hai cùng đồng ý.",
+    "Gặp sinh viên từ nhiều trường qua những sở thích chung. Cuộc trò chuyện chỉ bắt đầu khi cả hai cùng đồng ý.",
   "welcome.createAccount": "Tạo tài khoản",
   "welcome.signIn": "Đăng nhập",
   "welcome.tryDemo": "Trải nghiệm demo",
@@ -267,6 +270,52 @@ export const vi = {
   "auth.checkingRecovery": "Đang kiểm tra liên kết khôi phục…",
   "auth.expiresIn": "Phiên hết hạn sau {seconds} giây.",
 
+  // Terms, community rules and private account requests
+  "help.termsTitle": "Điều khoản sử dụng",
+  "help.termsVersion": "Phiên bản {version}",
+  "help.termsEligibility":
+    "Dùng email sinh viên .edu.vn của chính bạn. Bạn phải đủ 18 tuổi và cung cấp thông tin chính xác.",
+  "help.termsConduct":
+    "Tôn trọng quyết định và quyền riêng tư của người khác. Không quấy rối, mạo danh, gửi thư rác hay chia sẻ thông tin cá nhân của người khác khi chưa được phép.",
+  "help.termsData":
+    "Ứng dụng dùng thông tin tài khoản để xác minh email và độ tuổi, dùng hồ sơ và sở thích để gợi ý kết nối. Kiểm duyệt viên có thể xem nội dung hồ sơ và bằng chứng được báo cáo.",
+  "help.termsReview":
+    "Nội dung vi phạm có thể bị ẩn hoặc tài khoản bị hạn chế. Bạn có thể khiếu nại khi bị khóa và gửi yêu cầu xóa tài khoản.",
+  "help.accept": "Tôi đã đọc và đồng ý với điều khoản sử dụng.",
+  "help.required":
+    "Vui lòng đọc và đồng ý với điều khoản sử dụng để tạo tài khoản.",
+  "help.title": "Quy tắc và hỗ trợ",
+  "help.rules": "Quy tắc cộng đồng",
+  "help.contact": "Liên hệ hỗ trợ",
+  "help.reason": "Lý do khóa",
+  "help.reasonMissing":
+    "Chưa có lý do cụ thể. Bạn có thể yêu cầu quản trị viên xem xét lại.",
+  "help.ends": "Hết hạn lúc {date}",
+  "help.permanent": "Khóa vĩnh viễn, không có ngày hết hạn.",
+  "help.endsMissing": "Chưa có ngày hết hạn.",
+  "help.appeal": "Khiếu nại quyết định",
+  "help.appealHint":
+    "Nếu cho rằng có nhầm lẫn, hãy gửi khiếu nại và nêu rõ sự việc. Bạn có thể xem phản hồi tại đây.",
+  "help.appealMessage": "Nội dung khiếu nại",
+  "help.submitAppeal": "Gửi khiếu nại",
+  "help.delete": "Yêu cầu xóa tài khoản",
+  "help.deleteHint":
+    "Quản trị viên sẽ nhận yêu cầu để xem xét. Tài khoản và dữ liệu của bạn chưa bị xóa khi gửi yêu cầu. Bạn có thể xem phản hồi tại đây.",
+  "help.submitDelete": "Gửi yêu cầu xóa",
+  "help.pendingAppeal": "Khiếu nại đang chờ xử lý.",
+  "help.pendingDelete": "Yêu cầu xóa tài khoản đang chờ xử lý.",
+  "help.appealReply": "Phản hồi khiếu nại",
+  "help.deleteReply": "Phản hồi yêu cầu xóa tài khoản",
+  "help.refresh": "Cập nhật yêu cầu",
+  "help.queue": "Yêu cầu hỗ trợ",
+  "help.empty": "Không có yêu cầu nào đang chờ xử lý.",
+  "help.queueHint":
+    "Tra cứu tài khoản bằng mã người gửi trước khi phản hồi. Đóng yêu cầu chỉ gửi phản hồi. Việc mở khóa hoặc xóa dữ liệu cần được xử lý riêng.",
+  "help.sender": "Mã người gửi",
+  "help.reply": "Phản hồi",
+  "help.replyLabel": "Phản hồi cho người gửi",
+  "help.close": "Gửi và đóng yêu cầu",
+
   // Account gate & settings
   "account.reactivateTitle": "Kích hoạt lại tài khoản",
   "account.restrictedTitle": "Tài khoản đang bị hạn chế",
@@ -309,6 +358,10 @@ export const vi = {
   "discovery.preferredCohort": "Khóa muốn gặp",
   "discovery.anyGender": "Tất cả giới tính",
   "discovery.anyFaculty": "Tất cả khoa",
+  "discovery.facultyHint":
+    "Chọn khoa hoặc nhập tên viết tắt như CNTT. Để trống để xem tất cả.",
+  "discovery.cohortHint":
+    "Có thể nhập 2022 hoặc K2022. Để trống để xem tất cả.",
   "discovery.anyCohort": "Tất cả khóa",
   "discovery.verifiedOnly": "Chỉ hiện hồ sơ đã xác minh MSSV",
   "discovery.interestsFilter": "Lọc theo sở thích",
@@ -495,6 +548,7 @@ export const vi = {
   "profile.privacyAge": "Tuổi",
   "profile.privacyGender": "Giới tính",
   "profile.privacyFaculty": "Khoa",
+  "profile.schoolDomain": "Trường (tên miền email)",
   "profile.privacyCohort": "Khóa",
   "profile.privacyInterests": "Sở thích",
   "profile.privacyConnectionGoal": "Mục tiêu kết nối",
@@ -649,8 +703,9 @@ export const vi = {
   "profile.settingsAndBlocksLink": "Cài đặt tài khoản & danh sách chặn",
   "profile.genderNotShared": "Không chia sẻ",
   "profile.privatePhoneLabel": "Số điện thoại riêng tư",
+  "profile.currentDisplayName": "Tên đã được duyệt: {name}",
   "profile.aiDisclaimer":
-    "Kiểm duyệt viên sẽ xem xét ảnh đại diện và phần giới thiệu mới trước khi công khai. Hệ thống AI kiểm duyệt (có thể do bên thứ ba như Google cung cấp) có thể phân tích trước nội dung này.",
+    "Tên hiển thị, ảnh đại diện và phần giới thiệu mới cần được duyệt trước khi công khai. Hệ thống có thể dùng AI, kể cả dịch vụ của bên thứ ba như Google, để kiểm duyệt nội dung này.",
   "profile.accountPrivacyNote":
     "Họ tên, email và ngày sinh chỉ dùng để xác thực, không hiển thị cho người khác và không được dùng để lập danh sách người tham gia.",
   "profile.previewReviewNote":
@@ -769,8 +824,7 @@ export const vi = {
   "demo.connected": "Đã kết nối",
   "demo.awaitingReply": "Chờ phản hồi",
   "demo.noLikesTitle": "Bạn chưa thích hồ sơ nào",
-  "demo.noLikesDesc":
-    "Dạo qua Khám phá để gặp những bạn cùng trường hợp nhịp trò chuyện.",
+  "demo.noLikesDesc": "Vào Khám phá để gặp những bạn có cùng sở thích.",
   "demo.openConversation": "Mở cuộc trò chuyện",
   "demo.likesSentDesc": "Những gương mặt bạn đã chủ động gửi lời làm quen.",
   "demo.likesEmptyDesc":
@@ -864,6 +918,10 @@ export const vi = {
   "admin.noAccountFound": "Không có tài khoản với email hoặc ID này.",
   "admin.noAccountsYet": "Chưa có tài khoản trong danh sách.",
   "admin.moderationHiddenNote": "Hồ sơ bị ẩn do kiểm duyệt",
+  "admin.hiddenImages": "Ảnh bị ẩn ({count})",
+  "admin.currentAvatar": "Ảnh đại diện hiện tại",
+  "admin.restoreImage": "Hiện lại ảnh",
+  "admin.restoreImageAria": "Hiện lại ảnh {code}",
   "admin.editAccountAria": "Chỉnh sửa tài khoản {email} {code}",
   "admin.edit": "Chỉnh sửa",
   "admin.prevPage": "Trang trước",

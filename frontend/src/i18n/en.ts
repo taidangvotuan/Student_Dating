@@ -120,6 +120,10 @@ export const en: Record<MessageKey, string> = {
     "Your account is not eligible or does not have permission for this action.",
   "error.404": "This content could not be found.",
   "error.409": "The state just changed or this action was already performed.",
+  "error.interestGroupNameTaken":
+    "An interest group with this name already exists.",
+  "error.interestNameTaken": "An interest with this name already exists.",
+  "error.semesterNameTaken": "A semester with this name already exists.",
   "error.422": "Please check the information you entered.",
   "error.429": "Too many requests. Please wait a moment and try again.",
   "error.500": "The server ran into a problem. Please try again.",
@@ -160,7 +164,7 @@ export const en: Record<MessageKey, string> = {
   "welcome.line2": "Start with",
   "welcome.line3": "a simple hello.",
   "welcome.lede":
-    "Connect with fellow students through clear profiles and shared interests. Chat only opens when both of you say yes.",
+    "Meet students from different schools through shared interests. Chat starts when you both agree.",
   "welcome.createAccount": "Create account",
   "welcome.signIn": "Sign in",
   "welcome.tryDemo": "Try demo",
@@ -266,6 +270,52 @@ export const en: Record<MessageKey, string> = {
   "auth.checkingRecovery": "Checking recovery link…",
   "auth.expiresIn": "Session expires in {seconds}s.",
 
+  // Terms, community rules and private account requests
+  "help.termsTitle": "Terms of use",
+  "help.termsVersion": "Version {version}",
+  "help.termsEligibility":
+    "Use your own .edu.vn student email. You must be at least 18 and provide accurate information.",
+  "help.termsConduct":
+    "Respect other people’s choices and privacy. Do not harass, impersonate, spam or share someone else’s personal information without permission.",
+  "help.termsData":
+    "The app uses your account details to verify your email and age, and your profile and interests to suggest connections. Moderators can review profile content and reported evidence.",
+  "help.termsReview":
+    "Violations may lead to hidden content or account restrictions. You can appeal a restriction and request account deletion.",
+  "help.accept": "I have read and agree to the terms of use.",
+  "help.required":
+    "Please read and agree to the terms of use to create an account.",
+  "help.title": "Community and support",
+  "help.rules": "Community rules",
+  "help.contact": "Contact support",
+  "help.reason": "Reason for restriction",
+  "help.reasonMissing":
+    "No reason has been recorded. You can ask an administrator to review the decision.",
+  "help.ends": "Restriction ends on {date}",
+  "help.permanent": "Permanent ban with no expiry date.",
+  "help.endsMissing": "No expiry date is available.",
+  "help.appeal": "Appeal this decision",
+  "help.appealHint":
+    "If you think this was a mistake, explain what happened in an appeal. You can read the reply here.",
+  "help.appealMessage": "Appeal details",
+  "help.submitAppeal": "Submit appeal",
+  "help.delete": "Request account deletion",
+  "help.deleteHint":
+    "An administrator will receive your request for review. Submitting it leaves your account and data in place. You can read the reply here.",
+  "help.submitDelete": "Send deletion request",
+  "help.pendingAppeal": "Your appeal is pending.",
+  "help.pendingDelete": "Your deletion request is pending.",
+  "help.appealReply": "Appeal response",
+  "help.deleteReply": "Deletion request response",
+  "help.refresh": "Refresh requests",
+  "help.queue": "Support requests",
+  "help.empty": "No requests are waiting for review.",
+  "help.queueHint":
+    "Look up the sender’s account by ID before responding. Closing a request sends a reply. Handle account restoration or data deletion separately.",
+  "help.sender": "Sender ID",
+  "help.reply": "Respond",
+  "help.replyLabel": "Reply to sender",
+  "help.close": "Reply and close request",
+
   // Account gate & settings
   "account.reactivateTitle": "Reactivate account",
   "account.restrictedTitle": "Account restricted",
@@ -308,6 +358,9 @@ export const en: Record<MessageKey, string> = {
   "discovery.preferredCohort": "Preferred class year",
   "discovery.anyGender": "Any gender",
   "discovery.anyFaculty": "Any faculty",
+  "discovery.facultyHint":
+    "Choose a faculty or enter an abbreviation like CNTT. Leave blank for all.",
+  "discovery.cohortHint": "Enter 2022 or K2022. Leave blank for all.",
   "discovery.anyCohort": "Any class year",
   "discovery.verifiedOnly": "Only show verified student ID profiles",
   "discovery.interestsFilter": "Filter by interests",
@@ -496,6 +549,7 @@ export const en: Record<MessageKey, string> = {
   "profile.privacyAge": "Age",
   "profile.privacyGender": "Gender",
   "profile.privacyFaculty": "Faculty",
+  "profile.schoolDomain": "School (email domain)",
   "profile.privacyCohort": "Class year",
   "profile.privacyInterests": "Interests",
   "profile.privacyConnectionGoal": "Connection goal",
@@ -650,8 +704,9 @@ export const en: Record<MessageKey, string> = {
   "profile.settingsAndBlocksLink": "Account settings & block list",
   "profile.genderNotShared": "Prefer not to say",
   "profile.privatePhoneLabel": "Private phone number",
+  "profile.currentDisplayName": "Current approved name: {name}",
   "profile.aiDisclaimer":
-    "Moderators review new profile photos and bios before publishing them. Automated AI moderation (possibly provided by a third party such as Google) may pre-screen this content.",
+    "Changes to your display name, photo and bio are reviewed before publication. AI tools, including third-party services such as Google, may review this content.",
   "profile.accountPrivacyNote":
     "Your full name, email, and birth date are used only for verification, are never shown to other students, and are never used to build participant lists.",
   "profile.previewReviewNote":
@@ -867,6 +922,10 @@ export const en: Record<MessageKey, string> = {
   "admin.noAccountFound": "No account found with this email or ID.",
   "admin.noAccountsYet": "No accounts in this list yet.",
   "admin.moderationHiddenNote": "Profile hidden by moderation",
+  "admin.hiddenImages": "Hidden photos ({count})",
+  "admin.currentAvatar": "Current profile photo",
+  "admin.restoreImage": "Restore photo",
+  "admin.restoreImageAria": "Restore photo {code}",
   "admin.editAccountAria": "Edit account {email} {code}",
   "admin.edit": "Edit",
   "admin.prevPage": "Previous page",
