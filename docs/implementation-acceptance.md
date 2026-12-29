@@ -2,22 +2,23 @@
 
 [Hồ sơ SE100](se100/README.md) · [Kịch bản staging](staging-runbook.md) · [Lược đồ](database/DATABASE-SCHEMA.md)
 
-## Mốc kiểm chứng 28/12/2026
+## Mốc kiểm chứng trên máy ngày 30/12/2026
 
-- Có 23 migration SQL, kết thúc ở `20261218000100_open_edu_signup_privacy.sql`. Đã đối chiếu tệp trong repo. Chưa xác minh trạng thái triển khai.
-- Node 22.23.3, TypeScript `--noEmit` đạt. Trong sandbox, bản sao nguồn dùng dependency cùng lockfile và Prisma client cùng schema. `npm --prefix backend test` trả mã lỗi vì `backend/test/realtime.test.ts:38` không thể mở cổng TCP (`listen EPERM`). Lỗi đã xuất hiện trước khi sửa.
-- Đếm từng ca từ thư mục `backend` bằng `node --import tsx --experimental-test-isolation=none --test test/*.test.ts`. **232/233 đạt**, 1 lỗi môi trường, 0 bỏ qua. Trong đó 13/13 ca ở `domain-oop.test.ts` đạt. Cần môi trường cho phép mở cổng để xác nhận WebSocket.
-- Các dòng dưới là phạm vi nghiệm thu. SQL, integration, trình duyệt, SMTP và staging chưa chạy lại ở mốc này.
+- Đã nâng cấp bộ dữ liệu cũ và cài mới đủ 26 migration đến `20261229030000_study_filters.sql`. Cả 7 bộ kiểm thử SQL đều đạt.
+- Backend đạt 273/273 ca, gồm WebSocket và HTTP. Frontend đạt 51/51 ca. Build, kiểm tra kiểu, ESLint và Prettier đều đạt.
+- Trình duyệt đạt 24 ca demo, 60 ca pilot mô phỏng và một hành trình với backend thật trên máy. Cả 5 bộ tích hợp đều đạt. Email xác thực vào Mailpit nội bộ.
+- Docker chạy Node 22 đã thử 20 lần gửi báo cáo hồ sơ với các dạng ngữ cảnh khác nhau. Chỉ một báo cáo được lưu. Container nhận SIGTERM và thoát với mã 0.
+- Chưa xác minh máy chủ Render, HTTPS/WSS công khai và SMTP bên ngoài. Xem [các bước còn lại](staging-runbook.md).
 
 ## Phạm vi đã triển khai
 
 | Yêu cầu | Thành phần chính | Kiểm thử |
 | --- | --- | --- |
-| CSDL, quan hệ và quyền | 23 migration, bảng riêng tư, RLS, kiểm tra phiên bản | Thử tạo mới và nâng cấp trên DB dùng một lần |
-| Đăng ký 18+ | Email dưới `.edu.vn`, họ tên, ngày sinh hợp lệ, OTP email sáu số | Từ chối sai miền, thiếu tuổi, OTP sai hoặc hết hạn |
+| CSDL, quan hệ và quyền | 26 migration, bảng riêng tư, RLS, kiểm tra phiên bản | Tạo mới và nâng cấp trên DB dùng một lần |
+| Đăng ký 18+ | Email dưới `.edu.vn`, họ tên, ngày sinh hợp lệ, đồng ý điều khoản và OTP sáu số | Từ chối sai miền, thiếu tuổi, sai phiên bản điều khoản và OTP sai |
 | Account lifecycle | Deactivate/reactivate giữ identity; fresh password AMR; ban/suspend không tự mở | Unit + real core; deterministic deactivation/send race |
 | Hồ sơ và ảnh | Display name/privacy, approved/pending revisions, private bucket, signed URL, byte validation, cleanup | Real Storage: upload/finalize, MIME giả, overwrite, owner/reviewer ACL |
-| Discovery | Tuổi/giới/khoa/khóa/sở thích strict; shared visible interests; public projection | Unit + real SQL, tuổi ẩn không lộ qua bộ lọc hẹp |
+| Discovery | Khoa và khóa có gợi ý, hỗ trợ tên viết tắt. Tên miền trường chỉ hiện khi chủ hồ sơ chọn chia sẻ | Kiểm tra CNTT, K2022, lọc theo thông tin đã công khai và không lộ email |
 | Like và ghép đôi | `DUOC_THICH` cho lượt thích đầu chưa được trả lời khi người gửi đã công khai và cặp chưa từng ghép. Nếu giữ lại, xét lại khi đọc hộp thư sau công khai | Thích lặp không báo trùng. Hai lượt mới sau hủy dùng lại chat. Bỏ chặn không tự nối |
 | Chat/realtime | Phân trang, deep link, unread/read receipts, recall, hide/restore riêng từng bên, blocklist | Unit, giao dịch PostgreSQL và browser thật, có mất mạng và đồng bộ lại |
 | Moderation | Atomic claim/assignment, scope/self-review, snapshot evidence, WARN/HIDE/SUSPEND/BAN, expiry | SQL và unit test, tranh chấp thu hồi tin, duyệt và rút quyền |

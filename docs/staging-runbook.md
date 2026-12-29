@@ -1,6 +1,8 @@
-# UIT staging: Supabase + Render
+# Student Dating trên Supabase và Render
 
-[Hồ sơ SE100](se100/README.md) · [Nghiệm thu 233 ca backend](implementation-acceptance.md)
+[Hồ sơ SE100](se100/README.md) · [Kết quả nghiệm thu](implementation-acceptance.md)
+
+**Trạng thái ngày 30/12/2026** — Nhóm đã kiểm thử trên máy với Supabase, Redis và Mailpit riêng. Chưa có staging để xác minh SMTP gửi ra ngoài, HTTPS/WSS công khai hoặc triển khai trên Render. Chưa gửi email tới sinh viên thật.
 
 ## Phạm vi và dữ liệu
 
@@ -13,7 +15,7 @@
 
 1. Tạo project staging trong tài khoản được chọn; lưu credentials trong secret manager/Render Dashboard. Không đưa service-role key vào frontend, Git hoặc chat.
 2. Link đúng project bằng Supabase CLI và xem trước migration trước khi áp dụng. Thư mục làm việc là `backend`. Các migration trong `supabase/migrations` là nguồn schema; **không chạy `prisma db push` hoặc `prisma migrate dev` trên staging**.
-3. Cài đủ 23 migration theo thứ tự đến `20261218000100_open_edu_signup_privacy.sql`. Khi nâng cấp database cũ, xác minh bảng lịch sử migration trước: file role hook đã đổi từ timestamp trùng `20261105010000` sang `20261105010100`. Không chạy lại hook/schema theo phỏng đoán; đối chiếu function đang có và lịch sử SQL.
+3. Áp dụng đủ 26 migration theo thứ tự đến `20261229030000_study_filters.sql`. Khi nâng cấp database cũ, đối chiếu lịch sử trước vì file role hook đã đổi từ timestamp trùng `20261105010000` sang `20261105010100`. Kiểm tra các hàm và lịch sử SQL để tránh chạy lại. Bản mới cần đồng bộ biểu mẫu đăng ký và trigger ghi nhận điều khoản phiên bản `2026-12-29`. Bản frontend cũ thiếu trường đồng ý sẽ không đăng ký được sau migration.
 4. Auth: chỉ bật email/password; email confirmation bắt buộc; OTP dài 6 chữ số, hết hạn 600 giây. Cài nội dung `backend/supabase/templates/confirmation.html` vào Confirmation email template và `backend/supabase/templates/recovery.html` vào Reset password template (subject: `Mã đặt lại mật khẩu Student Dating`). Recovery gửi mã qua `resetPasswordForEmail`, xác minh bằng `verifyOtp` với `type: "recovery"`, rồi mới hiện form mật khẩu mới. Bật Custom Access Token hook trỏ `public.custom_access_token_hook`.
 5. Cấu hình SMTP thật trên Supabase Dashboard, rồi kiểm tra thư đến hộp thư sinh viên .edu.vn. Local dùng Mailpit chỉ chứng minh luồng local, không chứng minh khả năng giao thư SMTP thật.
 6. Đặt Auth Site URL bằng URL frontend HTTPS thực tế. Cho phép redirect chính xác `/login` và `/reset-password` trên domain đó.
@@ -43,7 +45,10 @@ Blueprint theo [Render YAML reference](https://render.com/docs/blueprint-spec); 
 
 - Dùng bốn tài khoản tổng hợp A/B/MODERATOR/ADMIN mới, A/B đã xác thực email `.edu.vn` nhưng hồ sơ BI_AN, không có match/chat/report. Truyền `PILOT_E2E_LIVE=1`, `PILOT_E2E_WEB_URL`, `PILOT_E2E_API_URL`, `PILOT_E2E_{A,B,MODERATOR,ADMIN}_{EMAIL,PASSWORD}` qua môi trường an toàn; chạy `npm exec -- playwright test --config=playwright.live.config.ts` từ `frontend`.
 - Bộ browser này thay đổi dữ liệu; không chạy trên tài khoản người tham gia thật. Không dùng fixture cũ có unread notification/report để chạy lại; tạo bộ dữ liệu nghiệm thu riêng mới.
-- Xác minh riêng SMTP: signup OTP đúng/sai/hết hạn/resend, password recovery, từ chối email không phải `.edu.vn`. Kiểm tra mobile, hai trình duyệt, mất/kết nối lại Socket.IO, refresh deep-link chat.
+- Thử gửi OTP và thư khôi phục tới hộp thư thử được phép. Kiểm tra mã đúng, sai, hết hạn, gửi lại và từ chối địa chỉ ngoài `.edu.vn`. Xác minh trên điện thoại, hai trình duyệt, kết nối lại Socket.IO và tải lại đường dẫn chat.
+- Đặt `PILOT_WEB_ORIGIN` đúng nguồn HTTPS của web. Kiểm tra từ một nguồn khác không được cấp quyền CORS. Chỉ đặt `HTTP_TRUSTED_PROXIES` sau khi xác minh dải IP của proxy và cách proxy đặt header. Kiểm tra hai máy qua proxy có hạn mức IP độc lập.
+- Kiểm tra đường dẫn hỗ trợ, nội dung điều khoản, quy tắc, yêu cầu xóa và khiếu nại với người phụ trách xử lý. Người bị khóa phải xem được lý do và thời hạn. Thử khôi phục riêng một ảnh.
+- Khi triển khai lại, kiểm tra yêu cầu đang xử lý hoàn tất trong thời gian chờ 25 giây và ứng dụng cũ thoát sạch sau SIGTERM.
 - Nghiệm thu nghiệp vụ: profile/ảnh chờ duyệt; reject giữ bản duyệt; không lộ identity; kiểm tra thông báo theo kịch bản dưới đây; hai lượt thích đối ứng tạo một chat; unmatch + hai likes mới dùng lại chat; block/unblock không tự rematch; hide chỉ ảnh hưởng một bên; report snapshot còn sau recall; claim/scope và revoke role; suspension tự hết hạn; 10 báo cáo và CSV.
 - Với hai hồ sơ đã công khai và chưa từng ghép, A thích B lần đầu khi B chưa phản hồi. B nhận đúng một `DUOC_THICH`. Thích lặp không tạo thêm thông báo. B thích lại hoặc bỏ qua thì thông báo chuyển sang đã đọc. Khi ghép thành công, cả hai nhận `GHEP_DOI` sau khi worker xử lý.
 - Nếu hồ sơ A chưa công khai, kiểm tra `heldUntilPublished=true`. Khi A được công khai, B đọc hộp thư để nhận thông báo nếu lượt thích vẫn đủ điều kiện. Lượt thích để kết nối lại sau khi hủy vẫn riêng tư.

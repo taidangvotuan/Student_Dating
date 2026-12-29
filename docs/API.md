@@ -9,6 +9,7 @@
 
 1. [Authentication](#authentication)
 2. [Error Format](#error-format)
+   - [API rate limits](#api-rate-limits)
 3. [Utility Endpoints](#utility-endpoints)
 4. [Profile Endpoints](#profile-endpoints)
 5. [Media Endpoints](#media-endpoints)
@@ -26,7 +27,9 @@ The backend **never** handles signup or login. All user authentication is manage
 
 ### Frontend Signup Flow
 
-Signup is open to any student email under a `.edu.vn` domain (for example `ten@gm.uit.edu.vn` or `ten@hcmut.edu.vn`). Students sign up with that email, `fullname` and `birthday` (`YYYY-MM-DD`, age 18+; the app shows and asks for every date as dd/mm/yyyy and sends ISO 8601), and confirm the six-digit signup OTP; the confirmed `.edu.vn` email is the student verification. There is no roster, MSSV step or admin approval. Use `GET /api/account/status` for verification/lifecycle/role, including deactivated users. Participant APIs and Socket.IO require current active membership. Faculty and cohort are self-declared profile fields the student can edit.
+Students aged 18+ register using a student address under a `.edu.vn` domain. Supabase signup metadata must include `fullname`, `birthday` in YYYY-MM-DD format, `terms_accepted: true` and `terms_version: "2026-12-29"`. Send the consent fields only after explicit acceptance. The signup trigger records the version and timestamp privately. Existing accounts retain their original history. Confirm the six-digit email OTP to verify the address. Faculty and cohort are self-declared.
+
+Participant APIs and Socket.IO require active membership. The account status and support endpoints below also serve suspended users. Configure the exact browser origin in `PILOT_WEB_ORIGIN` in production. Without a setting, development allows only HTTP localhost and 127.0.0.1 on port 5173.
 
 ### Authenticating API Requests
 
@@ -54,12 +57,13 @@ A staff account receives `403` with code `STAFF_NOT_ALLOWED`. Staff can still re
 
 ## Error Format
 
-All errors return a consistent JSON body:
+Domain errors use `status: "fail"` for 4xx responses and `status: "error"` for 5xx responses. Some also include a stable `code`. For example, an exhausted request quota returns HTTP 429.
 
 ```json
 {
-  "status": "error",
-  "message": "Human-readable description"
+  "status": "fail",
+  "error": "Too many requests. Please try again later.",
+  "code": "RATE_LIMITED"
 }
 ```
 
@@ -69,23 +73,42 @@ All errors return a consistent JSON body:
 | `401` | Missing, invalid, or expired JWT |
 | `403` | Authenticated but not authorized |
 | `404` | Resource not found |
+| `409` | Duplicate record or conflicting state |
 | `422` | Zod validation failure (request body schema error) |
+| `429` | Request quota reached. Wait for the number of seconds in `Retry-After`. |
 | `500` | Internal server error |
+| `503` | A required service is unavailable. `RATE_LIMIT_UNAVAILABLE` indicates that the shared counter could not be checked. |
 
-**Zod 422 errors** include a `details` array:
+**Zod 422 errors** include an `issues` array.
 
 ```json
 {
-  "status": "error",
-  "message": "Validation failed",
-  "details": [
+  "status": "fail",
+  "error": "Validation Error",
+  "issues": [
     {
-      "path": ["birthDate"],
-      "message": "Invalid date format, expected YYYY-MM-DD"
+      "path": "context.id",
+      "message": "A profile report must refer to the reported student."
     }
   ]
 }
 ```
+
+---
+
+## API rate limits
+
+API instances share counters in Redis. Each counter has a 60-second window starting with the first request. Rejected requests do not extend the window.
+
+| Scope | Limit per window |
+|-------|-----------------:|
+| Requests to `/api/*` per client IP, before body parsing or token verification | 600 |
+| Authenticated requests per verified account, including account lifecycle routes | 240 |
+| Submission attempts to `POST /api/reports` per verified account, including invalid bodies and duplicates | 5 |
+
+The limits apply together. A new access token for the same account shares the same quota. Health checks at `/health` and CORS preflight requests are excluded.
+
+By default the server uses the socket peer address and ignores `X-Forwarded-For`. For a deployment behind reverse proxies, set `HTTP_TRUSTED_PROXIES` to a comma-separated list of the proxy IPs or CIDRs. Each trusted hop must set or append its peer address to `X-Forwarded-For`. Express uses the first untrusted address when walking back from the socket. Without this configuration clients behind the same proxy share its IP quota.
 
 ---
 
@@ -165,7 +188,7 @@ Retrieve the authenticated user's profile. The response contains profile fields 
 
 ### `PATCH /api/profile`
 
-Update the authenticated user's own profile. All fields are optional. Bio/avatar submissions create immutable pending revisions for manual review. The approved revision remains public until a replacement is approved or staff hide its content. The response includes `displayName`, `phone`, `privacy`, trusted `identity`, `approvedRevision` and latest `pendingRevision` (which may be rejected). A revision's `avatarModerationHidden` field indicates that staff hid the associated image.
+All fields are optional. A changed display name, bio or avatar creates a pending review of the combined snapshot. The last approved content stays public unless moderated. The response includes `displayName`, `phone`, `privacy`, `approvedRevision` and the latest `pendingRevision` (possibly rejected). A revision's `avatarModerationHidden` indicates a hidden photo. The read-only `schoolDomain` comes from the confirmed email. Sharing the domain with other students requires `privacy.school=true` and never exposes the email address.
 
 **Request Body:**
 ```json
@@ -174,7 +197,7 @@ Update the authenticated user's own profile. All fields are optional. Bio/avatar
   "gender": "Nam",
   "bio": "Hello world",
   "avatarAssetId": null,
-  "privacy": { "age": true, "gender": true, "faculty": true, "cohort": true, "interests": true, "connectionGoal": true },
+  "privacy": { "age": true, "gender": true, "school": false, "faculty": true, "cohort": true, "interests": true, "connectionGoal": true },
   "connectionGoal": "Bạn bè",
   "visibility": "CON_HOAT_DONG"
 }
@@ -263,7 +286,7 @@ Upsert the authenticated user's search preferences.
 
 ---
 
-Discovery returns eligible, published profiles. The `verified` badge means the account's `.edu.vn` email is confirmed. The outgoing likes endpoint uses the same public profile projection and verification flag. Age, gender, faculty, cohort and selected interests are strict filters. Every selected interest must be public and active. Ranking counts shared public interests with stable student-ID tie-breaks. Hidden fields are null. Hidden ages participate only in the default 18–100 range.
+Discovery returns eligible, published profiles. The `verified` badge indicates a confirmed `.edu.vn` email. Like and skip lists use the same public projection. Only public faculty and cohort values can match filters. The server recognizes aliases such as CNTT for Công nghệ thông tin and K2022 for Khóa 2022. Custom values compare case- and accent-insensitively. A cohort number such as K17 does not imply the year 2017. Every selected interest must be visible and active. Shared public interests determine rank with student ID as a stable tie-break. Hidden ages match only the default 18–100 range.
 
 ### `GET /api/discovery/criteria`
 
@@ -853,9 +876,16 @@ All report endpoints require a valid Supabase access token. Creating a report is
 
 ### `POST /api/reports`
 
-`evidenceUrls` is optional and accepts up to five HTTPS URLs. For `MESSAGE` and `CONVERSATION` contexts, the context ID must belong to a conversation between the reporter and the reported student. A reported message must have been sent by the reported student.
+Creates a report about another student. Supply `reportedStudentId` and `reasonCategory`. The note, context and up to five HTTPS evidence URLs are optional.
 
-Creates a report ticket for another user. A report contains the reporter, reported student, reason, optional context, and up to five optional HTTPS evidence URLs. Duplicate active reports with the same reporter, target, and context are rejected.
+| Context type | Accepted `context.id` |
+|--------------|-----------------------|
+| `PROFILE` (default) | Omit the ID or use `reportedStudentId`. Both forms are stored as `{"type":"PROFILE"}`. |
+| `IMAGE` | UUID of the reported student's current published, visible avatar |
+| `MESSAGE` | UUID of a message from the reported student in a conversation with the reporter |
+| `CONVERSATION` | UUID of a conversation between the reporter and the reported student |
+
+Unknown types, extra context fields, mismatched profile IDs and missing content IDs return `422`. Missing or unrelated content returns `404`. An active report (`CHO_DUYET` or `DANG_XU_LY`) from the same reporter about the same target and context blocks a duplicate with `409`, even when the reason, note or evidence URLs change. Different verified messages or images can be reported separately. The [submission limit](#api-rate-limits) applies across all targets and contexts.
 
 **Request:**
 ```json
@@ -865,18 +895,13 @@ Creates a report ticket for another user. A report contains the reporter, report
   "reasonNote": "The reported content violates the community rules.",
   "context": {
     "type": "MESSAGE",
-    "id": "uuid",
-    "metadata": {
-      "conversationId": "uuid"
-    }
+    "id": "uuid"
   },
   "evidenceUrls": [
     "https://storage.example.com/evidence/screenshot.png"
   ]
 }
 ```
-
-`context.type` may be `PROFILE`, `MESSAGE`, `CONVERSATION`, `INTERACTION`, `MATCH`, or `OTHER`. `reasonNote` and context are optional; evidence URLs must use HTTPS.
 
 **Response `201`:**
 ```json
@@ -890,8 +915,7 @@ Creates a report ticket for another user. A report contains the reporter, report
     "reasonNote": "The reported content violates the community rules.",
     "context": {
       "type": "MESSAGE",
-      "id": "uuid",
-      "metadata": { "conversationId": "uuid" }
+      "id": "uuid"
     },
     "status": "CHO_DUYET",
     "createdAt": "2026-11-15T10:00:00.000Z",
@@ -955,7 +979,12 @@ All responses use `{status:"success",data:...}`. Role checks use the database, i
 
 | Endpoint | Behavior |
 | --- | --- |
-| `GET /api/account/status` | Confirmed session: `verified` (confirmed `.edu.vn` email), role, deactivation, eligibility to reactivate |
+| `GET /api/account/community-rules` | Public. Returns only `communityRules` for the signup and account screens. |
+| `GET /api/account/status` | Authenticated identity. Includes role, verification, lifecycle state, `restrictionReason` and `restrictionEndsAt` when recorded. |
+| `GET /api/account/requests` | Latest private request and response of each kind for the caller. |
+| `POST /api/account/requests` | Verified identity. Send `{kind:"APPEAL",message}` while suspended or banned, or `{kind:"DELETION",confirm:true}` to request deletion. Only one open request per kind is allowed. |
+| `GET /api/account/requests/queue?offset=0` | ADMIN. Up to 20 open requests excluding the caller's own. |
+| `POST /api/account/requests/:id/respond` | ADMIN. Send `{response}` to close the request with an audited reply. This neither deletes the account nor revokes sanctions. |
 | `POST /api/account/deactivate` | Hide from eligibility and disconnect sockets; preserve history |
 | `POST /api/account/reactivate` | Empty body; password reauthentication within five minutes verified against JWT AMR and Auth; sanctions cannot be bypassed |
 | `GET /api/interactions/blocks` | `{items:[{id,fullName,blockedAt}],nextCursor}`; own blocks only |
@@ -972,12 +1001,15 @@ All responses use `{status:"success",data:...}`. Role checks use the database, i
 | `GET /api/admin/accounts` | Admin-only account list. Emails are masked (`a***@gm.uit.edu.vn`) and no names are returned. Only `limit` and `offset` are accepted; an `email` in the URL returns 422. Role changes via `PUT /:id/role {role,reason}` |
 | `POST /api/admin/accounts/lookup` | Admin-only lookup of one account by `{email}` (whole address, shown in full in the result) or `{id}` (account ID, for example from a report; the email stays masked). Returns the list shape, empty when nothing matches. Every lookup writes an `ACCOUNT_LOOKUP` audit row with the admin, the time, the account ID found (null when none) and `by: email\|id`, never the address |
 | `POST /api/admin/accounts/:id/restore` | Revoke active sanctions with audit; self-deactivation remains separate |
-| `POST /api/admin/accounts/:id/restore-profile` | Remove moderation hide with reason/audit |
+| `POST /api/admin/accounts/:id/restore-profile` | Restore the profile only. Individual photos keep their own moderation state. |
+| `POST /api/admin/accounts/:id/restore-image` | Send `{assetId,reason}` for one finalized hidden photo of this account. The action is audited. Admins cannot restore their own content. |
 | `GET/POST/PATCH /api/admin/interests` | Catalog CRUD/activation; groups via `/interest-groups` |
 | `GET/PUT /api/admin/settings` | Versioned community rules and AI moderation settings |
-| `GET/POST /api/admin/semesters` | Semester dates; end must follow start |
+| `GET/POST /api/admin/semesters` | Semester dates. The end date must follow the start. |
 | `POST /api/admin/reports/:id/assign` / `POST /api/admin/profiles/:id/assign` | Explicit reviewer assignment `{reviewerId,reason}` |
 | `GET /api/admin/analytics` / `GET /api/admin/analytics/export` | Ten reports; CSV safe against formula injection |
+
+Duplicate names return HTTP 409 with `INTEREST_NAME_TAKEN`, `INTEREST_GROUP_NAME_TAKEN` or `SEMESTER_NAME_TAKEN` so clients can localize the error.
 
 Discovery criteria also accept `preferredCohort` and `interestIds` (max20 unique UUIDs). Chat detail includes the caller's `lastReadMessageId` and the peer's `otherLastReadAt` and `otherLastReadMessageId`. Both peer fields are null when communication is inactive. All public names come from the public projection, never the legal name. New messages or reconnection reveal hidden conversations. Read receipts, sends and recalls cannot notify an inactive/blocked relationship.
 

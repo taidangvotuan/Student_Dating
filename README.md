@@ -14,15 +14,19 @@ npm.cmd run dev
 
 Open **http://127.0.0.1:5173** and select **Trải nghiệm demo**. Use `npm` instead of `npm.cmd` on macOS/Linux. See the [frontend guide](frontend/README.md) for the complete demo flow, feature branches, checks and backend integration boundaries.
 
-## UIT pilot
+## Student Dating pilot
 
 Use the [pilot runbook](docs/pilot-uit.md) to prepare staging and complete the release checks. To try the admin and moderation screens locally, see [Local demo accounts](#local-demo-accounts-admin-moderator-students).
 
-Signup requires a student email under `.edu.vn`, age 18+ and email OTP confirmation. A first unanswered like from a published profile can create `DUOC_THICH`. A held like can surface on a later inbox read after publication. Reconnect likes stay private. The worker creates `GHEP_DOI` only on a new or restored match.
+Signup requires a student email under `.edu.vn`, age 18+, acceptance of the current terms and email OTP confirmation. Community rules are available during signup and from the account page. Set `VITE_PILOT_SUPPORT_URL` before building the frontend to display the support link. Appeals and deletion requests also work in the app without an external link.
+
+Students can choose whether to share their verified school email domain. Their complete email stays private from other students. Display names, bios and photos go through moderation together.
+
+A first unanswered like from a published profile can create `DUOC_THICH`. A held like can surface on a later inbox read after publication. Reconnect likes stay private. The worker creates `GHEP_DOI` only on a new or restored match.
 
 ## Backend
 
-The [acceptance record](docs/implementation-acceptance.md) covers 233 backend test cases, including 13 domain and service tests. It separates the sandbox socket restriction from application failures.
+See the [local test results](docs/implementation-acceptance.md), [remaining staging checks](docs/staging-runbook.md) and [main branch rules](.github/rulesets/README.md).
 
 Student Dating is a backend application for a student-focused dating platform.
 
@@ -46,11 +50,15 @@ Prerequisites: Node.js 22+, npm, and configured Supabase, PostgreSQL, and Redis 
    npm install
    ```
 
-2. Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, `DIRECT_DATABASE_URL`, and `REDIS_URL` in `.env`. Redis is required for the Socket.IO Redis adapter; the application does not start without it. Use credentials for your own Supabase project; never commit `.env` or expose the service role key to clients.
+2. Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, `DIRECT_DATABASE_URL`, and `REDIS_URL` in `.env`. Use credentials for your own Supabase project. Never commit `.env` or expose the service role key to clients.
 
-   AI moderation of profile photos and bios uses `AI_MODERATION_PROVIDER`:
+   Redis must be reachable at startup for Socket.IO and [shared API rate limits](docs/API.md#api-rate-limits). The limits per 60 seconds are 600 requests per IP, 240 per verified account and 5 report submissions per account. For direct connections, leave `HTTP_TRUSTED_PROXIES` unset. Behind a reverse proxy, list only trusted proxy IPs or CIDRs in this setting so clients can have separate IP quotas.
+
+   Set `PILOT_WEB_ORIGIN` to the frontend origin without a path. Production requires this setting. Development defaults to localhost and 127.0.0.1 on port 5173. The HTTP server and Socket.IO enforce the same browser origin policy.
+
+   Choose the provider for display name, photo and bio moderation with `AI_MODERATION_PROVIDER`.
    - `mock` (default): flags keywords for moderators and never approves or rejects a profile by itself.
-   - `gemini`: requires `GEMINI_API_KEY` (optional `GEMINI_MODEL`) and sends profile photos and bios to Google for analysis, so tell pilot users before you enable it.
+   - `gemini` requires `GEMINI_API_KEY` and supports `GEMINI_MODEL`. Tell pilot users before enabling the transfer of display names, photos and bios to Google for analysis.
    - `self-hosted`: requires `SELF_HOSTED_AI_URL` for an OpenAI-compatible endpoint (optional `SELF_HOSTED_AI_MODEL`, `SELF_HOSTED_AI_API_KEY`).
 
    The server refuses to start when the selected provider is missing its key or URL.
@@ -70,7 +78,7 @@ The server runs at `http://localhost:3000`. For production, run `npm run build` 
 
 ## Database migrations (Supabase)
 
-The 23 SQL migrations in `backend/supabase/migrations`, through `20261218000100_open_edu_signup_privacy.sql`, define the database schema. They run in filename (timestamp) order. Do not use `npm run db:push` or `npm run prisma:migrate` on a shared database: Prisma would try to manage a schema it does not own.
+The 26 SQL migrations in `backend/supabase/migrations`, through `20261229030000_study_filters.sql`, define the database schema. Apply them in timestamp order. Avoid `npm run db:push` and `npm run prisma:migrate` on shared databases because the schema is managed by Supabase migrations.
 
 Run all commands from `backend/`. The Supabase CLI runs through `npx` (use `npx.cmd` in Windows PowerShell). The local stack needs Docker Desktop.
 
@@ -134,7 +142,7 @@ These accounts exist only in your local Supabase stack. The seed script refuses 
    node test/fixtures/seed-demo-data.mjs
    ```
 
-   The script adds 24 fictional UIT students. Each has a generated avatar, bio and interests. It also adds the interest catalog, two semesters, 11 matches with chats, one-way likes, a block, and notifications. For staff it adds 3 reports, 4 profile revisions waiting for review and 2 identity correction requests. It also makes A and B visible, with three matches for A and two for B. The script refuses to run twice; to start over, run `npx supabase@3 db reset` and both scripts again. After this step the live Playwright suite fails, because it expects A and B to start hidden with no matches; reset the database before you run it.
+   The script adds 24 fictional UIT students with generated avatars, bios and interests. It creates a catalog, two semesters, 11 matches with chats, one-way likes, a block, notifications, reports and pending profile reviews. It also makes A and B visible. Run the live Playwright suite on a separate clean fixture where the two students still have hidden profiles.
 
    Every sample student signs in with the password `Demo-UIT-2026`, using the email `demo.<key>@gm.uit.edu.vn`, for example `demo.ngocanh@gm.uit.edu.vn`. The keys are in [seed-demo-data.mjs](backend/test/fixtures/seed-demo-data.mjs). Some students show special states:
 

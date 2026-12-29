@@ -1,10 +1,10 @@
-# UIT closed pilot
+# Student Dating pilot
 
-[Staging runbook](staging-runbook.md) · [SE100 OOAD](se100/README.md) · [233 backend test cases and execution limits](implementation-acceptance.md).
+[Staging runbook](staging-runbook.md) · [SE100 OOAD](se100/README.md) · [Local acceptance and pending staging checks](implementation-acceptance.md).
 
 ## Bring up staging
 
-1. Provision a separate Supabase project and Redis instance. Apply all 23 checked-in Supabase migrations to an empty database. For an existing database, compare its recorded versions and schema with the repository first. Rehearse any reconciliation on a disposable copy. The Supabase migrations own the schema.
+1. Provision a separate Supabase project and Redis instance. Apply all 26 checked-in Supabase migrations to an empty database. For an existing database, compare its recorded versions and schema with the repository first. Rehearse reconciliation on a disposable copy.
 2. Enable email confirmation in Supabase Auth, set the frontend origin and allowlist its full `/login` confirmation redirect, and enable the Custom Access Token hook defined in the migrations. Use email/password authentication for pilot signup. Keep the service-role key and DB URLs in backend deployment secrets.
 3. Supply the values in the backend and frontend env examples. Set the backend `PILOT_WEB_ORIGIN` to the exact staging frontend origin. Set frontend `VITE_APP_MODE=pilot` and `VITE_PILOT_SUPPORT_URL` to the staffed support channel. Configure frontend hosting with a fallback to `index.html` for client routes such as `/login` and `/chat/*`. Start the backend and verify `/health`, both dependency status routes, and Socket.IO from the staging frontend.
 4. Run the frontend and backend CI jobs. The Render staging hook is opt-in through repository variable `PILOT_STAGING_AUTO_DEPLOY` and secret `RENDER_STAGING_DEPLOY_HOOK_URL`. Verify the hook targets staging before enabling it. For local DB checks, run `supabase start` from the backend directory, then run the SQL suites against that disposable stack with `psql -v ON_ERROR_STOP=1 -f supabase/tests/<suite>.sql`. Use synthetic test identities and clear them before onboarding actual participants.
@@ -13,7 +13,9 @@
 
 ## Signup and eligibility
 
-Signup is always open to any student email under a `.edu.vn` domain. The database trigger `public.validate_auth_user_signup` rejects other domains, missing names and students under 18. Students confirm the six-digit email OTP; the confirmed `.edu.vn` email is the verification, and there is no roster, MSSV step or admin approval. Since migration `20261218000100_open_edu_signup_privacy.sql`, the legacy roster, identity and invitation tables are no longer read. Admins never see a list of participants' names: the account list masks emails unless an admin searches one exact address.
+Students aged 18 or older with an email under `.edu.vn` can join without a roster, student ID or staff approval. Signups require a name, birthday and explicit acceptance of the current terms. Supabase verifies the email with a six-digit OTP. The administrative account list masks addresses and omits student names. A lookup of one exact address is audited.
+
+Before rollout, publish the community rules, review the terms and nominate a person to answer appeals and deletion requests. Verify the link in `VITE_PILOT_SUPPORT_URL` on a signed-out browser and on a suspended account. Check the request queue separately from the account restoration action.
 
 Student eligibility requires a confirmed `.edu.vn` email, age 18+ and an account that is not deactivated. Deactivation, suspension and a permanent ban revoke access to dating APIs. App roles live in `public.user_roles`. Moderators and admins only oversee the pilot: they see the moderation, admin and settings pages, never discovery, likes, chat or a dating profile, and the API answers their dating requests with `403 STAFF_NOT_ALLOWED`. A staff member who also wants to take part needs a separate student account. Seed the first staging admin from an eligible, confirmed test account using authorized database access. Subsequent admins can use the role API.
 
