@@ -46,9 +46,7 @@ export function OtpResendButton({
       disabled={busy || seconds > 0}
       onClick={onClick}
     >
-      {seconds > 0
-        ? t("auth.resendAfter", { seconds })
-        : t("auth.resendCode")}
+      {seconds > 0 ? t("auth.resendAfter", { seconds }) : t("auth.resendCode")}
     </Button>
   );
 }

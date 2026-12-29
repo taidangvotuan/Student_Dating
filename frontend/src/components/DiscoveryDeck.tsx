@@ -258,7 +258,10 @@ export default function DiscoveryDeck({
             </div>
             {bio && <p className="swipe-bio">{bio}</p>}
             {interests.length > 0 && (
-              <ul className="swipe-interests" aria-label={t("common.interests")}>
+              <ul
+                className="swipe-interests"
+                aria-label={t("common.interests")}
+              >
                 {interests.slice(0, 4).map((item) => (
                   <li key={item}>{item}</li>
                 ))}

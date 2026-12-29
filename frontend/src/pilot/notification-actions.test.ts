@@ -44,9 +44,7 @@ describe("notificationDestination", () => {
     const parsed = notificationsResponse.parse({
       status: "success",
       data: {
-        items: [
-          item({ type: "DUOC_THICH", references: { actorId: "liker" } }),
-        ],
+        items: [item({ type: "DUOC_THICH", references: { actorId: "liker" } })],
         unreadCount: 1,
       },
     });

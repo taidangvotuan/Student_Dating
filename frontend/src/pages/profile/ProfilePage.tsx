@@ -198,7 +198,9 @@ export default function ProfilePage() {
         >
           <section style={{ display: "grid", gap: "18px" }}>
             <div>
-              <h2 className="folio-subhead">{t("profile.demoPersonalHeading")}</h2>
+              <h2 className="folio-subhead">
+                {t("profile.demoPersonalHeading")}
+              </h2>
               <p
                 className="muted"
                 style={{ margin: "4px 0 0", fontSize: "13px" }}
@@ -373,7 +375,9 @@ export default function ProfilePage() {
           </section>
 
           <section style={sectionStyle}>
-            <h2 className="folio-subhead">{t("profile.demoMatchingHeading")}</h2>
+            <h2 className="folio-subhead">
+              {t("profile.demoMatchingHeading")}
+            </h2>
             <SelectField
               label={t("common.connectionGoal")}
               value={draft.connectionGoal}
@@ -557,7 +561,11 @@ export default function ProfilePage() {
                 “{draft.bio.trim()}”
               </p>
             )}
-            <Tags items={draft.interests.map((item) => translateInterest(item, locale))} />
+            <Tags
+              items={draft.interests.map((item) =>
+                translateInterest(item, locale),
+              )}
+            />
             {draft.connectionGoal && (
               <p
                 style={{

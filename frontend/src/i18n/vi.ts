@@ -294,7 +294,8 @@ export const vi = {
   "account.blockedDesc":
     "Những người bạn đã chặn sẽ không thể nhắn tin hoặc thấy hồ sơ của bạn.",
   "account.blockedEmpty": "Bạn chưa chặn ai.",
-  "account.unblockedNotice": "Đã bỏ chặn. Hai bên cần thích lại nhau để kết nối.",
+  "account.unblockedNotice":
+    "Đã bỏ chặn. Hai bên cần thích lại nhau để kết nối.",
 
   // Discovery & Deck
   "discovery.title": "Khám phá",
@@ -318,7 +319,8 @@ export const vi = {
   "discovery.avatarAlt": "Ảnh đại diện {name}",
   "discovery.portraitAlt": "Ảnh chân dung {name}",
   "discovery.emptyTitle": "Bạn đã xem hết hồ sơ phù hợp",
-  "discovery.emptyDesc": "Mở rộng độ tuổi hoặc khoa để xem thêm sinh viên khác.",
+  "discovery.emptyDesc":
+    "Mở rộng độ tuổi hoặc khoa để xem thêm sinh viên khác.",
   "discovery.adjustFilters": "Điều chỉnh bộ lọc",
   "discovery.viewProfile": "Xem hồ sơ",
   "discovery.profileTitle": "Hồ sơ {name}",
@@ -356,7 +358,8 @@ export const vi = {
   // Likes
   "likes.title": "Lượt thích",
   "likes.titleDemo": "Đã thích",
-  "likes.subtitle": "Theo dõi những người bạn đã thích, đã bỏ qua hoặc đã ghép đôi.",
+  "likes.subtitle":
+    "Theo dõi những người bạn đã thích, đã bỏ qua hoặc đã ghép đôi.",
   "likes.tabReceived": "Đã thích bạn",
   "likes.tabSent": "Đã gửi",
   "likes.tabSkipped": "Đã bỏ qua",
@@ -452,7 +455,8 @@ export const vi = {
   "notifications.menuEmpty": "Chưa có thông báo mới.",
   "notifications.menuError": "Không tải được thông báo.",
   "notifications.demoMatchTitle": "{name} đã ghép đôi với bạn",
-  "notifications.demoMatchBody": "Hai bạn đã thích nhau. Nhấn để bắt đầu trò chuyện.",
+  "notifications.demoMatchBody":
+    "Hai bạn đã thích nhau. Nhấn để bắt đầu trò chuyện.",
   "notifications.likeReplyLabel": "Phản hồi lượt thích của {name}",
   "notifications.answered": "Đã phản hồi",
   "notifications.loadingMore": "Đang tải thêm…",
@@ -477,7 +481,8 @@ export const vi = {
   "profile.facultyPlaceholder": "Ví dụ: Khoa học máy tính",
   "profile.cohortPlaceholder": "Ví dụ: 2024",
   "profile.goalPlaceholder": "Bạn bè, tìm hiểu nghiêm túc…",
-  "profile.bioPlaceholder": "Kể đôi điều về bạn, sở thích hoặc cuối tuần lý tưởng…",
+  "profile.bioPlaceholder":
+    "Kể đôi điều về bạn, sở thích hoặc cuối tuần lý tưởng…",
   "profile.interestsSection": "Sở thích",
   "profile.interestsCount": "Đã chọn {count}",
   "profile.selectInterestsLegend": "Chọn sở thích",
@@ -584,7 +589,8 @@ export const vi = {
 
   // Admin
   "admin.title": "Quản trị",
-  "admin.subtitle": "Theo dõi số liệu hệ thống, tài khoản và nhật ký hoạt động.",
+  "admin.subtitle":
+    "Theo dõi số liệu hệ thống, tài khoản và nhật ký hoạt động.",
   "admin.tabOverview": "Tổng quan",
   "admin.tabUsers": "Tài khoản",
   "admin.tabAudit": "Nhật ký",
@@ -701,8 +707,7 @@ export const vi = {
   "likes.willAppearAgain": "{name} sẽ xuất hiện lại trong Khám phá.",
   "likes.undoneBackToList": "Đã hoàn tác. {name} đã trở lại danh sách.",
   "likes.listEndTitle": "Bạn đã xem hết danh sách",
-  "likes.listEndDesc":
-    "Quay về đầu danh sách để xem lại các hồ sơ trước đó.",
+  "likes.listEndDesc": "Quay về đầu danh sách để xem lại các hồ sơ trước đó.",
 
   "notifications.emptyExactTitle": "Chưa có thông báo",
   "notifications.emptyExactDesc":

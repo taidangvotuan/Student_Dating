@@ -273,7 +273,11 @@ export function Modal({
     >
       <header className="modal-header">
         <h2 id={id}>{title}</h2>
-        <Button variant="ghost" aria-label={t("common.closeDialog")} onClick={onClose}>
+        <Button
+          variant="ghost"
+          aria-label={t("common.closeDialog")}
+          onClick={onClose}
+        >
           <X size={18} aria-hidden="true" />
         </Button>
       </header>

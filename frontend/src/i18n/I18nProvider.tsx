@@ -33,9 +33,7 @@ export function formatLocaleNumber(value: number, locale: Locale): string {
   return value.toLocaleString(locale === "en" ? "en-US" : "vi-VN");
 }
 
-export function readStoredLocale(
-  storage?: Pick<Storage, "getItem">,
-): Locale {
+export function readStoredLocale(storage?: Pick<Storage, "getItem">): Locale {
   try {
     const store =
       storage ??

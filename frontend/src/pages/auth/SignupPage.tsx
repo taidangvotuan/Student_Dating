@@ -94,7 +94,9 @@ export default function SignupPage() {
         {pending ? (
           <>
             <p>{t("auth.verifyEmailDesc", { email: address })}</p>
-            <p className="muted">Demo OTP: <strong>{DEMO_OTP}</strong></p>
+            <p className="muted">
+              Demo OTP: <strong>{DEMO_OTP}</strong>
+            </p>
             <Field
               label={`${t("common.studentEmail")} (.edu.vn)`}
               type="email"

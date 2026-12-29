@@ -63,6 +63,5 @@ export function signupError(
   if (dateError) return dateError;
   if (values.fullName.trim().length < 2)
     return translate(locale, "error.fullNameMin");
-  if (values.password.length < 8)
-    return translate(locale, "error.passwordMin");
+  if (values.password.length < 8) return translate(locale, "error.passwordMin");
 }

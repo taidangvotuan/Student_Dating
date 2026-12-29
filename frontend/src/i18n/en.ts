@@ -136,8 +136,7 @@ export const en: Record<MessageKey, string> = {
 
   // Coastal Welcome & Scene
   "coastal.sceneAria": "Illustration of students connecting by the coast",
-  "coastal.posterAlt":
-    "Meadow and lighthouse on a coastal cliff at sunset",
+  "coastal.posterAlt": "Meadow and lighthouse on a coastal cliff at sunset",
   "coastal.sceneLabel": "A LITTLE SERENDIPITY",
   "coastal.cardStudentProfile": "STUDENT PROFILE",
   "coastal.cardNameAge": "Khánh Linh, 21",
@@ -227,7 +226,8 @@ export const en: Record<MessageKey, string> = {
   "auth.sendRecoveryCode": "Send recovery code",
   "auth.recoverySent":
     "If that email is registered, a recovery code has been sent to your inbox.",
-  "auth.samePassword": "Your new password must be different from your current one.",
+  "auth.samePassword":
+    "Your new password must be different from your current one.",
   "auth.weakPassword":
     "Password is too weak. Use a longer password with letters, numbers, and symbols.",
   "auth.codeValidSetNew": "Code verified. Please set a new password.",
@@ -318,7 +318,8 @@ export const en: Record<MessageKey, string> = {
   "discovery.avatarAlt": "{name}'s avatar",
   "discovery.portraitAlt": "{name}'s portrait",
   "discovery.emptyTitle": "You've seen everyone who matches",
-  "discovery.emptyDesc": "Expand your age or faculty filters to see more students.",
+  "discovery.emptyDesc":
+    "Expand your age or faculty filters to see more students.",
   "discovery.adjustFilters": "Adjust filters",
   "discovery.viewProfile": "View profile",
   "discovery.profileTitle": "{name}'s profile",
@@ -363,7 +364,8 @@ export const en: Record<MessageKey, string> = {
   "likes.tabSkipped": "Skipped",
   "likes.tabMatched": "Matched",
   "likes.emptyReceivedTitle": "No new likes yet",
-  "likes.emptyReceivedDesc": "When someone likes your profile, they'll appear here.",
+  "likes.emptyReceivedDesc":
+    "When someone likes your profile, they'll appear here.",
   "likes.emptySentTitle": "You haven't liked anyone yet",
   "likes.emptySentDesc": "Head to Discover to send your first like.",
   "likes.emptySkippedTitle": "No skipped profiles",
@@ -389,7 +391,8 @@ export const en: Record<MessageKey, string> = {
   "chat.searchPlaceholder": "Search conversations…",
   "chat.searchLabel": "Search by name",
   "chat.noConversationsTitle": "No conversations yet",
-  "chat.noConversationsDesc": "Match with someone in Discover to start chatting.",
+  "chat.noConversationsDesc":
+    "Match with someone in Discover to start chatting.",
   "chat.noMatchesSearch": "No matching conversations found.",
   "chat.selectConversationTitle": "Select a conversation",
   "chat.selectConversationDesc":
@@ -451,7 +454,8 @@ export const en: Record<MessageKey, string> = {
   "notifications.menuEmpty": "No new notifications.",
   "notifications.menuError": "Could not load notifications.",
   "notifications.demoMatchTitle": "You matched with {name}",
-  "notifications.demoMatchBody": "You both liked each other. Tap to start chatting.",
+  "notifications.demoMatchBody":
+    "You both liked each other. Tap to start chatting.",
   "notifications.likeReplyLabel": "Respond to {name}'s like",
   "notifications.answered": "Responded",
   "notifications.loadingMore": "Loading more…",
@@ -466,8 +470,10 @@ export const en: Record<MessageKey, string> = {
   "profile.avatarLabel": "Profile photo",
   "profile.uploadAvatar": "Choose new photo",
   "profile.uploadingAvatar": "Uploading photo…",
-  "profile.avatarUploaded": "Photo uploaded. Save changes to submit for review.",
-  "profile.avatarInvalid": "Please choose a JPEG, PNG, or WebP image under 5MB.",
+  "profile.avatarUploaded":
+    "Photo uploaded. Save changes to submit for review.",
+  "profile.avatarInvalid":
+    "Please choose a JPEG, PNG, or WebP image under 5MB.",
   "profile.avatarUploadError": "Could not upload photo. Please try again.",
   "profile.avatarHiddenNotice":
     "Your profile photo is currently hidden by a moderator.",
@@ -525,7 +531,8 @@ export const en: Record<MessageKey, string> = {
   "report.submitting": "Submitting…",
 
   // Demo controls & provider
-  "demo.recoveredNotice": "Saved demo data was invalid. Started a fresh session.",
+  "demo.recoveredNotice":
+    "Saved demo data was invalid. Started a fresh session.",
   "demo.storageWarning":
     "Browser storage is disabled. Progress is kept for this session only.",
   "demo.controlsAria": "Demo session",
@@ -537,7 +544,8 @@ export const en: Record<MessageKey, string> = {
 
   // Moderation
   "mod.title": "Moderation",
-  "mod.subtitle": "Review user reports and profile revisions awaiting approval.",
+  "mod.subtitle":
+    "Review user reports and profile revisions awaiting approval.",
   "mod.tabReports": "Reports",
   "mod.tabRevisions": "Profile reviews",
   "mod.tabMedia": "Photos",
@@ -678,7 +686,8 @@ export const en: Record<MessageKey, string> = {
   "discovery.reportPhoto": "Report photo",
   "discovery.aboutPerson": "About {name}",
   "discovery.howMatchingWorks": "How matching works",
-  "discovery.remainingCount": "{remaining} matching profiles left in this batch.",
+  "discovery.remainingCount":
+    "{remaining} matching profiles left in this batch.",
   "discovery.likedPerson":
     "You liked {name}. If they like you back, you'll match and can start chatting right away.",
   "discovery.likedPersonHeld": "You liked {name}. {hint}",
@@ -768,8 +777,7 @@ export const en: Record<MessageKey, string> = {
     "Browse Discover to meet fellow students on the same wavelength.",
   "demo.openConversation": "Open conversation",
   "demo.likesSentDesc": "People you've sent a like to.",
-  "demo.likesEmptyDesc":
-    "Profiles you like in Discover will be saved here.",
+  "demo.likesEmptyDesc": "Profiles you like in Discover will be saved here.",
 
   // Remaining Moderation strings
   "mod.evidenceAria": "Evidence at the time of reporting",
@@ -964,7 +972,8 @@ export const en: Record<MessageKey, string> = {
     "Could not verify your session. Please sign in again.",
   "auth.signInAgainError": "Please sign in again.",
   "auth.sessionExpiredError": "Your session has expired. Please sign in again.",
-  "admin.downloadReportError": "Could not download the report. Please try again.",
+  "admin.downloadReportError":
+    "Could not download the report. Please try again.",
 
   // Remaining Demo ProfilePage strings
   "profile.demoNameMinError": "Please enter a name with at least 2 characters.",
@@ -1004,8 +1013,7 @@ export const en: Record<MessageKey, string> = {
   "chat.demoNotFoundTitle": "Conversation not found",
   "chat.demoSelectTitle": "Select a conversation",
   "chat.demoNotFoundDesc": "This conversation is not in the current session.",
-  "chat.demoSelectDesc":
-    "Choose someone on the left to start chatting.",
+  "chat.demoSelectDesc": "Choose someone on the left to start chatting.",
   "chat.demoBackToList": "Back to list",
   "chat.demoSendFallbackError": "Could not send message.",
   "chat.demoThreadAria": "Conversation with {name}",
@@ -1019,6 +1027,5 @@ export const en: Record<MessageKey, string> = {
   "chat.demoBlockAction": "Block",
   "chat.demoClosedBanner":
     "This conversation is closed. You both need to like each other again to message.",
-  "chat.demoFirstHello":
-    "Send your first message to {name} when you're ready.",
+  "chat.demoFirstHello": "Send your first message to {name} when you're ready.",
 };

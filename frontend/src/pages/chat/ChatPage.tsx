@@ -244,9 +244,7 @@ export default function ChatPage() {
                   variant="ghost"
                   onClick={() => setShowHidden((current) => !current)}
                 >
-                  {showHidden
-                    ? t("chat.visibleChats")
-                    : t("chat.hiddenChats")}
+                  {showHidden ? t("chat.visibleChats") : t("chat.hiddenChats")}
                 </Button>
               )}
               {visibleConversations.length > 1 && (
@@ -347,8 +345,8 @@ export default function ChatPage() {
                             <span
                               className="badge"
                               aria-label={t("nav.unreadCount", {
-                              count: item.unreadCount,
-                            })}
+                                count: item.unreadCount,
+                              })}
                             >
                               {item.unreadCount}
                             </span>

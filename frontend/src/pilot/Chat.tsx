@@ -258,9 +258,7 @@ function Thread({ conversation }: { conversation: Conversation }) {
     try {
       body = validateMessageBody(draft);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : t("chat.invalidMessage"),
-      );
+      setError(err instanceof Error ? err.message : t("chat.invalidMessage"));
       return;
     }
     setBusy(true);
@@ -670,7 +668,9 @@ function Thread({ conversation }: { conversation: Conversation }) {
                           color: "var(--ink-soft)",
                         }}
                       >
-                        {mine ? t("chat.recallMessage") : t("chat.reportMessage")}
+                        {mine
+                          ? t("chat.recallMessage")
+                          : t("chat.reportMessage")}
                       </Button>
                     )}
                   </div>
@@ -944,10 +944,7 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
       <div
         className={`chat-layout pilot-editorial-chat ${conversationId ? "has-selection" : ""}`}
       >
-        <section
-          className="conversation-list"
-          aria-label={t("chat.listAria")}
-        >
+        <section className="conversation-list" aria-label={t("chat.listAria")}>
           <div className="conversation-list-top">
             <h2
               style={{
@@ -970,9 +967,7 @@ export function Chat({ conversations }: { conversations: Conversation[] }) {
                   : t("chat.noConversationsTitle")
               }
               description={
-                hidden
-                  ? t("chat.noHiddenDesc")
-                  : t("chat.noConversationsDesc")
+                hidden ? t("chat.noHiddenDesc") : t("chat.noConversationsDesc")
               }
             />
           )}

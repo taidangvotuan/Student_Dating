@@ -50,7 +50,9 @@ export default function ChatThread({
       setError("");
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : t("chat.demoSendFallbackError"),
+        cause instanceof Error
+          ? cause.message
+          : t("chat.demoSendFallbackError"),
       );
     }
   }
@@ -380,7 +382,9 @@ export default function ChatThread({
             rows={1}
             disabled={!conversation.active}
             placeholder={
-              conversation.active ? t("chat.messagePlaceholder") : t("chat.inactive")
+              conversation.active
+                ? t("chat.messagePlaceholder")
+                : t("chat.inactive")
             }
             onKeyDown={(event) => {
               if (
