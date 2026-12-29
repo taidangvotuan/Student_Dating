@@ -1,0 +1,91 @@
+@startuml
+title Mô hình miền Student Dating
+left to right direction
+hide circle
+hide methods
+skinparam shadowing false
+class "Sinh viên" as SinhVien {
+    Trạng thái tài khoản
+    Ngày tham gia
+}
+class "Hồ sơ" as HoSo {
+    Tên hiển thị
+    Ngày sinh
+    Quyền riêng tư
+    Mức hiển thị
+}
+class "Sở thích" as SoThich {
+    Tên
+    Đang hoạt động
+}
+class "Phiên bản hồ sơ" as BanSua {
+    Tiểu sử
+    Ảnh đại diện
+    Trạng thái duyệt
+}
+class "Tiêu chí tìm kiếm" as TieuChi {
+    Khoảng tuổi
+    Khoa
+    Khóa học
+}
+class "Tương tác" as TuongTac {
+    Thích hoặc bỏ qua
+    Thời điểm
+}
+class "Lệnh chặn" as Chan {
+    Thời điểm
+}
+class "Cặp ghép" as CapGhep {
+    Trạng thái
+    Ngày kết nối
+}
+class "Cuộc trò chuyện" as CuocTroChuyen {
+    Trạng thái
+}
+class "Tin nhắn" as TinNhan {
+    Nội dung
+    Thời điểm gửi
+    Trạng thái
+}
+class "Báo cáo" as BaoCao {
+    Lý do
+    Ngữ cảnh
+    Trạng thái
+}
+class "Bằng chứng" as BangChung {
+    Đường dẫn
+    Thứ tự
+}
+class "Quyết định xử lý" as QuyetDinh {
+    Biện pháp
+    Lý do
+    Thời điểm
+}
+class "Nhân sự" as NhanSu {
+    Vai trò
+}
+class "Thông báo" as ThongBao {
+    Loại
+    Thời điểm
+}
+SinhVien "1" --> "0..1" HoSo : sở hữu
+HoSo "0..*" --> "0..*" SoThich : chọn
+HoSo "1" --> "0..*" BanSua : có
+HoSo "1" --> "0..1" TieuChi : đặt
+NhanSu "0..1" --> "0..*" BanSua : phụ trách
+HoSo "1" --> "0..*" TuongTac : khởi tạo
+TuongTac "0..*" --> "1" HoSo : hướng tới
+HoSo "1" --> "0..*" Chan : tạo
+Chan "0..*" --> "1" HoSo : ngăn tiếp xúc với
+HoSo "2" --> "0..*" CapGhep : tham gia
+CapGhep "1" --> "0..1" CuocTroChuyen : mở
+CuocTroChuyen "1" --> "0..*" TinNhan : chứa
+SinhVien "1" --> "0..*" TinNhan : gửi
+SinhVien "1" --> "0..*" BaoCao : lập
+BaoCao "0..*" --> "1" SinhVien : phản ánh
+BaoCao "1" --> "0..5" BangChung : đính kèm
+NhanSu "0..1" --> "0..*" BaoCao : nhận xử lý
+BaoCao "1" --> "0..*" QuyetDinh : ghi nhận
+NhanSu "1" --> "0..*" QuyetDinh : ban hành
+SinhVien "0..*" --> "0..*" ThongBao : nhận
+@enduml

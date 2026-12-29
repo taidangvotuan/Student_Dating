@@ -1,0 +1,38 @@
+---
+title: "Sơ đồ hoạt động UC-05: Quản lý sở thích"
+---
+flowchart TD
+    %% backend/src/modules/profile/profile.service.ts:55
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Tài khoản đủ điều kiện và vai trò USER?"}
+    S --> N1
+    N2["403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3["Tải danh sách sở thích đang hoạt động"]
+    N1 -->|Có| N3
+    N4["Gửi các mục đã chọn và các mục muốn ẩn"]
+    N3 --> N4
+    N5{"Tối đa 20 mục và chỉ ẩn mục đã chọn?"}
+    N4 --> N5
+    N6["422 · Validation Error"]:::fail
+    N5 -->|Không| N6
+    N6 --> E6((Dừng))
+    N7{"Hồ sơ tồn tại?"}
+    N5 -->|Có| N7
+    N8["404 · Profile not found."]:::fail
+    N7 -->|Không| N8
+    N8 --> E8((Dừng))
+    N9["Loại UUID trùng, đếm sở thích đang hoạt động"]
+    N7 -->|Có| N9
+    N10{"Mọi sở thích đều hợp lệ?"}
+    N9 --> N10
+    N11["422 · Có sở thích không tồn tại hoặc ngừng hoạt động"]:::fail
+    N10 -->|Không| N11
+    N11 --> E11((Dừng))
+    N12["Thay danh sách và lưu is_visible cho từng mục"]
+    N10 -->|Có| N12
+    F((Kết thúc)):::done
+    N12 --> F

@@ -1,0 +1,261 @@
+@startuml
+left to right direction
+hide circle
+skinparam shadowing false
+skinparam linetype polyline
+skinparam packageStyle rectangle
+title Lược đồ ứng dụng · 17 bảng public và 23 bảng student_private
+package "public" {
+entity "blocks" as blocks #E5F2FC {
+  * blocker_id : uuid <<PK, FK>>
+  * blocked_id : uuid <<PK, FK>>
+}
+entity "conversation_reads" as conversation_reads #E5F2FC {
+  * conversation_id : uuid <<PK, FK>>
+  * student_id : uuid <<PK, FK>>
+    last_read_message_id : uuid <<FK>>
+}
+entity "conversations" as conversations #E5F2FC {
+  * id : uuid <<PK>>
+  * match_id : uuid <<FK, UK>>
+  * status : ConversationStatus
+}
+entity "interactions" as interactions #E5F2FC {
+  * actor_id : uuid <<PK, FK>>
+  * target_id : uuid <<PK, FK>>
+  * kind : InteractionKind
+}
+entity "interests" as interests #E5F2FC {
+  * id : uuid <<PK>>
+  * name : text <<UK>>
+}
+entity "matches" as matches #E5F2FC {
+  * id : uuid <<PK>>
+  * student_a_id : uuid <<FK, UK>>  [U1 ghép]
+  * student_b_id : uuid <<FK, UK>>  [U1 ghép]
+  * status : MatchStatus
+}
+entity "messages" as messages #E5F2FC {
+  * id : uuid <<PK>>
+  * conversation_id : uuid <<FK>>
+  * sender_id : uuid <<FK>>
+  * status : MessageStatus
+}
+entity "notification_recipients" as notification_recipients #E5F2FC {
+  * id : uuid <<PK>>
+  * notification_id : uuid <<FK, UK>>  [U1 ghép]
+  * recipient_id : uuid <<FK, UK>>  [U1 ghép]
+  * status : notification_status
+}
+entity "notifications" as notifications #E5F2FC {
+  * id : uuid <<PK>>
+    actor_id : uuid <<FK>>
+    match_id : uuid <<FK>>
+    conversation_id : uuid <<FK>>
+}
+entity "profile_interests" as profile_interests #E5F2FC {
+  * student_id : uuid <<PK, FK>>
+  * interest_id : uuid <<PK, FK>>
+}
+entity "profiles" as profiles #E5F2FC {
+  * student_id : uuid <<PK, FK>>
+}
+entity "report_evidences" as report_evidences #E5F2FC {
+  * id : uuid <<PK>>
+  * report_id : uuid <<FK, UK>>  [U1 ghép]
+  * position : smallint <<UK>>  [U1 ghép]
+}
+entity "report_histories" as report_histories #E5F2FC {
+  * id : uuid <<PK>>
+  * report_id : uuid <<FK>>
+  * reviewer_id : uuid <<FK>>
+}
+entity "reports" as reports #E5F2FC {
+  * id : uuid <<PK>>
+  * reporter_id : uuid <<FK>>  [U mở]
+  * reported_student_id : uuid <<FK>>  [U mở]
+  * context_fingerprint : text  [U mở]
+  * status : report_status
+}
+entity "search_preferences" as search_preferences #E5F2FC {
+  * student_id : uuid <<PK, FK>>
+}
+entity "students" as students #E5F2FC {
+  * id : uuid <<PK, FK>>  [FK ngoài đến auth.users]
+  * account_status : AccountStatus
+}
+entity "user_roles" as user_roles #E5F2FC {
+  * user_id : uuid <<PK, FK>>
+}
+}
+package "student_private" {
+entity "account_controls" as account_controls #E6F6EE {
+  * student_id : uuid <<PK, FK>>
+}
+entity "account_sanctions" as account_sanctions #E6F6EE {
+  * id : uuid <<PK>>
+  * student_id : uuid <<FK>>
+  * actor_id : uuid <<FK>>
+    report_id : uuid <<FK>>
+}
+entity "activity_events" as activity_events #E6F6EE {
+  * id : bigint <<PK>>
+    student_id : uuid <<FK>>
+  * kind : text
+    account_status : text
+}
+entity "ai_moderation_results" as ai_moderation_results #E6F6EE {
+  * id : uuid <<PK>>
+  * target_type : text
+  * target_id : uuid
+  * status : text
+}
+entity "application_settings" as application_settings #E6F6EE {
+  * singleton : boolean <<PK>>
+}
+entity "audit_events" as audit_events #E6F6EE {
+  * id : uuid <<PK>>
+    actor_id : uuid <<FK>>
+    subject_id : uuid <<FK>>
+}
+entity "conversation_preferences" as conversation_preferences #E6F6EE {
+  * student_id : uuid <<PK, FK>>
+  * conversation_id : uuid <<PK, FK>>
+}
+entity "discovery_preferences" as discovery_preferences #E6F6EE {
+  * student_id : uuid <<PK, FK>>
+}
+' Dữ liệu cũ, chờ xóa (giữ lại trong CSDL nhưng không còn đọc sau migration 20261218000100)
+entity "identity_requests — Dữ liệu cũ, chờ xóa" as identity_requests #FBF0DC {
+  * id : uuid <<PK>>
+  * student_id : uuid <<FK>>  [U khi PENDING]
+  * status : text
+    assigned_to : uuid <<FK>>
+    reviewed_by : uuid <<FK>>
+}
+entity "interest_classifications" as interest_classifications #E6F6EE {
+  * interest_id : uuid <<PK, FK>>
+    group_id : uuid <<FK>>
+}
+entity "interest_groups" as interest_groups #E6F6EE {
+  * id : uuid <<PK>>
+  * name : text <<UK>>
+}
+entity "match_work" as match_work #E6F6EE {
+  * actor_id : uuid <<PK, FK>>
+  * target_id : uuid <<PK, FK>>
+}
+entity "media_assets" as media_assets #E6F6EE {
+  * id : uuid <<PK>>
+  * owner_id : uuid <<FK>>
+  * object_path : text <<UK>>
+}
+entity "pilot_account_audit" as pilot_account_audit #E6F6EE {
+  * id : uuid <<PK>>
+}
+' Dữ liệu cũ, chờ xóa (giữ lại trong CSDL nhưng không còn đọc sau migration 20261218000100)
+entity "pilot_invitations — Dữ liệu cũ, chờ xóa" as pilot_invitations #FBF0DC {
+  * email : text <<PK>>
+}
+entity "pilot_settings" as pilot_settings #E6F6EE {
+  * singleton : boolean <<PK>>
+}
+entity "profile_revisions" as profile_revisions #E6F6EE {
+  * id : uuid <<PK, UK>>  [U1 ghép]
+  * student_id : uuid <<FK, UK>>  [U1 ghép, U2 ghép, U khi PENDING]
+    avatar_asset_id : uuid <<FK>>
+  * status : text
+  * version : integer <<UK>>  [U2 ghép]
+    assigned_to : uuid <<FK>>
+    reviewed_by : uuid <<FK>>
+}
+entity "profile_settings" as profile_settings #E6F6EE {
+  * student_id : uuid <<PK, FK>>
+    approved_revision_id : uuid <<FK>>
+}
+entity "report_assignments" as report_assignments #E6F6EE {
+  * report_id : uuid <<PK, FK>>
+  * reviewer_id : uuid <<FK>>
+  * assigned_by : uuid <<FK>>
+}
+entity "report_snapshots" as report_snapshots #E6F6EE {
+  * report_id : uuid <<PK, FK>>
+}
+entity "semesters" as semesters #E6F6EE {
+  * id : uuid <<PK>>
+  * name : text <<UK>>
+}
+' Dữ liệu cũ, chờ xóa (giữ lại trong CSDL nhưng không còn đọc sau migration 20261218000100)
+entity "student_identities — Dữ liệu cũ, chờ xóa" as student_identities #FBF0DC {
+  * student_id : uuid <<PK, FK>>
+  * student_number : text <<FK, UK>>
+}
+' Dữ liệu cũ, chờ xóa (giữ lại trong CSDL nhưng không còn đọc sau migration 20261218000100)
+entity "student_roster — Dữ liệu cũ, chờ xóa" as student_roster #FBF0DC {
+  * student_number : text <<PK>>
+  * email : text <<UK>>
+}
+}
+students ||--o| account_controls : student_id
+students ||..o{ account_sanctions : actor_id
+reports |o..o{ account_sanctions : report_id
+students ||..o{ account_sanctions : student_id
+students |o..o{ activity_events : student_id
+students |o..o{ audit_events : actor_id
+students |o..o{ audit_events : subject_id
+profiles ||--o{ blocks : blocked_id
+profiles ||--o{ blocks : blocker_id
+conversations ||--o{ conversation_preferences : conversation_id
+students ||--o{ conversation_preferences : student_id
+conversations ||--o{ conversation_reads : conversation_id
+messages |o..o{ conversation_reads : last_read_message_id
+profiles ||--o{ conversation_reads : student_id
+matches ||..o| conversations : match_id
+profiles ||--o| discovery_preferences : student_id
+students |o..o{ identity_requests : assigned_to
+students |o..o{ identity_requests : reviewed_by
+students ||..o{ identity_requests : student_id
+profiles ||--o{ interactions : actor_id
+profiles ||--o{ interactions : target_id
+interest_groups |o..o{ interest_classifications : group_id
+interests ||--o| interest_classifications : interest_id
+students ||--o{ match_work : actor_id
+students ||--o{ match_work : target_id
+profiles ||..o{ matches : student_a_id
+profiles ||..o{ matches : student_b_id
+students ||..o{ media_assets : owner_id
+conversations ||..o{ messages : conversation_id
+profiles ||..o{ messages : sender_id
+notifications ||..o{ notification_recipients : notification_id
+students ||..o{ notification_recipients : recipient_id
+students |o..o{ notifications : actor_id
+conversations |o..o{ notifications : conversation_id
+matches |o..o{ notifications : match_id
+interests ||--o{ profile_interests : interest_id
+profiles ||--o{ profile_interests : student_id
+students |o..o{ profile_revisions : assigned_to
+media_assets |o..o{ profile_revisions : avatar_asset_id
+students |o..o{ profile_revisions : reviewed_by
+students ||..o{ profile_revisions : student_id
+profile_revisions |o..o| profile_settings : student_id, approved_revision_id
+students ||--o| profile_settings : student_id
+students ||--o| profiles : student_id
+students ||..o{ report_assignments : assigned_by
+reports ||--o| report_assignments : report_id
+students ||..o{ report_assignments : reviewer_id
+reports ||..o{ report_evidences : report_id
+reports ||..o{ report_histories : report_id
+students ||..o{ report_histories : reviewer_id
+reports ||--o| report_snapshots : report_id
+students ||..o{ reports : reported_student_id
+students ||..o{ reports : reporter_id
+profiles ||--o| search_preferences : student_id
+students ||--o| student_identities : student_id
+student_roster ||..o| student_identities : student_number
+students ||--o| user_roles : user_id
+legend bottom
+  * Bắt buộc    PK Khóa chính    FK Khóa ngoại    UK Duy nhất
+  U1, U2 đánh số nhóm cột cùng khóa trong từng bảng. Với matches, A nhỏ hơn B.
+  U mở trên reports gồm hai bên và context_fingerprint khi CHO_DUYET hoặc DANG_XU_LY.
+endlegend
+@enduml

@@ -1,6 +1,6 @@
 # Student Dating
 
-UIT pilot triển khai theo PDF: xem [nghiệm thu](docs/implementation-acceptance.md), [API](docs/API.md) và [Supabase/Render staging](docs/staging-runbook.md).
+Xem [hồ sơ OOAD SE100 và hướng dẫn vấn đáp](docs/se100/README.md), [nghiệm thu](docs/implementation-acceptance.md), [API](docs/API.md) và [Supabase/Render staging](docs/staging-runbook.md).
 
 ## React MVP (local demo)
 
@@ -18,7 +18,11 @@ Open **http://127.0.0.1:5173** and select **Trải nghiệm demo**. Use `npm` in
 
 Use the [pilot runbook](docs/pilot-uit.md) to prepare staging and complete the release checks. To try the admin and moderation screens locally, see [Local demo accounts](#local-demo-accounts-admin-moderator-students).
 
+Signup requires a student email under `.edu.vn`, age 18+ and email OTP confirmation. A first unanswered like from a published profile can create `DUOC_THICH`. A held like can surface on a later inbox read after publication. Reconnect likes stay private. The worker creates `GHEP_DOI` only on a new or restored match.
+
 ## Backend
+
+The [acceptance record](docs/implementation-acceptance.md) covers 233 backend test cases, including 13 domain and service tests. It separates the sandbox socket restriction from application failures.
 
 Student Dating is a backend application for a student-focused dating platform.
 
@@ -66,7 +70,7 @@ The server runs at `http://localhost:3000`. For production, run `npm run build` 
 
 ## Database migrations (Supabase)
 
-The SQL files in `backend/supabase/migrations` define the database schema. They run in filename (timestamp) order. Do not use `npm run db:push` or `npm run prisma:migrate` on a shared database: Prisma would try to manage a schema it does not own.
+The 23 SQL migrations in `backend/supabase/migrations`, through `20261218000100_open_edu_signup_privacy.sql`, define the database schema. They run in filename (timestamp) order. Do not use `npm run db:push` or `npm run prisma:migrate` on a shared database: Prisma would try to manage a schema it does not own.
 
 Run all commands from `backend/`. The Supabase CLI runs through `npx` (use `npx.cmd` in Windows PowerShell). The local stack needs Docker Desktop.
 
@@ -122,7 +126,7 @@ These accounts exist only in your local Supabase stack. The seed script refuses 
    node test/fixtures/seed-live-pilot.mjs
    ```
 
-   The accounts are email-confirmed. Their profiles are approved but hidden (`BI_AN`). Signup is open to any `.edu.vn` student email and needs the six-digit email code.
+   The accounts are email-confirmed. Their profiles are approved but hidden (`BI_AN`). Students aged 18 or older sign up with a `.edu.vn` email and confirm a six-digit code.
 
 2. Optional: fill the app with sample data. In the same PowerShell window, run:
 

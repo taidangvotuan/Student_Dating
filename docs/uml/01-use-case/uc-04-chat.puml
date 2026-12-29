@@ -1,0 +1,28 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam usecaseBackgroundColor #EBF4FF
+title Hình 3.5 · Nhóm Trò chuyện
+actor "Sinh viên" as S
+actor "Kiểm duyệt viên" as M
+actor "Quản trị viên" as A
+actor "Hệ thống" as H
+rectangle "Student Dating" {
+  usecase "UC-10\nQuản lý cuộc trò chuyện" as U10
+  usecase "UC-11\nGửi, đọc và thu hồi tin" as U11
+  usecase "UC-12\nQuản lý thông báo" as U12
+  usecase "UC-14\nGửi báo cáo vi phạm" as U14
+  usecase "Kiểm tra thành viên phòng" as Room
+  usecase "Đính kèm bằng chứng" as Proof
+}
+S -- U10
+S -- U11
+U11 -- H
+S -- U12
+M -- U12
+A -- U12
+U12 -- H
+S -- U14
+U11 ..> Room : <<include>>
+Proof ..> U14 : <<extend>>
+@enduml

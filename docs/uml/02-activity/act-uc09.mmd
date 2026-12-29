@@ -1,0 +1,43 @@
+---
+title: "Sơ đồ hoạt động UC-09: Xem lượt thích và quản lý bỏ qua"
+---
+flowchart TD
+    %% backend/src/modules/interaction/interaction.router.ts:16
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Tài khoản đủ điều kiện và vai trò USER?"}
+    S --> N1
+    N2["403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3["Xem lượt thích đã gửi, đã nhận hoặc danh sách bỏ qua"]
+    N1 -->|Có| N3
+    N4{"Chỉ xem danh sách?"}
+    N3 --> N4
+    N5["Trả các mục theo quyền người gọi"]:::fail
+    N4 -->|Có| N5
+    N5 --> E5((Dừng))
+    N6{"UUID hợp lệ và khác chính mình?"}
+    N4 -->|Không| N6
+    N7["422 · Đích tương tác không hợp lệ"]:::fail
+    N6 -->|Không| N7
+    N7 --> E7((Dừng))
+    N8["Mở giao dịch và khóa theo cặp bằng advisory lock"]
+    N6 -->|Có| N8
+    N9{"Hoàn tác bỏ qua?"}
+    N8 --> N9
+    N10["Chỉ xóa BO_QUA theo chiều người gọi, giữ THICH"]
+    N9 -->|Có| N10
+    N11{"Đích khả dụng và không có chặn?"}
+    N9 -->|Không| N11
+    N12["404 · Đích không khả dụng hoặc 409 · Đã chặn"]:::fail
+    N11 -->|Không| N12
+    N12 --> E12((Dừng))
+    N13["Ghi BO_QUA và đánh dấu đã đọc thông báo thích liên quan"]
+    N11 -->|Có| N13
+    N14["Trả kết quả tương tác"]
+    N10 --> N14
+    N13 --> N14
+    F((Kết thúc)):::done
+    N14 --> F

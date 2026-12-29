@@ -1,0 +1,50 @@
+@startuml
+' backend/src/modules/admin/admin.router.ts:84
+title Sơ đồ hoạt động UC-20: Quản lý danh mục và cấu hình
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Vai trò ADMIN?) then (Có)
+else (Không)
+  #FFF0EB:403 · MODERATOR và USER không có quyền quản trị;
+  stop
+endif
+:Chọn Sở thích hoặc Cấu hình;
+if (Thay đổi danh mục?) then (Có)
+  :Nhập tên, nhóm hoặc trạng thái;
+  if (Mục cần sửa tồn tại và nhóm gán đang hoạt động?) then (Có)
+  else (Không)
+    #FFF0EB:404 · Thiếu mục hoặc 422 · Nhóm không hợp lệ;
+    stop
+  endif
+  :Tạo hoặc sửa nhóm, sở thích và phân loại;
+else (Không)
+  if (Thêm học kỳ?) then (Có)
+    if (Tên hợp lệ, ngày kết thúc sau ngày bắt đầu?) then (Có)
+    else (Không)
+      #FFF0EB:422 · Validation Error;
+      stop
+    endif
+    :Thêm học kỳ mới;
+  else (Không)
+    :Nhập quy tắc, ngưỡng AI và version;
+    if (Dữ liệu hợp lệ, ngưỡng thấp nhỏ hơn ngưỡng cao?) then (Có)
+    else (Không)
+      #FFF0EB:422 · Validation Error;
+      stop
+    endif
+    if (Version vẫn khớp khi cập nhật?) then (Có)
+    else (Không)
+      #FFF0EB:409 · Tải lại cấu hình;
+      stop
+    endif
+    :Lưu và tăng version lên một;
+  endif
+endif
+:Ghi audit cùng giao dịch và tải lại dữ liệu;
+stop
+@enduml

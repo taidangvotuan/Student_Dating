@@ -1,0 +1,42 @@
+@startuml
+' backend/src/modules/report/report.service.ts:66
+title Sơ đồ hoạt động UC-14: Gửi báo cáo vi phạm
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+:Chọn tài khoản, lý do và ngữ cảnh;
+:Gửi POST /api/reports kèm tối đa 5 URL HTTPS;
+if (Đúng schema và không tự báo cáo?) then (Có)
+else (Không)
+  #FFF0EB:422 · Sai dữ liệu hoặc 409 · Tự báo cáo;
+  stop
+endif
+if (Đích tồn tại và ngữ cảnh chat có đúng người tham gia?) then (Có)
+else (Không)
+  #FFF0EB:404 · Không tìm thấy đích hoặc ngữ cảnh;
+  stop
+endif
+if (Đã có đơn mở cùng dấu vân tay ngữ cảnh?) then (Có)
+  #FFF0EB:409 · Đơn trùng đang được xử lý;
+  stop
+else (Không)
+endif
+:Chụp dữ liệu theo loại hồ sơ, ảnh hoặc tin nhắn;
+if (Nội dung bắt buộc còn hợp lệ?) then (Có)
+else (Không)
+  #FFF0EB:404 · Không tìm thấy ảnh công khai hoặc tin liên quan;
+  stop
+endif
+:Ghi reports, report_evidences và report_snapshots trong giao dịch;
+if (Không xung đột chỉ mục duy nhất khi ghi?) then (Có)
+else (Không)
+  #FFF0EB:409 · Đơn trùng do gửi đồng thời;
+  stop
+endif
+:Phát report.submitted và trả 201;
+stop
+@enduml

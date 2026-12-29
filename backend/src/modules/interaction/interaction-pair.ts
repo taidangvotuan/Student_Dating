@@ -1,14 +1,11 @@
 import type { Prisma } from "@prisma/client";
+import { StudentPair } from "../matching/match.domain.js";
 
 export function orderedStudentPair(
   firstStudentId: string,
   secondStudentId: string,
 ) {
-  const [studentAId, studentBId] = [
-    firstStudentId.toLowerCase(),
-    secondStudentId.toLowerCase(),
-  ].sort();
-  return { studentAId, studentBId };
+  return new StudentPair(firstStudentId, secondStudentId).toKey();
 }
 
 export async function lockInteractionPair(
@@ -16,12 +13,9 @@ export async function lockInteractionPair(
   firstStudentId: string,
   secondStudentId: string,
 ): Promise<void> {
-  const { studentAId, studentBId } = orderedStudentPair(
-    firstStudentId,
-    secondStudentId,
-  );
+  const pair = new StudentPair(firstStudentId, secondStudentId);
   await transaction.$queryRaw`
-    SELECT pg_advisory_xact_lock(hashtextextended(${studentAId + ":" + studentBId}, 0))::text
+    SELECT pg_advisory_xact_lock(hashtextextended(${pair.lockKey}, 0))::text
   `;
 }
 

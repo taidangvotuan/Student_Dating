@@ -1,0 +1,30 @@
+@startuml
+' backend/src/modules/notification/notification.router.ts:7
+title Sơ đồ hoạt động UC-12: Quản lý thông báo
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+:Xác thực và tải hộp thư cùng số chưa đọc;
+if (Tài khoản được phép truy cập?) then (Có)
+else (Không)
+  #FFF0EB:401 · Phiên sai hoặc 403 · Không đủ điều kiện;
+  stop
+endif
+if (Đánh dấu tất cả?) then (Có)
+  :Cập nhật các dòng chưa đọc của người nhận;
+else (Không)
+  :Chọn thông báo cần đọc hoặc xóa;
+  if (Tìm thấy trong hộp thư của mình?) then (Có)
+  else (Không)
+    #FFF0EB:404 · Notification not found.;
+    stop
+  endif
+  :Cập nhật trạng thái đọc hoặc xóa mục của người gọi;
+endif
+:Đồng bộ số chưa đọc;
+stop
+@enduml

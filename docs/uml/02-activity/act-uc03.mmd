@@ -1,0 +1,33 @@
+---
+title: "Sơ đồ hoạt động UC-03: Xem và sửa hồ sơ"
+---
+flowchart TD
+    %% backend/src/modules/profile/profile.schemas.ts:4
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Tài khoản đủ điều kiện và vai trò USER?"}
+    S --> N1
+    N2["403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3["Đọc hồ sơ và thiết lập riêng tư"]
+    N1 -->|Có| N3
+    N4{"Tìm thấy hồ sơ?"}
+    N3 --> N4
+    N5["404 · Profile not found."]:::fail
+    N4 -->|Không| N5
+    N5 --> E5((Dừng))
+    N6["Chọn dữ liệu cần sửa và gửi PATCH /api/profile"]
+    N4 -->|Có| N6
+    N7{"Có trường hợp lệ, tên hiển thị và privacy đúng schema?"}
+    N6 --> N7
+    N8["422 · Validation Error"]:::fail
+    N7 -->|Không| N8
+    N8 --> E8((Dừng))
+    N9["Khóa dòng sinh viên, lưu thiết lập và trường hồ sơ"]
+    N7 -->|Có| N9
+    N10["Trả hồ sơ cùng bản đã duyệt và bản sửa gần nhất"]
+    N9 --> N10
+    F((Kết thúc)):::done
+    N10 --> F

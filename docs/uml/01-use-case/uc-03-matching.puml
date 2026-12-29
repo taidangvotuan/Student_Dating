@@ -1,0 +1,26 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam usecaseBackgroundColor #EBF4FF
+title Hình 3.4 · Nhóm Ghép đôi
+actor "Sinh viên" as S
+actor "Hệ thống" as H
+rectangle "Student Dating" {
+  usecase "UC-06\nKhám phá hồ sơ" as U6
+  usecase "UC-08\nThích và ghép đôi" as U8
+  usecase "UC-09\nXem lượt thích và quản lý bỏ qua" as U9
+  usecase "UC-13\nChặn và bỏ chặn" as U13
+  usecase "UC-17\nHủy và kết nối lại" as U17
+  usecase "Khóa cặp và kiểm tra lại" as Lock
+  usecase "Gửi lượt thích mới sau khi hủy" as Again
+}
+S -- U6
+S -- U8
+U8 -- H
+S -- U9
+S -- U13
+S -- U17
+U17 -- H
+U8 ..> Lock : <<include>>
+Again ..> U17 : <<extend>>
+@enduml

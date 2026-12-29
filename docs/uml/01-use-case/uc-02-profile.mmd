@@ -1,0 +1,24 @@
+---
+title: Hình 3.3 · Nhóm Hồ sơ
+---
+flowchart LR
+    classDef actor fill:#FFF7E6,stroke:#916636,color:#36270C
+    classDef goal fill:#EBF4FF,stroke:#416A91,color:#112E50
+    S["Sinh viên"]:::actor
+    I["Dịch vụ AI"]:::actor
+    subgraph SD["Student Dating"]
+        direction TB
+        U3(["UC-03<br/>Xem và sửa hồ sơ"]):::goal
+        U4(["UC-04<br/>Gửi tiểu sử và ảnh để duyệt"]):::goal
+        U5(["UC-05<br/>Quản lý sở thích"]):::goal
+        U7(["UC-07<br/>Đặt tiêu chí tìm kiếm"]):::goal
+        Asset(["Tải lên và hoàn tất ảnh"])
+        Own(["Kiểm tra chủ hồ sơ"])
+    end
+    S --- U3
+    S --- U4
+    U4 --- I
+    S --- U5
+    S --- U7
+    Asset -.->|«extend»| U4
+    U3 -.->|«include»| Own

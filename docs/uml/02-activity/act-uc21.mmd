@@ -1,0 +1,47 @@
+---
+title: "Sơ đồ hoạt động UC-21: Xem thống kê và xuất CSV"
+---
+flowchart TD
+    %% backend/src/modules/admin/admin.analytics.ts:12
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Vai trò ADMIN?"}
+    S --> N1
+    N2["403 · MODERATOR và USER không có quyền quản trị"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3["Nhập ngày, học kỳ, khoa, khóa và trạng thái"]
+    N1 -->|Có| N3
+    N4{"Đúng định dạng và ngày đầu không sau ngày cuối?"}
+    N3 --> N4
+    N5["422 · Validation Error"]:::fail
+    N4 -->|Không| N5
+    N5 --> E5((Dừng))
+    N6{"Có chọn học kỳ?"}
+    N4 -->|Có| N6
+    N7{"Học kỳ tồn tại?"}
+    N6 -->|Có| N7
+    N8["404 · Semester not found."]:::fail
+    N7 -->|Không| N8
+    N8 --> E8((Dừng))
+    N9["Lấy phần giao hai khoảng ngày"]
+    N7 -->|Có| N9
+    N10["Dùng khoảng ngày đã lọc"]
+    N6 -->|Không| N10
+    N11["Đọc nhất quán bằng RepeatableRead theo giờ Việt Nam"]
+    N9 --> N11
+    N10 --> N11
+    N12["Tính tổng quan và 10 báo cáo"]
+    N11 --> N12
+    N13{"Yêu cầu tải CSV?"}
+    N12 --> N13
+    N14["Áp dụng cùng truy vấn và bảo vệ ô công thức"]
+    N13 -->|Có| N14
+    N15["Tải student-dating-analytics.csv"]
+    N14 --> N15
+    N16["Hiển thị mốc dữ liệu, chỉ số và bảng tổng hợp"]
+    N13 -->|Không| N16
+    F((Kết thúc)):::done
+    N15 --> F
+    N16 --> F

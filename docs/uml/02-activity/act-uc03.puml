@@ -1,0 +1,31 @@
+@startuml
+' backend/src/modules/profile/profile.schemas.ts:4
+title Sơ đồ hoạt động UC-03: Xem và sửa hồ sơ
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Tài khoản đủ điều kiện và vai trò USER?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự;
+  stop
+endif
+:Đọc hồ sơ và thiết lập riêng tư;
+if (Tìm thấy hồ sơ?) then (Có)
+else (Không)
+  #FFF0EB:404 · Profile not found.;
+  stop
+endif
+:Chọn dữ liệu cần sửa và gửi PATCH /api/profile;
+if (Có trường hợp lệ, tên hiển thị và privacy đúng schema?) then (Có)
+else (Không)
+  #FFF0EB:422 · Validation Error;
+  stop
+endif
+:Khóa dòng sinh viên, lưu thiết lập và trường hồ sơ;
+:Trả hồ sơ cùng bản đã duyệt và bản sửa gần nhất;
+stop
+@enduml

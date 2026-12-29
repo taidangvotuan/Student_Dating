@@ -1,0 +1,58 @@
+@startuml
+' backend/src/modules/report/report.repository.ts:161
+title Sơ đồ hoạt động UC-16: Xử lý báo cáo
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Vai trò MODERATOR hoặc ADMIN?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không có quyền kiểm duyệt;
+  stop
+endif
+:Lọc hàng đợi đơn chưa phân công hoặc của tôi;
+if (Đã được giao cho mình?) then (Có)
+  :Mở báo cáo của tôi;
+else (Không)
+  :Nhận xử lý hoặc ADMIN chỉ định người duyệt;
+  if (Đơn còn mở, người duyệt độc lập và nhận thành công?) then (Có)
+  else (Không)
+    #FFF0EB:403 · Liên quan, 404 · Thiếu đơn hoặc 409 · Đã nhận hay đóng;
+    stop
+  endif
+  :Ghi report_assignments và audit;
+endif
+:Đọc chứng cứ, snapshot, lịch sử và updatedAt;
+:Gửi PATCH trạng thái với version ISO;
+if (Trạng thái, quyết định và thời hạn hợp lệ?) then (Có)
+else (Không)
+  #FFF0EB:422 · Validation Error;
+  stop
+endif
+:Khóa báo cáo và kiểm tra lại phân công;
+if (Đúng người, đơn còn mở và khớp version?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không được giao hoặc 409 · Xung đột;
+  stop
+endif
+if (Chuyển sang DA_XU_LY?) then (Có)
+  if (Đóng đơn bằng CLOSE?) then (Có)
+    :Không tạo chế tài;
+  else (Không)
+    :Chọn WARN, HIDE_CONTENT, SUSPEND hoặc BAN;
+    if (Đích USER, nội dung và thời hạn phù hợp?) then (Có)
+    else (Không)
+      #FFF0EB:409 · Không thể chế tài hoặc 422 · Ngữ cảnh hoặc thời hạn sai;
+      stop
+    endif
+    :Áp dụng biện pháp, ghi account_sanctions và thông báo đối tượng;
+  endif
+else (Không)
+  :Chuyển DANG_XU_LY hoặc BAC_BO, không kèm biện pháp;
+endif
+:Cập nhật reports, report_histories và audit REPORT_REVIEWED;
+stop
+@enduml

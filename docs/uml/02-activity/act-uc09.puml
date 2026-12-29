@@ -1,0 +1,40 @@
+@startuml
+' backend/src/modules/interaction/interaction.router.ts:16
+title Sơ đồ hoạt động UC-09: Xem lượt thích và quản lý bỏ qua
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Tài khoản đủ điều kiện và vai trò USER?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự;
+  stop
+endif
+:Xem lượt thích đã gửi, đã nhận hoặc danh sách bỏ qua;
+if (Chỉ xem danh sách?) then (Có)
+  #FFF0EB:Trả các mục theo quyền người gọi;
+  stop
+else (Không)
+endif
+if (UUID hợp lệ và khác chính mình?) then (Có)
+else (Không)
+  #FFF0EB:422 · Đích tương tác không hợp lệ;
+  stop
+endif
+:Mở giao dịch và khóa theo cặp bằng advisory lock;
+if (Hoàn tác bỏ qua?) then (Có)
+  :Chỉ xóa BO_QUA theo chiều người gọi, giữ THICH;
+else (Không)
+  if (Đích khả dụng và không có chặn?) then (Có)
+  else (Không)
+    #FFF0EB:404 · Đích không khả dụng hoặc 409 · Đã chặn;
+    stop
+  endif
+  :Ghi BO_QUA và đánh dấu đã đọc thông báo thích liên quan;
+endif
+:Trả kết quả tương tác;
+stop
+@enduml

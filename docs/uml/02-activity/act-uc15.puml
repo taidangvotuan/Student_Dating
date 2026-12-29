@@ -1,0 +1,47 @@
+@startuml
+' backend/src/modules/admin/admin.moderation.ts:26
+title Sơ đồ hoạt động UC-15: Duyệt phiên bản hồ sơ
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Vai trò MODERATOR hoặc ADMIN?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không có quyền kiểm duyệt;
+  stop
+endif
+:Mở hàng chờ PENDING, xem nhãn AI nếu có;
+if (Đã được giao cho mình?) then (Có)
+  :Dùng bản thuộc phạm vi mine;
+else (Không)
+  :Nhận xử lý bằng claim hoặc ADMIN phân công;
+  if (Bản còn chờ, không tự duyệt và phân công hợp lệ?) then (Có)
+  else (Không)
+    #FFF0EB:403 · Xung đột vai trò, 404 · Thiếu bản hoặc 409 · Đã có người nhận;
+    stop
+  endif
+endif
+:Xem ảnh, tiểu sử và gợi ý AI của bản được giao;
+:Gửi quyết định, version và lý do;
+if (Version nguyên dương và lý do 1–2.000 ký tự?) then (Có)
+else (Không)
+  #FFF0EB:422 · Validation Error;
+  stop
+endif
+:Khóa dòng và kiểm tra lại người duyệt;
+if (Đúng người phụ trách, còn PENDING và khớp version?) then (Có)
+else (Không)
+  #FFF0EB:403 · Sai người hoặc 409 · Bản đã thay đổi;
+  stop
+endif
+if (Chấp thuận?) then (Có)
+  :Ghi APPROVED, cập nhật approved_revision_id và bio;
+else (Không)
+  :Ghi REJECTED và lý do, giữ nguyên bản đã duyệt trước;
+endif
+:Ghi người duyệt, thời điểm và audit PROFILE_REVIEWED;
+stop
+@enduml

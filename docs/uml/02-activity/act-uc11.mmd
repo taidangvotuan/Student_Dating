@@ -1,0 +1,56 @@
+---
+title: "Sơ đồ hoạt động UC-11: Gửi, đọc và thu hồi tin"
+---
+flowchart TD
+    %% backend/src/modules/chat/chat.service.ts:60
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Tài khoản đủ điều kiện và vai trò USER?"}
+    S --> N1
+    N2["403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3["Chọn phòng và thao tác tin nhắn"]
+    N1 -->|Có| N3
+    N4{"Phòng thuộc người gọi?"}
+    N3 --> N4
+    N5["404 · Conversation not found."]:::fail
+    N4 -->|Không| N5
+    N5 --> E5((Dừng))
+    N6{"Cập nhật vị trí đọc?"}
+    N4 -->|Có| N6
+    N7{"Mốc là tin nhận trong đúng phòng?"}
+    N6 -->|Có| N7
+    N8["422 · Mốc đọc không hợp lệ"]:::fail
+    N7 -->|Không| N8
+    N8 --> E8((Dừng))
+    N9["Chỉ tiến mốc đọc, báo cho đối phương khi được phép"]
+    N7 -->|Có| N9
+    N10{"Gửi tin mới?"}
+    N6 -->|Không| N10
+    N11{"Nội dung sau khi cắt khoảng trắng dài 1–1.000 ký tự?"}
+    N10 -->|Có| N11
+    N12["422 · Validation Error"]:::fail
+    N11 -->|Không| N12
+    N12 --> E12((Dừng))
+    N13{"Tin tồn tại và do mình gửi?"}
+    N10 -->|Không| N13
+    N14["404 · Không tìm thấy hoặc 403 · Không phải tác giả"]:::fail
+    N13 -->|Không| N14
+    N14 --> E14((Dừng))
+    N15["Mở giao dịch và khóa theo cặp bằng advisory lock"]
+    N11 -->|Có| N15
+    N13 -->|Có| N15
+    N16{"Còn quyền trao đổi và không bị chặn?"}
+    N15 --> N16
+    N17["409 · Phòng chỉ đọc"]:::fail
+    N16 -->|Không| N17
+    N17 --> E17((Dừng))
+    N18["Lưu tin hoặc thu hồi bằng DA_XOA và xóa thân tin"]
+    N16 -->|Có| N18
+    N19["Sau commit, phát sự kiện tạo hoặc xóa nếu có thay đổi"]
+    N18 --> N19
+    F((Kết thúc)):::done
+    N9 --> F
+    N19 --> F

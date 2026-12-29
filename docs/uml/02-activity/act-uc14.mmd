@@ -1,0 +1,45 @@
+---
+title: "Sơ đồ hoạt động UC-14: Gửi báo cáo vi phạm"
+---
+flowchart TD
+    %% backend/src/modules/report/report.service.ts:66
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1["Chọn tài khoản, lý do và ngữ cảnh"]
+    S --> N1
+    N2["Gửi POST /api/reports kèm tối đa 5 URL HTTPS"]
+    N1 --> N2
+    N3{"Đúng schema và không tự báo cáo?"}
+    N2 --> N3
+    N4["422 · Sai dữ liệu hoặc 409 · Tự báo cáo"]:::fail
+    N3 -->|Không| N4
+    N4 --> E4((Dừng))
+    N5{"Đích tồn tại và ngữ cảnh chat có đúng người tham gia?"}
+    N3 -->|Có| N5
+    N6["404 · Không tìm thấy đích hoặc ngữ cảnh"]:::fail
+    N5 -->|Không| N6
+    N6 --> E6((Dừng))
+    N7{"Đã có đơn mở cùng dấu vân tay ngữ cảnh?"}
+    N5 -->|Có| N7
+    N8["409 · Đơn trùng đang được xử lý"]:::fail
+    N7 -->|Có| N8
+    N8 --> E8((Dừng))
+    N9["Chụp dữ liệu theo loại hồ sơ, ảnh hoặc tin nhắn"]
+    N7 -->|Không| N9
+    N10{"Nội dung bắt buộc còn hợp lệ?"}
+    N9 --> N10
+    N11["404 · Không tìm thấy ảnh công khai hoặc tin liên quan"]:::fail
+    N10 -->|Không| N11
+    N11 --> E11((Dừng))
+    N12["Ghi reports, report_evidences và report_snapshots trong giao dịch"]
+    N10 -->|Có| N12
+    N13{"Không xung đột chỉ mục duy nhất khi ghi?"}
+    N12 --> N13
+    N14["409 · Đơn trùng do gửi đồng thời"]:::fail
+    N13 -->|Không| N14
+    N14 --> E14((Dừng))
+    N15["Phát report.submitted và trả 201"]
+    N13 -->|Có| N15
+    F((Kết thúc)):::done
+    N15 --> F

@@ -1,0 +1,54 @@
+---
+title: "Sơ đồ hoạt động UC-15: Duyệt phiên bản hồ sơ"
+---
+flowchart TD
+    %% backend/src/modules/admin/admin.moderation.ts:26
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Vai trò MODERATOR hoặc ADMIN?"}
+    S --> N1
+    N2["403 · Không có quyền kiểm duyệt"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3["Mở hàng chờ PENDING, xem nhãn AI nếu có"]
+    N1 -->|Có| N3
+    N4{"Đã được giao cho mình?"}
+    N3 --> N4
+    N5["Dùng bản thuộc phạm vi mine"]
+    N4 -->|Có| N5
+    N6["Nhận xử lý bằng claim hoặc ADMIN phân công"]
+    N4 -->|Không| N6
+    N7{"Bản còn chờ, không tự duyệt và phân công hợp lệ?"}
+    N6 --> N7
+    N8["403 · Xung đột vai trò, 404 · Thiếu bản hoặc 409 · Đã có người nhận"]:::fail
+    N7 -->|Không| N8
+    N8 --> E8((Dừng))
+    N9["Xem ảnh, tiểu sử và gợi ý AI của bản được giao"]
+    N5 --> N9
+    N7 -->|Có| N9
+    N10["Gửi quyết định, version và lý do"]
+    N9 --> N10
+    N11{"Version nguyên dương và lý do 1–2.000 ký tự?"}
+    N10 --> N11
+    N12["422 · Validation Error"]:::fail
+    N11 -->|Không| N12
+    N12 --> E12((Dừng))
+    N13["Khóa dòng và kiểm tra lại người duyệt"]
+    N11 -->|Có| N13
+    N14{"Đúng người phụ trách, còn PENDING và khớp version?"}
+    N13 --> N14
+    N15["403 · Sai người hoặc 409 · Bản đã thay đổi"]:::fail
+    N14 -->|Không| N15
+    N15 --> E15((Dừng))
+    N16{"Chấp thuận?"}
+    N14 -->|Có| N16
+    N17["Ghi APPROVED, cập nhật approved_revision_id và bio"]
+    N16 -->|Có| N17
+    N18["Ghi REJECTED và lý do, giữ nguyên bản đã duyệt trước"]
+    N16 -->|Không| N18
+    N19["Ghi người duyệt, thời điểm và audit PROFILE_REVIEWED"]
+    N17 --> N19
+    N18 --> N19
+    F((Kết thúc)):::done
+    N19 --> F

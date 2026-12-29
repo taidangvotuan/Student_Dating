@@ -1,0 +1,23 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam usecaseBackgroundColor #EBF4FF
+title Hình 3.3 · Nhóm Hồ sơ
+actor "Sinh viên" as S
+actor "Dịch vụ AI" as I
+rectangle "Student Dating" {
+  usecase "UC-03\nXem và sửa hồ sơ" as U3
+  usecase "UC-04\nGửi tiểu sử và ảnh để duyệt" as U4
+  usecase "UC-05\nQuản lý sở thích" as U5
+  usecase "UC-07\nĐặt tiêu chí tìm kiếm" as U7
+  usecase "Tải lên và hoàn tất ảnh" as Asset
+  usecase "Kiểm tra chủ hồ sơ" as Own
+}
+S -- U3
+S -- U4
+U4 -- I
+S -- U5
+S -- U7
+Asset ..> U4 : <<extend>>
+U3 ..> Own : <<include>>
+@enduml
