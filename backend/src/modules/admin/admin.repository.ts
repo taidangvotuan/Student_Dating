@@ -6,12 +6,31 @@ import type { AccountLookup, Page } from './admin.schemas.js';
 import { z } from 'zod';
 import {
   InterestPatchSchema,
+  RestoreImageSchema,
   RoleSchema,
   SemesterSchema,
   SettingsSchema,
 } from './admin.schemas.js';
 
 type Db = Prisma.TransactionClient;
+
+// Catch only the catalog statement. A constraint failure in the audit or
+// classification write must not be reported as a duplicate name.
+async function saveNamedRow(
+  code: 'INTEREST_NAME_TAKEN' | 'INTEREST_GROUP_NAME_TAKEN' | 'SEMESTER_NAME_TAKEN',
+  write: Promise<{ id: string }[]>
+) {
+  try {
+    return await write;
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === 'P2002' || (error.code === 'P2010' && error.meta?.code === '23505'))) {
+      throw new AppError(409, 'This name is already in use.', code);
+    }
+    throw error;
+  }
+}
+
 export async function assertOperator(
   db: Db,
   actorId: string,
@@ -51,10 +70,19 @@ type AccountRow = {
   accountStatus: string;
   deactivatedAt: Date | null;
   moderationHidden: boolean;
+  hiddenImages: { assetId: string; isCurrent: boolean; uploadedAt: string }[];
 };
 // Staff manage roles and sanctions without seeing who uses the app, so no names are read.
 const accountRows = Prisma.sql`SELECT s.id,a.email,coalesce(r.role::text,'USER') AS role,
-    s.account_status::text AS "accountStatus",c.deactivated_at AS "deactivatedAt",coalesce(ps.moderation_hidden,false) AS "moderationHidden"
+    s.account_status::text AS "accountStatus",c.deactivated_at AS "deactivatedAt",coalesce(ps.moderation_hidden,false) AS "moderationHidden",
+    coalesce((SELECT jsonb_agg(jsonb_build_object(
+        'assetId',m.id,'uploadedAt',m.finalized_at,
+        'isCurrent',exists(SELECT 1 FROM student_private.profile_revisions pr
+          WHERE pr.id=ps.approved_revision_id AND pr.avatar_asset_id=m.id)
+      ) ORDER BY m.created_at DESC,m.id)
+      FROM student_private.media_assets m
+      WHERE m.owner_id=s.id AND m.moderation_hidden AND m.finalized_at IS NOT NULL
+    ),'[]'::jsonb) AS "hiddenImages"
     FROM public.students s JOIN auth.users a ON a.id=s.id
     LEFT JOIN public.user_roles r ON r.user_id=s.id LEFT JOIN student_private.account_controls c ON c.student_id=s.id LEFT JOIN student_private.profile_settings ps ON ps.student_id=s.id`;
 export function createAdminRepository(db: PrismaClient = prisma) {
@@ -184,9 +212,25 @@ export function createAdminRepository(db: PrismaClient = prisma) {
         const changed =
           await tx.$executeRaw`UPDATE student_private.profile_settings SET moderation_hidden=false WHERE student_id=${id}::uuid AND moderation_hidden`;
         if (!changed) throw new AppError(409, 'Profile is not hidden by moderation.');
-        await tx.$executeRaw`UPDATE student_private.account_sanctions a SET revoked_at=now() FROM public.reports r WHERE a.report_id=r.id AND a.student_id=${id}::uuid AND a.action='HIDE_CONTENT' AND a.revoked_at IS NULL AND coalesce(r.context->>'type','PROFILE') IN('PROFILE','IMAGE')`;
+        await tx.$executeRaw`UPDATE student_private.account_sanctions a SET revoked_at=now() FROM public.reports r WHERE a.report_id=r.id AND a.student_id=${id}::uuid AND a.action='HIDE_CONTENT' AND a.revoked_at IS NULL AND coalesce(r.context->>'type','PROFILE')='PROFILE'`;
         await audit(tx, actor, id, 'PROFILE_RESTORED', { reason });
         return { moderationHidden: false };
+      });
+    },
+    async restoreImage(actor: string, id: string, input: z.infer<typeof RestoreImageSchema>) {
+      return db.$transaction(async (tx) => {
+        await assertOperator(tx, actor);
+        if (actor === id) throw new AppError(403, 'Cannot restore your own moderated image.');
+        await tx.$queryRaw`SELECT id FROM public.students WHERE id=${id}::uuid FOR UPDATE`;
+        const changed = await tx.$executeRaw`UPDATE student_private.media_assets SET moderation_hidden=false
+          WHERE id=${input.assetId}::uuid AND owner_id=${id}::uuid AND finalized_at IS NOT NULL AND moderation_hidden`;
+        if (!changed) throw new AppError(409, 'This image is not hidden for this account.');
+        await tx.$executeRaw`UPDATE student_private.account_sanctions a SET revoked_at=now()
+          FROM public.reports r WHERE a.report_id=r.id AND a.student_id=${id}::uuid
+          AND r.reported_student_id=a.student_id AND a.action='HIDE_CONTENT' AND a.revoked_at IS NULL
+          AND r.context->>'type'='IMAGE' AND lower(r.context->>'id')=${input.assetId}`;
+        await audit(tx, actor, id, 'IMAGE_RESTORED', input);
+        return { assetId: input.assetId, moderationHidden: false };
       });
     },
     async interests() {
@@ -205,13 +249,10 @@ export function createAdminRepository(db: PrismaClient = prisma) {
     ) {
       return db.$transaction(async (tx) => {
         await assertOperator(tx, actor);
-        const [row] = id
-          ? await tx.$queryRaw<
-              { id: string }[]
-            >`UPDATE student_private.interest_groups SET name=coalesce(${input.name ?? null},name),is_active=coalesce(${input.isActive ?? null},is_active) WHERE id=${id}::uuid RETURNING id`
-          : await tx.$queryRaw<
-              { id: string }[]
-            >`INSERT INTO student_private.interest_groups(name,is_active) VALUES(${input.name},${input.isActive ?? true}) RETURNING id`;
+        const [row] = await saveNamedRow('INTEREST_GROUP_NAME_TAKEN', id
+          ? tx.$queryRaw`UPDATE student_private.interest_groups SET name=coalesce(${input.name ?? null},name),is_active=coalesce(${input.isActive ?? null},is_active) WHERE id=${id}::uuid RETURNING id`
+          : tx.$queryRaw`INSERT INTO student_private.interest_groups(name,is_active) VALUES(${input.name},${input.isActive ?? true}) RETURNING id`
+        );
         if (!row) throw new AppError(404, 'Interest group not found.');
         await audit(tx, actor, null, 'INTEREST_GROUP_CHANGED', { id: row.id, ...input });
         return row;
@@ -230,13 +271,10 @@ export function createAdminRepository(db: PrismaClient = prisma) {
           if (!Array.isArray(groups) || !groups.length)
             throw new AppError(422, 'Active group not found.');
         }
-        const [row] = id
-          ? await tx.$queryRaw<
-              { id: string }[]
-            >`UPDATE public.interests SET name=coalesce(${input.name ?? null},name),is_active=coalesce(${input.isActive ?? null},is_active),updated_at=now() WHERE id=${id}::uuid RETURNING id`
-          : await tx.$queryRaw<
-              { id: string }[]
-            >`INSERT INTO public.interests(name,is_active) VALUES(${input.name},${input.isActive ?? true}) RETURNING id`;
+        const [row] = await saveNamedRow('INTEREST_NAME_TAKEN', id
+          ? tx.$queryRaw`UPDATE public.interests SET name=coalesce(${input.name ?? null},name),is_active=coalesce(${input.isActive ?? null},is_active),updated_at=now() WHERE id=${id}::uuid RETURNING id`
+          : tx.$queryRaw`INSERT INTO public.interests(name,is_active) VALUES(${input.name},${input.isActive ?? true}) RETURNING id`
+        );
         if (!row) throw new AppError(404, 'Interest not found.');
         if (input.groupId !== undefined)
           await tx.$executeRaw`INSERT INTO student_private.interest_classifications(interest_id,group_id) VALUES(${row.id}::uuid,${input.groupId}::uuid) ON CONFLICT(interest_id) DO UPDATE SET group_id=excluded.group_id`;
@@ -271,9 +309,9 @@ export function createAdminRepository(db: PrismaClient = prisma) {
     async createSemester(actor: string, input: z.infer<typeof SemesterSchema>) {
       return db.$transaction(async (tx) => {
         await assertOperator(tx, actor);
-        const [row] = await tx.$queryRaw<
-          { id: string }[]
-        >`INSERT INTO student_private.semesters(name,starts_on,ends_on) VALUES(${input.name},${input.startsOn}::date,${input.endsOn}::date) RETURNING id`;
+        const [row] = await saveNamedRow('SEMESTER_NAME_TAKEN',
+          tx.$queryRaw`INSERT INTO student_private.semesters(name,starts_on,ends_on) VALUES(${input.name},${input.startsOn}::date,${input.endsOn}::date) RETURNING id`
+        );
         await audit(tx, actor, null, 'SEMESTER_CREATED', { id: row.id, ...input });
         return row;
       });

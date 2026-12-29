@@ -14,6 +14,7 @@ import {
   InterestPatchSchema,
   InterestSchema,
   ReasonSchema,
+  RestoreImageSchema,
   RevisionQuerySchema,
   RevisionReviewSchema,
   RoleSchema,
@@ -76,6 +77,12 @@ export function createAdminRouter(service = adminService, auth: RequestHandler =
     '/accounts/:id/restore-profile',
     respond((req) =>
       service.restoreProfile(req.user!.id, id(req), ReasonSchema.parse(req.body).reason)
+    )
+  );
+  router.post(
+    '/accounts/:id/restore-image',
+    respond((req) =>
+      service.restoreImage(req.user!.id, id(req), RestoreImageSchema.parse(req.body))
     )
   );
   router.post(

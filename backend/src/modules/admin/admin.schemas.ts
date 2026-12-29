@@ -29,6 +29,7 @@ export const AssignmentSchema = z
   .object({ reviewerId: z.string().uuid(), reason: z.string().trim().min(1).max(2000) })
   .strict();
 export const ReasonSchema = z.object({ reason: z.string().trim().min(1).max(2000) }).strict();
+export const RestoreImageSchema = ReasonSchema.extend({ assetId: IdSchema.shape.id });
 export const GroupSchema = z.object({ name: text, isActive: z.boolean().optional() }).strict();
 export const GroupPatchSchema = GroupSchema.partial().refine(
   (value) => Object.keys(value).length > 0,
