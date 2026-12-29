@@ -1,0 +1,32 @@
+@startuml
+' frontend/src/pilot/PilotPasswordRecovery.tsx:95
+title Sơ đồ hoạt động UC-18: Khôi phục mật khẩu
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+:Nhập email .edu.vn;
+if (Địa chỉ hợp lệ?) then (Có)
+else (Không)
+  #FFF0EB:Báo lỗi email;
+  stop
+endif
+:Yêu cầu resetPasswordForEmail;
+:Nhập OTP khôi phục 6 chữ số;
+if (verifyOtp loại recovery thành công và phiên còn hạn?) then (Có)
+else (Không)
+  #FFF0EB:Yêu cầu mã mới hoặc bắt đầu lại;
+  stop
+endif
+:Gọi updateUser với mật khẩu mới;
+if (Supabase chấp nhận mật khẩu?) then (Có)
+else (Không)
+  #FFF0EB:Báo same_password, weak_password hoặc phiên hết hạn;
+  stop
+endif
+:Xóa trạng thái khôi phục và kết thúc phiên cục bộ;
+stop
+@enduml

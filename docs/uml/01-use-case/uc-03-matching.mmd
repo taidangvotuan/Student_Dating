@@ -1,0 +1,27 @@
+---
+title: Hình 3.4 · Nhóm Ghép đôi
+---
+flowchart LR
+    classDef actor fill:#FFF7E6,stroke:#916636,color:#36270C
+    classDef goal fill:#EBF4FF,stroke:#416A91,color:#112E50
+    S["Sinh viên"]:::actor
+    H["Hệ thống"]:::actor
+    subgraph SD["Student Dating"]
+        direction TB
+        U6(["UC-06<br/>Khám phá hồ sơ"]):::goal
+        U8(["UC-08<br/>Thích và ghép đôi"]):::goal
+        U9(["UC-09<br/>Xem lượt thích và quản lý bỏ qua"]):::goal
+        U13(["UC-13<br/>Chặn và bỏ chặn"]):::goal
+        U17(["UC-17<br/>Hủy và kết nối lại"]):::goal
+        Lock(["Khóa cặp và kiểm tra lại"])
+        Again(["Gửi lượt thích mới sau khi hủy"])
+    end
+    S --- U6
+    S --- U8
+    U8 --- H
+    S --- U9
+    S --- U13
+    S --- U17
+    U17 --- H
+    U8 -.->|«include»| Lock
+    Again -.->|«extend»| U17

@@ -1,0 +1,40 @@
+---
+title: "Sơ đồ hoạt động UC-01: Đăng ký và xác nhận email"
+---
+flowchart TD
+    %% frontend/src/pilot/PilotAuth.tsx:49
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1["Nhập email, họ tên, ngày sinh và mật khẩu"]
+    S --> N1
+    N2{"Email đúng miền .edu.vn và dữ liệu hợp lệ?"}
+    N1 --> N2
+    N3["Hiển thị lỗi tại biểu mẫu"]:::fail
+    N2 -->|Không| N3
+    N3 --> E3((Dừng))
+    N4["Gọi signUp của Supabase Auth"]
+    N2 -->|Có| N4
+    N5{"Tên 2–80 ký tự và ngày sinh hợp lệ, đủ 18 tuổi?"}
+    N4 --> N5
+    N6["Trigger từ chối đăng ký với check_violation"]:::fail
+    N5 -->|Không| N6
+    N6 --> E6((Dừng))
+    N7{"Auth báo tài khoản trùng?"}
+    N5 -->|Có| N7
+    N8["Hiện thông báo tài khoản đã đăng ký"]:::fail
+    N7 -->|Có| N8
+    N8 --> E8((Dừng))
+    N9["Tạo tài khoản, vai trò, hồ sơ ẩn và thiết lập riêng"]
+    N7 -->|Không| N9
+    N10["Nhập OTP email 6 chữ số và gọi verifyOtp"]
+    N9 --> N10
+    N11{"OTP đăng ký được Auth chấp nhận?"}
+    N10 --> N11
+    N12["Báo mã không hợp lệ, cho gửi lại sau thời gian chờ"]:::fail
+    N11 -->|Không| N12
+    N12 --> E12((Dừng))
+    N13["Xác nhận email và ghi sự kiện VERIFIED"]
+    N11 -->|Có| N13
+    F((Kết thúc)):::done
+    N13 --> F

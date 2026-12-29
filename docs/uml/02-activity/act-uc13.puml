@@ -1,0 +1,37 @@
+@startuml
+' backend/src/modules/interaction/interaction.repository.ts:175
+title Sơ đồ hoạt động UC-13: Chặn và bỏ chặn
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Tài khoản đủ điều kiện và vai trò USER?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự;
+  stop
+endif
+if (UUID hợp lệ và khác chính mình?) then (Có)
+else (Không)
+  #FFF0EB:422 · Đích tương tác không hợp lệ;
+  stop
+endif
+:Mở giao dịch và khóa theo cặp bằng advisory lock;
+if (Bỏ chặn?) then (Có)
+  :Chỉ xóa lệnh chặn của mình;
+  :Không khôi phục lượt thích hoặc kết nối;
+else (Không)
+  if (Hồ sơ đích tồn tại?) then (Có)
+  else (Không)
+    #FFF0EB:404 · Hồ sơ đích không khả dụng;
+    stop
+  endif
+  :Ghi hoặc giữ lệnh chặn;
+  :Xóa tương tác hai chiều, việc chờ và thông báo DUOC_THICH;
+  :Hủy ghép và ngừng phòng nếu còn kết nối;
+endif
+:Commit, chỉ phát sự kiện hủy khi có cặp bị hủy;
+stop
+@enduml

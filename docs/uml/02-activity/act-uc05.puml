@@ -1,0 +1,36 @@
+@startuml
+' backend/src/modules/profile/profile.service.ts:55
+title Sơ đồ hoạt động UC-05: Quản lý sở thích
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Tài khoản đủ điều kiện và vai trò USER?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự;
+  stop
+endif
+:Tải danh sách sở thích đang hoạt động;
+:Gửi các mục đã chọn và các mục muốn ẩn;
+if (Tối đa 20 mục và chỉ ẩn mục đã chọn?) then (Có)
+else (Không)
+  #FFF0EB:422 · Validation Error;
+  stop
+endif
+if (Hồ sơ tồn tại?) then (Có)
+else (Không)
+  #FFF0EB:404 · Profile not found.;
+  stop
+endif
+:Loại UUID trùng, đếm sở thích đang hoạt động;
+if (Mọi sở thích đều hợp lệ?) then (Có)
+else (Không)
+  #FFF0EB:422 · Có sở thích không tồn tại hoặc ngừng hoạt động;
+  stop
+endif
+:Thay danh sách và lưu is_visible cho từng mục;
+stop
+@enduml

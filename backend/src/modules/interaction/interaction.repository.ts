@@ -8,6 +8,7 @@ import {
   type PrismaClient,
 } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
+import { Match, StudentPair } from '../matching/match.domain.js';
 import { AppError } from '../../shared/errors/AppError.js';
 import { createNotificationRepository } from '../notification/notification.repository.js';
 import { findBlockBetween, lockEligiblePilotPair, lockInteractionPair, orderedStudentPair } from './interaction-pair.js';
@@ -192,16 +193,17 @@ export function createInteractionRepository(client: PrismaClient = prisma): Inte
     },
 
     async unmatchPair(actorId, targetId) {
-      const pair = orderedStudentPair(actorId, targetId);
+      const pair = new StudentPair(actorId, targetId);
       return client.$transaction(async (transaction) => {
         await lockInteractionPair(transaction, actorId, targetId);
         const match = await transaction.match.findUnique({
-          where: { studentAId_studentBId: pair },
+          where: { studentAId_studentBId: pair.toKey() },
           select: { status: true },
         });
         if (!match) throw new AppError(404, 'Match not found.');
         // Retrying a completed cancellation must not erase subsequent reconnect likes.
-        if (match.status === MatchStatus.DA_HUY) return [];
+        const current = new Match(null, pair, match.status);
+        if (!current.cancel()) return [];
         return cancelPair(transaction, actorId, targetId);
       });
     },

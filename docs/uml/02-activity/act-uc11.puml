@@ -1,0 +1,53 @@
+@startuml
+' backend/src/modules/chat/chat.service.ts:60
+title Sơ đồ hoạt động UC-11: Gửi, đọc và thu hồi tin
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Tài khoản đủ điều kiện và vai trò USER?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự;
+  stop
+endif
+:Chọn phòng và thao tác tin nhắn;
+if (Phòng thuộc người gọi?) then (Có)
+else (Không)
+  #FFF0EB:404 · Conversation not found.;
+  stop
+endif
+if (Cập nhật vị trí đọc?) then (Có)
+  if (Mốc là tin nhận trong đúng phòng?) then (Có)
+  else (Không)
+    #FFF0EB:422 · Mốc đọc không hợp lệ;
+    stop
+  endif
+  :Chỉ tiến mốc đọc, báo cho đối phương khi được phép;
+else (Không)
+  if (Gửi tin mới?) then (Có)
+    if (Nội dung sau khi cắt khoảng trắng dài 1–1.000 ký tự?) then (Có)
+    else (Không)
+      #FFF0EB:422 · Validation Error;
+      stop
+    endif
+  else (Không)
+    if (Tin tồn tại và do mình gửi?) then (Có)
+    else (Không)
+      #FFF0EB:404 · Không tìm thấy hoặc 403 · Không phải tác giả;
+      stop
+    endif
+  endif
+  :Mở giao dịch và khóa theo cặp bằng advisory lock;
+  if (Còn quyền trao đổi và không bị chặn?) then (Có)
+  else (Không)
+    #FFF0EB:409 · Phòng chỉ đọc;
+    stop
+  endif
+  :Lưu tin hoặc thu hồi bằng DA_XOA và xóa thân tin;
+  :Sau commit, phát sự kiện tạo hoặc xóa nếu có thay đổi;
+endif
+stop
+@enduml

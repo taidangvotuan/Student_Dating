@@ -1,19 +1,21 @@
 # UIT staging: Supabase + Render
 
+[Hồ sơ SE100](se100/README.md) · [Nghiệm thu 233 ca backend](implementation-acceptance.md)
+
 ## Phạm vi và dữ liệu
 
 - Dùng **Supabase project mới, riêng biệt**, không dùng database sản xuất hoặc dữ liệu sinh viên thật để nghiệm thu.
 - Frontend React/Vite, API Node và Redis-compatible Key Value được khai báo trong `render.yaml`. Blueprint chưa tạo tài nguyên cho đến khi được chạy trong tài khoản Render.
 - Bộ seed tự động chỉ chạy trên database loopback rỗng và yêu cầu `PILOT_E2E_DISPOSABLE=1`. Không dùng seed đó trên staging.
-- Đăng ký mở cho mọi email sinh viên `.edu.vn`, xác thực bằng mã OTP 6 số; không có roster/MSSV hay bước admin duyệt. Tài khoản quản trị cũng phải dùng email `.edu.vn`. Giữ tài khoản và audit; dùng deactivate/reactivate, không hard delete.
+- Đăng ký mở cho sinh viên đủ 18 tuổi có email thuộc miền `.edu.vn`, xác thực bằng mã OTP 6 số; không có roster/MSSV hay bước admin duyệt. Tài khoản quản trị cũng phải dùng email `.edu.vn`. Giữ tài khoản và audit; dùng deactivate/reactivate, không hard delete.
 
 ## Thiết lập Supabase
 
 1. Tạo project staging trong tài khoản được chọn; lưu credentials trong secret manager/Render Dashboard. Không đưa service-role key vào frontend, Git hoặc chat.
 2. Link đúng project bằng Supabase CLI và xem trước migration trước khi áp dụng. Thư mục làm việc là `backend`. Các migration trong `supabase/migrations` là nguồn schema; **không chạy `prisma db push` hoặc `prisma migrate dev` trên staging**.
-3. Cài toàn bộ migration theo thứ tự. Khi nâng cấp database cũ, xác minh bảng lịch sử migration trước: file role hook đã đổi từ timestamp trùng `20261105010000` sang `20261105010100`. Không chạy lại hook/schema theo phỏng đoán; đối chiếu function đang có và lịch sử SQL.
+3. Cài đủ 23 migration theo thứ tự đến `20261218000100_open_edu_signup_privacy.sql`. Khi nâng cấp database cũ, xác minh bảng lịch sử migration trước: file role hook đã đổi từ timestamp trùng `20261105010000` sang `20261105010100`. Không chạy lại hook/schema theo phỏng đoán; đối chiếu function đang có và lịch sử SQL.
 4. Auth: chỉ bật email/password; email confirmation bắt buộc; OTP dài 6 chữ số, hết hạn 600 giây. Cài nội dung `backend/supabase/templates/confirmation.html` vào Confirmation email template và `backend/supabase/templates/recovery.html` vào Reset password template (subject: `Mã đặt lại mật khẩu Student Dating`). Recovery gửi mã qua `resetPasswordForEmail`, xác minh bằng `verifyOtp` với `type: "recovery"`, rồi mới hiện form mật khẩu mới. Bật Custom Access Token hook trỏ `public.custom_access_token_hook`.
-5. Cấu hình SMTP thật trên Supabase Dashboard, rồi kiểm tra thư đến inbox UIT được phép. Local dùng Mailpit chỉ chứng minh luồng local, không chứng minh khả năng giao thư SMTP thật.
+5. Cấu hình SMTP thật trên Supabase Dashboard, rồi kiểm tra thư đến hộp thư sinh viên .edu.vn. Local dùng Mailpit chỉ chứng minh luồng local, không chứng minh khả năng giao thư SMTP thật.
 6. Đặt Auth Site URL bằng URL frontend HTTPS thực tế. Cho phép redirect chính xác `/login` và `/reset-password` trên domain đó.
 7. Migration tạo bucket `media-content` **private**, tối đa 5 MB, JPEG/PNG/WebP. Không thêm policy đọc công khai hoặc upload trực tiếp. API cấp signed URL, finalize kiểm tra bytes, quyền đọc được kiểm tra trước mỗi URL (hiệu lực 60 giây).
 
@@ -42,8 +44,10 @@ Blueprint theo [Render YAML reference](https://render.com/docs/blueprint-spec); 
 - Dùng bốn tài khoản tổng hợp A/B/MODERATOR/ADMIN mới, A/B đã xác thực email `.edu.vn` nhưng hồ sơ BI_AN, không có match/chat/report. Truyền `PILOT_E2E_LIVE=1`, `PILOT_E2E_WEB_URL`, `PILOT_E2E_API_URL`, `PILOT_E2E_{A,B,MODERATOR,ADMIN}_{EMAIL,PASSWORD}` qua môi trường an toàn; chạy `npm exec -- playwright test --config=playwright.live.config.ts` từ `frontend`.
 - Bộ browser này thay đổi dữ liệu; không chạy trên tài khoản người tham gia thật. Không dùng fixture cũ có unread notification/report để chạy lại; tạo bộ dữ liệu nghiệm thu riêng mới.
 - Xác minh riêng SMTP: signup OTP đúng/sai/hết hạn/resend, password recovery, từ chối email không phải `.edu.vn`. Kiểm tra mobile, hai trình duyệt, mất/kết nối lại Socket.IO, refresh deep-link chat.
-- Nghiệm thu nghiệp vụ: profile/ảnh chờ duyệt; reject giữ bản duyệt; không lộ identity; thích một phía không báo; hai phía tạo một chat; unmatch + hai likes mới dùng lại chat; block/unblock không tự rematch; hide chỉ ảnh hưởng một bên; report snapshot còn sau recall; claim/scope và revoke role; suspension tự hết hạn; 10 báo cáo và CSV.
-- Trước nâng cấp có dữ liệu thật: backup/snapshot, dry-run trên bản sao. Rollback ứng dụng về bản đã kiểm chứng; không chạy SQL down xóa dữ liệu. Nếu có lỗi quyền/identity: đóng signup, ẩn discovery qua quản trị, giữ audit, sửa migration tiến tới và chạy lại checks.
+- Nghiệm thu nghiệp vụ: profile/ảnh chờ duyệt; reject giữ bản duyệt; không lộ identity; kiểm tra thông báo theo kịch bản dưới đây; hai lượt thích đối ứng tạo một chat; unmatch + hai likes mới dùng lại chat; block/unblock không tự rematch; hide chỉ ảnh hưởng một bên; report snapshot còn sau recall; claim/scope và revoke role; suspension tự hết hạn; 10 báo cáo và CSV.
+- Với hai hồ sơ đã công khai và chưa từng ghép, A thích B lần đầu khi B chưa phản hồi. B nhận đúng một `DUOC_THICH`. Thích lặp không tạo thêm thông báo. B thích lại hoặc bỏ qua thì thông báo chuyển sang đã đọc. Khi ghép thành công, cả hai nhận `GHEP_DOI` sau khi worker xử lý.
+- Nếu hồ sơ A chưa công khai, kiểm tra `heldUntilPublished=true`. Khi A được công khai, B đọc hộp thư để nhận thông báo nếu lượt thích vẫn đủ điều kiện. Lượt thích để kết nối lại sau khi hủy vẫn riêng tư.
+- Trước nâng cấp có dữ liệu thật: backup/snapshot, dry-run trên bản sao. Rollback ứng dụng về bản đã kiểm chứng; không chạy SQL down xóa dữ liệu. Nếu có lỗi quyền/identity: cô lập bản triển khai bị lỗi ở tầng hạ tầng, giữ audit, sửa bằng migration bổ sung và chạy lại các kiểm tra.
 - Chỉ ghi staging **PASS** khi có URL, thời điểm, migration version và kết quả browser/SMTP thực tế. Chưa có tài khoản/project access thì staging là **chưa xác minh**, không suy từ kết quả local.
 
 ## Local không cần Docker

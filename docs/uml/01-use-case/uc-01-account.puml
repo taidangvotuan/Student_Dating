@@ -1,0 +1,31 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam usecaseBackgroundColor #EBF4FF
+title Hình 3.2 · Nhóm Tài khoản
+actor "Khách" as K
+actor "Sinh viên" as S
+actor "Kiểm duyệt viên" as M
+actor "Quản trị viên" as A
+actor "Supabase Auth" as B
+rectangle "Student Dating" {
+  usecase "UC-01\nĐăng ký và xác nhận email" as U1
+  usecase "UC-02\nĐăng nhập" as U2
+  usecase "UC-18\nKhôi phục mật khẩu" as U18
+  usecase "UC-22\nNgừng và kích hoạt lại tài khoản" as U22
+  usecase "Xác nhận OTP đăng ký" as Otp
+  usecase "Xác nhận OTP khôi phục" as Recover
+}
+K -- U1
+U1 -- B
+K -- U2
+U2 -- B
+K -- U18
+U18 -- B
+S -- U22
+M -- U22
+A -- U22
+U22 -- B
+U1 ..> Otp : <<include>>
+U18 ..> Recover : <<include>>
+@enduml

@@ -1,0 +1,41 @@
+@startuml
+' backend/src/modules/admin/admin.analytics.ts:12
+title Sơ đồ hoạt động UC-21: Xem thống kê và xuất CSV
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Vai trò ADMIN?) then (Có)
+else (Không)
+  #FFF0EB:403 · MODERATOR và USER không có quyền quản trị;
+  stop
+endif
+:Nhập ngày, học kỳ, khoa, khóa và trạng thái;
+if (Đúng định dạng và ngày đầu không sau ngày cuối?) then (Có)
+else (Không)
+  #FFF0EB:422 · Validation Error;
+  stop
+endif
+if (Có chọn học kỳ?) then (Có)
+  if (Học kỳ tồn tại?) then (Có)
+  else (Không)
+    #FFF0EB:404 · Semester not found.;
+    stop
+  endif
+  :Lấy phần giao hai khoảng ngày;
+else (Không)
+  :Dùng khoảng ngày đã lọc;
+endif
+:Đọc nhất quán bằng RepeatableRead theo giờ Việt Nam;
+:Tính tổng quan và 10 báo cáo;
+if (Yêu cầu tải CSV?) then (Có)
+  :Áp dụng cùng truy vấn và bảo vệ ô công thức;
+  :Tải student-dating-analytics.csv;
+else (Không)
+  :Hiển thị mốc dữ liệu, chỉ số và bảng tổng hợp;
+endif
+stop
+@enduml

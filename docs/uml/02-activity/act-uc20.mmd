@@ -1,0 +1,55 @@
+---
+title: "Sơ đồ hoạt động UC-20: Quản lý danh mục và cấu hình"
+---
+flowchart TD
+    %% backend/src/modules/admin/admin.router.ts:84
+    classDef fail fill:#FFF0EB,stroke:#BB5734,color:#65270F
+    classDef done fill:#E6F5EF,stroke:#367563,color:#17392F
+    S((Bắt đầu))
+    N1{"Vai trò ADMIN?"}
+    S --> N1
+    N2["403 · MODERATOR và USER không có quyền quản trị"]:::fail
+    N1 -->|Không| N2
+    N2 --> E2((Dừng))
+    N3["Chọn Sở thích hoặc Cấu hình"]
+    N1 -->|Có| N3
+    N4{"Thay đổi danh mục?"}
+    N3 --> N4
+    N5["Nhập tên, nhóm hoặc trạng thái"]
+    N4 -->|Có| N5
+    N6{"Mục cần sửa tồn tại và nhóm gán đang hoạt động?"}
+    N5 --> N6
+    N7["404 · Thiếu mục hoặc 422 · Nhóm không hợp lệ"]:::fail
+    N6 -->|Không| N7
+    N7 --> E7((Dừng))
+    N8["Tạo hoặc sửa nhóm, sở thích và phân loại"]
+    N6 -->|Có| N8
+    N9{"Thêm học kỳ?"}
+    N4 -->|Không| N9
+    N10{"Tên hợp lệ, ngày kết thúc sau ngày bắt đầu?"}
+    N9 -->|Có| N10
+    N11["422 · Validation Error"]:::fail
+    N10 -->|Không| N11
+    N11 --> E11((Dừng))
+    N12["Thêm học kỳ mới"]
+    N10 -->|Có| N12
+    N13["Nhập quy tắc, ngưỡng AI và version"]
+    N9 -->|Không| N13
+    N14{"Dữ liệu hợp lệ, ngưỡng thấp nhỏ hơn ngưỡng cao?"}
+    N13 --> N14
+    N15["422 · Validation Error"]:::fail
+    N14 -->|Không| N15
+    N15 --> E15((Dừng))
+    N16{"Version vẫn khớp khi cập nhật?"}
+    N14 -->|Có| N16
+    N17["409 · Tải lại cấu hình"]:::fail
+    N16 -->|Không| N17
+    N17 --> E17((Dừng))
+    N18["Lưu và tăng version lên một"]
+    N16 -->|Có| N18
+    N19["Ghi audit cùng giao dịch và tải lại dữ liệu"]
+    N8 --> N19
+    N12 --> N19
+    N18 --> N19
+    F((Kết thúc)):::done
+    N19 --> F

@@ -1,0 +1,31 @@
+---
+title: Hình 3.6 · Nhóm Quản trị & Kiểm duyệt
+---
+flowchart LR
+    classDef actor fill:#FFF7E6,stroke:#916636,color:#36270C
+    classDef goal fill:#EBF4FF,stroke:#416A91,color:#112E50
+    M["Kiểm duyệt viên"]:::actor
+    A["Quản trị viên"]:::actor
+    I["Dịch vụ AI"]:::actor
+    subgraph SD["Student Dating"]
+        direction TB
+        U15(["UC-15<br/>Duyệt phiên bản hồ sơ"]):::goal
+        U16(["UC-16<br/>Xử lý báo cáo"]):::goal
+        U19(["UC-19<br/>Quản lý tài khoản và phân công"]):::goal
+        U20(["UC-20<br/>Quản lý danh mục và cấu hình"]):::goal
+        U21(["UC-21<br/>Xem thống kê và xuất CSV"]):::goal
+        Owner(["Kiểm tra người phụ trách"])
+        Review(["Kiểm tra phân công báo cáo"])
+        Csv(["Tải tệp CSV"])
+    end
+    M --- U15
+    A --- U15
+    U15 --- I
+    M --- U16
+    A --- U16
+    A --- U19
+    A --- U20
+    A --- U21
+    U15 -.->|«include»| Owner
+    U16 -.->|«include»| Review
+    Csv -.->|«extend»| U21

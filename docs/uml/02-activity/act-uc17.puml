@@ -1,0 +1,47 @@
+@startuml
+' backend/src/modules/interaction/interaction.repository.ts:194
+title Sơ đồ hoạt động UC-17: Hủy và kết nối lại
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Tài khoản đủ điều kiện và vai trò USER?) then (Có)
+else (Không)
+  #FFF0EB:403 · Không đủ điều kiện hoặc STAFF_NOT_ALLOWED với nhân sự;
+  stop
+endif
+if (UUID hợp lệ và khác chính mình?) then (Có)
+else (Không)
+  #FFF0EB:422 · Đích tương tác không hợp lệ;
+  stop
+endif
+if (Yêu cầu kết nối lại?) then (Có)
+  :Gửi lượt thích mới bằng API like;
+  if (Hai bên đủ điều kiện và không bị chặn?) then (Có)
+  else (Không)
+    #FFF0EB:404 · Đích không khả dụng hoặc 409 · Có chặn;
+    stop
+  endif
+  :Chờ hai lượt thích mới và worker kiểm tra lại;
+  :Khi ghép lại, dùng phòng và lịch sử cũ;
+else (Không)
+  :Mở giao dịch và khóa theo cặp bằng advisory lock;
+  if (Tìm thấy cặp?) then (Có)
+  else (Không)
+    #FFF0EB:404 · Match not found.;
+    stop
+  endif
+  if (Đã ở trạng thái DA_HUY?) then (Có)
+    #FFF0EB:Giữ các lượt thích mới nếu có;
+    stop
+  else (Không)
+  endif
+  :Xóa tương tác hai chiều, việc chờ và thông báo DUOC_THICH;
+  :Đổi trạng thái sang DA_HUY và KHONG_HOAT_DONG;
+  :Giữ lịch sử, sau commit báo hủy cho hai bên;
+endif
+stop
+@enduml

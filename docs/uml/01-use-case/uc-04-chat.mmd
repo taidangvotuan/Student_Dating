@@ -1,0 +1,29 @@
+---
+title: Hình 3.5 · Nhóm Trò chuyện
+---
+flowchart LR
+    classDef actor fill:#FFF7E6,stroke:#916636,color:#36270C
+    classDef goal fill:#EBF4FF,stroke:#416A91,color:#112E50
+    S["Sinh viên"]:::actor
+    M["Kiểm duyệt viên"]:::actor
+    A["Quản trị viên"]:::actor
+    H["Hệ thống"]:::actor
+    subgraph SD["Student Dating"]
+        direction TB
+        U10(["UC-10<br/>Quản lý cuộc trò chuyện"]):::goal
+        U11(["UC-11<br/>Gửi, đọc và thu hồi tin"]):::goal
+        U12(["UC-12<br/>Quản lý thông báo"]):::goal
+        U14(["UC-14<br/>Gửi báo cáo vi phạm"]):::goal
+        Room(["Kiểm tra thành viên phòng"])
+        Proof(["Đính kèm bằng chứng"])
+    end
+    S --- U10
+    S --- U11
+    U11 --- H
+    S --- U12
+    M --- U12
+    A --- U12
+    U12 --- H
+    S --- U14
+    U11 -.->|«include»| Room
+    Proof -.->|«extend»| U14

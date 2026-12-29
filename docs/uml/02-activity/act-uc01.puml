@@ -1,0 +1,37 @@
+@startuml
+' frontend/src/pilot/PilotAuth.tsx:49
+title Sơ đồ hoạt động UC-01: Đăng ký và xác nhận email
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+:Nhập email, họ tên, ngày sinh và mật khẩu;
+if (Email đúng miền .edu.vn và dữ liệu hợp lệ?) then (Có)
+else (Không)
+  #FFF0EB:Hiển thị lỗi tại biểu mẫu;
+  stop
+endif
+:Gọi signUp của Supabase Auth;
+if (Tên 2–80 ký tự và ngày sinh hợp lệ, đủ 18 tuổi?) then (Có)
+else (Không)
+  #FFF0EB:Trigger từ chối đăng ký với check_violation;
+  stop
+endif
+if (Auth báo tài khoản trùng?) then (Có)
+  #FFF0EB:Hiện thông báo tài khoản đã đăng ký;
+  stop
+else (Không)
+endif
+:Tạo tài khoản, vai trò, hồ sơ ẩn và thiết lập riêng;
+:Nhập OTP email 6 chữ số và gọi verifyOtp;
+if (OTP đăng ký được Auth chấp nhận?) then (Có)
+else (Không)
+  #FFF0EB:Báo mã không hợp lệ, cho gửi lại sau thời gian chờ;
+  stop
+endif
+:Xác nhận email và ghi sự kiện VERIFIED;
+stop
+@enduml

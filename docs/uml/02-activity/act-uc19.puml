@@ -1,0 +1,52 @@
+@startuml
+' backend/src/modules/admin/admin.repository.ts:49
+title Sơ đồ hoạt động UC-19: Quản lý tài khoản và phân công
+skinparam shadowing false
+skinparam wrapWidth 310
+skinparam activity {
+  BackgroundColor #F0F6FC
+  BorderColor #416A91
+}
+start
+if (Vai trò ADMIN?) then (Có)
+else (Không)
+  #FFF0EB:403 · MODERATOR và USER không có quyền quản trị;
+  stop
+endif
+:Chọn thao tác quản trị;
+if (Giao vụ việc cho người nhận xử lý?) then (Có)
+  :Nhập mã người duyệt và lý do;
+  :Kiểm tra quyền ADMIN của người giao và MODERATOR hoặc ADMIN của người nhận;
+  if (Không liên quan vụ việc và hồ sơ hoặc đơn còn mở?) then (Có)
+  else (Không)
+    #FFF0EB:403 · Xung đột, 404 · Thiếu vụ việc hoặc 409 · Đã duyệt;
+    stop
+  endif
+  :Ghi assigned_to hoặc report_assignments;
+else (Không)
+  :Tra danh sách email che hoặc tìm chính xác;
+  if (Yêu cầu và lý do hợp lệ?) then (Có)
+  else (Không)
+    #FFF0EB:422 · Validation Error;
+    stop
+  endif
+  if (Đổi vai trò?) then (Có)
+    :Khóa thay đổi vai trò và kiểm tra lại quyền;
+    if (Có đích và còn quản trị viên hoạt động khi hạ quyền?) then (Có)
+    else (Không)
+      #FFF0EB:404 · Thiếu tài khoản hoặc 409 · ADMIN cuối cùng;
+      stop
+    endif
+    :Cập nhật user_roles;
+  else (Không)
+    if (Có thể mở khóa hoặc hiện lại hồ sơ?) then (Có)
+    else (Không)
+      #FFF0EB:403 · Tự hiện hồ sơ hoặc 409 · Trạng thái không phù hợp;
+      stop
+    endif
+    :Gỡ khóa hoặc cờ ẩn theo thao tác, giữ trạng thái tự ngừng;
+  endif
+endif
+:Ghi nhật ký cùng giao dịch, ngắt socket sau commit nếu đổi vai trò;
+stop
+@enduml

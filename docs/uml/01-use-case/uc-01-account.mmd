@@ -1,0 +1,32 @@
+---
+title: Hình 3.2 · Nhóm Tài khoản
+---
+flowchart LR
+    classDef actor fill:#FFF7E6,stroke:#916636,color:#36270C
+    classDef goal fill:#EBF4FF,stroke:#416A91,color:#112E50
+    K["Khách"]:::actor
+    S["Sinh viên"]:::actor
+    M["Kiểm duyệt viên"]:::actor
+    A["Quản trị viên"]:::actor
+    B["Supabase Auth"]:::actor
+    subgraph SD["Student Dating"]
+        direction TB
+        U1(["UC-01<br/>Đăng ký và xác nhận email"]):::goal
+        U2(["UC-02<br/>Đăng nhập"]):::goal
+        U18(["UC-18<br/>Khôi phục mật khẩu"]):::goal
+        U22(["UC-22<br/>Ngừng và kích hoạt lại tài khoản"]):::goal
+        Otp(["Xác nhận OTP đăng ký"])
+        Recover(["Xác nhận OTP khôi phục"])
+    end
+    K --- U1
+    U1 --- B
+    K --- U2
+    U2 --- B
+    K --- U18
+    U18 --- B
+    S --- U22
+    M --- U22
+    A --- U22
+    U22 --- B
+    U1 -.->|«include»| Otp
+    U18 -.->|«include»| Recover
