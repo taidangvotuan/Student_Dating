@@ -346,10 +346,7 @@ function Admission() {
         </div>
       </main>
     );
-  if (
-    resource.data.deactivated ||
-    resource.data.accountStatus !== "HOAT_DONG"
-  )
+  if (resource.data.deactivated || resource.data.accountStatus !== "HOAT_DONG")
     return <AccountGate account={resource.data} />;
   if (resource.data.role !== "USER")
     return <StaffShell isAdmin={resource.data.role === "ADMIN"} />;

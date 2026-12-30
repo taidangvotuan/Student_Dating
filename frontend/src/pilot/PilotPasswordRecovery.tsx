@@ -174,9 +174,7 @@ export function PilotPasswordRecovery() {
         localSessionCleared = false;
       }
       setLogoutFailed(!localSessionCleared);
-      setNotice(
-        localSessionCleared ? t("auth.signoutLocalClearedNotice") : "",
-      );
+      setNotice(localSessionCleared ? t("auth.signoutLocalClearedNotice") : "");
       setError(
         localSessionCleared
           ? t("auth.signoutRemoteUnconfirmedError")

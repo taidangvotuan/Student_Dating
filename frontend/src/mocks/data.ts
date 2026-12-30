@@ -29,6 +29,7 @@ export const defaultPreferences: Preferences = {
   maxAge: 26,
   preferredGender: "",
   preferredFaculty: "",
+  preferredCohort: "",
   verifiedOnly: false,
 };
 export const avatars = [
@@ -112,6 +113,10 @@ export const candidates: Candidate[] = [
     likedMe: true,
   },
 ];
+export const cohorts = [...new Set(candidates.map((person) => person.cohort))]
+  .sort()
+  .reverse();
+
 export function createInitialState(): DemoState {
   return {
     version: 1,

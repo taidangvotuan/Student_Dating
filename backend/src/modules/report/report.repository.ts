@@ -28,8 +28,9 @@ export interface ReportRepository {
   findDuplicate(
     reporterId: string,
     reportedStudentId: string,
-    contextFingerprint: string
-  ): Promise<ReportRecord | undefined>;
+    contextFingerprint: string,
+    contextType: NonNullable<CreateReportBody['context']>['type']
+  ): Promise<{ id: string } | undefined>;
   listReports(
     reviewerId: string,
     query: ListReportsQuery
@@ -101,16 +102,24 @@ export function createReportRepository(
         return report;
       });
     },
-    async findDuplicate(reporterId, reportedStudentId, contextFingerprint) {
+    async findDuplicate(reporterId, reportedStudentId, contextFingerprint, contextType) {
+      // Earlier releases stored omitted contexts as {} and accepted arbitrary profile IDs.
+      const contextFilter: Prisma.ReportWhereInput = contextType === 'PROFILE'
+        ? { OR: [
+            { contextFingerprint },
+            { context: { equals: {} } },
+            { context: { path: ['type'], equals: 'PROFILE' } },
+          ] }
+        : { contextFingerprint };
       return (
         (await db.report.findFirst({
           where: {
             reporterId,
             reportedStudentId,
-            contextFingerprint,
+            ...contextFilter,
             status: { in: [ReportStatus.CHO_DUYET, ReportStatus.DANG_XU_LY] },
           },
-          include: reportInclude,
+          select: { id: true },
         })) ?? undefined
       );
     },

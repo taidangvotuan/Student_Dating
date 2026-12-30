@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Check } from "lucide-react";
 import { useDemo } from "../../app/DemoProvider";
-import { avatars, faculties, interests } from "../../mocks/data";
+import { avatars, cohorts, faculties, interests } from "../../mocks/data";
 import {
   Button,
   DateField,
@@ -198,7 +198,9 @@ export default function ProfilePage() {
         >
           <section style={{ display: "grid", gap: "18px" }}>
             <div>
-              <h2 className="folio-subhead">{t("profile.demoPersonalHeading")}</h2>
+              <h2 className="folio-subhead">
+                {t("profile.demoPersonalHeading")}
+              </h2>
               <p
                 className="muted"
                 style={{ margin: "4px 0 0", fontSize: "13px" }}
@@ -299,6 +301,11 @@ export default function ProfilePage() {
                 value={draft.email}
                 readOnly
               />
+              <Field
+                label={t("profile.schoolDomain")}
+                value={draft.email.split("@")[1]?.toLowerCase() ?? ""}
+                readOnly
+              />
             </div>
           </section>
 
@@ -373,7 +380,9 @@ export default function ProfilePage() {
           </section>
 
           <section style={sectionStyle}>
-            <h2 className="folio-subhead">{t("profile.demoMatchingHeading")}</h2>
+            <h2 className="folio-subhead">
+              {t("profile.demoMatchingHeading")}
+            </h2>
             <SelectField
               label={t("common.connectionGoal")}
               value={draft.connectionGoal}
@@ -445,6 +454,23 @@ export default function ProfilePage() {
                 {faculties.map((item) => (
                   <option key={item} value={item}>
                     {translateFaculty(item, locale)}
+                  </option>
+                ))}
+              </SelectField>
+              <SelectField
+                label={t("discovery.preferredCohort")}
+                value={draft.preferences.preferredCohort ?? ""}
+                onChange={(e) =>
+                  set("preferences", {
+                    ...draft.preferences,
+                    preferredCohort: e.target.value,
+                  })
+                }
+              >
+                <option value="">{t("common.all")}</option>
+                {cohorts.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
                   </option>
                 ))}
               </SelectField>
@@ -557,7 +583,11 @@ export default function ProfilePage() {
                 “{draft.bio.trim()}”
               </p>
             )}
-            <Tags items={draft.interests.map((item) => translateInterest(item, locale))} />
+            <Tags
+              items={draft.interests.map((item) =>
+                translateInterest(item, locale),
+              )}
+            />
             {draft.connectionGoal && (
               <p
                 style={{

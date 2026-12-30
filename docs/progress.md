@@ -1,6 +1,12 @@
 # Project Progress
 
-_Last updated: 2026-12-09_
+_Last updated 2026-12-30 (Vietnam time)_
+
+## Pilot release status
+
+The local stack passed the checks below. Public staging has not been provisioned or verified. Before inviting real students, verify public HTTPS and WebSocket traffic, SMTP delivery and recovery, the Render deployment and shutdown cycle, and a staffed support URL. See the [staging runbook](staging-runbook.md).
+
+The prepared [main ruleset](../.github/rulesets/main.json) still needs activation by a repository administrator. The file alone does not protect the branch.
 
 ---
 
@@ -17,7 +23,7 @@ _Last updated: 2026-12-09_
 | Account (`src/modules/account/`) | ✅ Complete | Email-based student verification status and account lifecycle |
 | User (`src/modules/user/`) | ✅ Complete | Participant information, staff role assignment, and account restoration |
 | Report (`src/modules/report/`) | ✅ Complete | Report tickets, evidence, moderation workflow, and processing history |
-| CI/CD (`.github/workflows/`) | ✅ Complete | Backend quality gates, GHCR image publishing, and Render deployment hook |
+| CI/CD (`.github/workflows/`) | Checks configured | Four PR jobs, conditional GHCR publishing and optional Render deployment hook |
 
 ---
 
@@ -34,7 +40,7 @@ _Last updated: 2026-12-09_
 ### Supabase Admin Client (`src/supabase/supabase.ts`)
 - **Status: ✅ Complete**
 - Single `supabaseAdmin` instance using `SUPABASE_SERVICE_ROLE_KEY`.
-- Used exclusively by the `authenticate` middleware; never returned in responses.
+- Used by server-side authentication, account and media services. The service key never goes to the browser.
 
 ---
 
@@ -67,6 +73,8 @@ _Last updated: 2026-12-09_
 ### Implementation (`src/modules/discovery/`)
 - **Status: ✅ Complete**
 - Returns eligible, published profiles with the verified `.edu.vn` email badge. The CR-08 criteria use age, gender, faculty, cohort and interests.
+- Filters compare public values only. Known faculty abbreviations such as CNTT match the full faculty name. Numeric cohorts match K2022, Khóa 2022 and 2022 without guessing a year from a class number.
+- The student can see the domain of their verified school address. Public display is opt-in and excludes the email address.
 - Excludes profiles that are unavailable, already interacted with, blocked, or already matched.
 - Uses bounded pagination and a single feed query for the discovery results.
 
@@ -77,7 +85,7 @@ _Last updated: 2026-12-09_
 ### Implementation (`src/modules/interaction/`)
 - **Status: ✅ Complete**
 - Provides separate authenticated actions for like, skip, and block, with `targetId` in the URL.
-- Persists likes before publishing `interaction.like-created`; the successful like response reports the action only and does not wait for matching.
+- Records matching work in PostgreSQL. The HTTP response acknowledges the like without waiting for the matching worker.
 - Blocks clear interactions between the users and delegate match cancellation to Matching; Matching delegates conversation deactivation to Chat.
 
 | Method | Path | Description |
@@ -109,7 +117,7 @@ _Last updated: 2026-12-09_
 
 ### Implementation (`src/modules/matching/`)
 - **Status: ✅ Complete**
-- Handles `interaction.like-created` asynchronously through a listener initialized at application startup.
+- The matching worker processes the durable pair queue and retries failed jobs.
 - Creates or reactivates a match only when both accounts are active, there is no block in either direction, and a reciprocal like exists.
 - Owns match cancellation; Chat owns associated conversation lifecycle changes.
 - The durable matching worker persists the match, conversation and notification recipients together.
@@ -142,8 +150,8 @@ _Last updated: 2026-12-09_
 
 ### Implementation (`src/modules/report/`)
 - **Status: ✅ Complete**
-- Creates report tickets with reporter/target IDs, reason category/note, context, and one to five HTTPS evidence URLs.
-- Prevents duplicate active reports for the same reporter, target, and context.
+- Accepts up to five optional HTTPS evidence URLs. Profile reports have one canonical identity per reporter and target while open, including older reports submitted with an arbitrary ID. Specific images, conversations and messages require validated content IDs.
+- The API shares counters in Redis. Each 60-second window allows 600 API requests per IP, 240 per authenticated account and five report attempts per account. Exceeding a limit returns HTTP 429 with `Retry-After`.
 - Provides moderator/admin queue listing, detail inspection, status transitions, and transactional processing history.
 - Publishes report events for reporter notifications.
 
@@ -154,18 +162,28 @@ _Last updated: 2026-12-09_
 | `GET` | `/api/reports/:reportId` | MODERATOR, ADMIN | Get report details and history |
 | `PATCH` | `/api/reports/:reportId/status` | MODERATOR, ADMIN | Review and update report status |
 
+## Moderation, consent and support
+
+- New signups accept the versioned terms before submitting the form. The Auth trigger requires matching consent and stores a private timestamp. Existing users have no inferred consent.
+- Students can read community rules, use the configured support link, and request account deletion. A restricted account can view the recorded reason, expiry and appeal form. Administrators can review and answer requests. Submitting a request does not erase data or lift a sanction.
+- Display names, biographies and photos share one review decision. An already published name remains visible until approval. A hidden image can be restored independently of the rest of the profile, with an audit entry.
+- The account lookup HTTP route goes through the admin service and checks the actor's role. Duplicate catalog names return HTTP 409 with localized messages.
+- HTTP and Socket.IO use one origin policy. Production startup requires `PILOT_WEB_ORIGIN`. Shutdown drains HTTP requests, running jobs and notification writes, and releases Redis and Prisma with a 25-second deadline.
+
 ## CI/CD and Docker
 
-- `.github/workflows/backend-ci.yml` runs backend quality checks only when `backend/**` changes.
-- Pushes to `main` or `v*.*.*` tags publish the multistage backend image to `ghcr.io/<GHCR_USERNAME>/dating-app-backend`.
-- GHCR authentication uses the `GHCR_USERNAME` repository variable and `GHCR_TOKEN` secret.
-- A successful GHCR push triggers Render using `RENDER_DEPLOY_HOOK_URL`.
-- Docker runtime uses Node 22, Prisma-compatible OpenSSL, production dependencies, and a non-root user; migrations remain a separate deployment step.
+- Every PR targeting `main` runs backend quality, frontend quality including Prettier, a database upgrade and clean install, and a live pilot journey with disposable services.
+- The image job runs after those checks on qualifying pushes to `main` and version tags. It publishes to `ghcr.io/<GHCR_USERNAME>/dating-app-backend` using the configured GHCR credentials. Pull requests skip publishing.
+- The Render hook requires `PILOT_STAGING_AUTO_DEPLOY=true` and `RENDER_STAGING_DEPLOY_HOOK_URL`. Apply migrations separately before rollout.
 
-## Verification
+## Local verification
 
-- `npm test` — 142 tests passed.
-- `npm run build` — passed.
-- `npm run prisma:validate` — passed.
-- `npm audit --omit=dev --omit=optional --audit-level=high` — 0 vulnerabilities.
-- Docker image build and runtime-content smoke check — passed.
+| Check | Result |
+| --- | --- |
+| Backend | 273/273 tests passed. TypeScript build and Prisma validation passed. The production dependency audit reported zero vulnerabilities. |
+| Frontend | 51/51 tests passed. Typecheck, lint, Prettier and production build passed. |
+| Browser with demo or mocked services | 24 demo and 60 pilot tests passed across desktop and mobile scenarios. |
+| Database | 26 migrations through `20261229030000_study_filters.sql`. Legacy upgrade preserved the account and conversation fixtures. All seven SQL suites passed after a fresh installation. |
+| Real local services | One live browser journey and five integration suites passed with local Supabase Auth, Mailpit, Storage, PostgreSQL and Redis. The 20-attempt profile report test persisted one report. |
+| Backend container | Node 22 image built and ran as a non-root user. Health, Prisma, Supabase, CORS, core acceptance and SIGTERM exit code 0 were verified locally. |
+| External services | SMTP delivery outside Mailpit, public TLS, GHCR publishing and Render staging remain unverified. |

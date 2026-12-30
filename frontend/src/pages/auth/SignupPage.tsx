@@ -5,6 +5,7 @@ import { useDemo } from "../../app/DemoProvider";
 import { useI18n } from "../../i18n";
 import { createInitialState } from "../../mocks/data";
 import { getEduEmailError, isEduEmail, signupError } from "../../services/auth";
+import { Terms, TermsConsent } from "../../components/auth/TermsConsent";
 import { AuthAlert } from "../../pilot/AuthAlert";
 import { OtpResendButton, useOtpCooldown } from "../../pilot/OtpResend";
 
@@ -22,6 +23,7 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
   const [pending, setPending] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const { seconds, isCoolingDown, start: startCooldown } = useOtpCooldown();
@@ -42,6 +44,7 @@ export default function SignupPage() {
       locale,
     );
     if (problem) return setError(problem);
+    if (!accepted) return setError(t("help.required"));
     setPassword("");
     setOtp("");
     setPending(true);
@@ -94,7 +97,9 @@ export default function SignupPage() {
         {pending ? (
           <>
             <p>{t("auth.verifyEmailDesc", { email: address })}</p>
-            <p className="muted">Demo OTP: <strong>{DEMO_OTP}</strong></p>
+            <p className="muted">
+              Demo OTP: <strong>{DEMO_OTP}</strong>
+            </p>
             <Field
               label={`${t("common.studentEmail")} (.edu.vn)`}
               type="email"
@@ -172,6 +177,8 @@ export default function SignupPage() {
               minLength={8}
               required
             />
+            <Terms />
+            <TermsConsent accepted={accepted} onChange={setAccepted} />
             <Button type="submit">{t("auth.submitSignup")}</Button>
             <div className="coastal-form-links">
               <Link to="/login">{t("auth.signInTitle")}</Link>

@@ -1,12 +1,22 @@
 import { z } from "zod";
 import { translate, type Locale } from "../i18n";
 
+// A missing or invalid optional link must not block in-app account requests.
+export const supportUrl = z
+  .url({ protocol: /^https?$/ })
+  .transform((value) => {
+    const url = new URL(value);
+    return url.username || url.password ? undefined : url.href;
+  })
+  .optional()
+  .catch(undefined);
+
 const pilotConfigSchema = z.object({
   mode: z.literal("pilot"),
   api: z.url({ protocol: /^https?$/ }),
   supabase: z.url({ protocol: /^https?$/ }),
   key: z.string().trim().min(1),
-  support: z.url({ protocol: /^https?$/ }).optional(),
+  support: supportUrl,
 });
 
 const mode = import.meta.env.VITE_APP_MODE ?? "demo";
@@ -23,6 +33,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -57,10 +68,20 @@ const statusErrorKey = (status: number) => {
   }
 };
 
-export const errorText = (error: unknown, locale: Locale = "vi") =>
-  error instanceof ApiError
-    ? translate(locale, statusErrorKey(error.status))
-    : translate(locale, "error.network");
+export function errorText(error: unknown, locale: Locale = "vi") {
+  if (!(error instanceof ApiError)) return translate(locale, "error.network");
+  if (error.status === 409) {
+    switch (error.code) {
+      case "INTEREST_GROUP_NAME_TAKEN":
+        return translate(locale, "error.interestGroupNameTaken");
+      case "INTEREST_NAME_TAKEN":
+        return translate(locale, "error.interestNameTaken");
+      case "SEMESTER_NAME_TAKEN":
+        return translate(locale, "error.semesterNameTaken");
+    }
+  }
+  return translate(locale, statusErrorKey(error.status));
+}
 
 export interface RequestOptions {
   method?: "POST" | "PUT" | "PATCH" | "DELETE";
@@ -70,7 +91,7 @@ export interface RequestOptions {
 
 export async function pilotRequest<Schema extends z.ZodType>(
   origin: string,
-  token: string,
+  token: string | null,
   path: string,
   schema: Schema,
   { method, body, signal }: RequestOptions = {},
@@ -80,16 +101,20 @@ export async function pilotRequest<Schema extends z.ZodType>(
     signal,
     cache: "no-store",
     headers: {
-      Authorization: `Bearer ${token}`,
+      ...(token && { Authorization: `Bearer ${token}` }),
       ...(body && { "Content-Type": "application/json" }),
     },
     ...(body && { body: JSON.stringify(body) }),
   });
   if (!response.ok) {
+    const details = z
+      .object({ code: z.string() })
+      .safeParse(await response.json().catch(() => null));
     throw new ApiError(
       response.status,
       errorMessages[response.status] ||
         "Máy chủ đang gặp sự cố. Vui lòng thử lại.",
+      details.data?.code,
     );
   }
   if (response.status === 204) return schema.parse(undefined);
@@ -102,6 +127,15 @@ export const payload = <Schema extends z.ZodType>(data: Schema) =>
     .transform((result) => result.data)
     .pipe(data);
 export const acknowledgement = z.unknown();
+export function getCommunityRules(origin: string, signal: AbortSignal) {
+  return pilotRequest(
+    origin,
+    null,
+    "/account/community-rules",
+    payload(z.object({ communityRules: z.string() })),
+    { signal },
+  );
+}
 /** `heldUntilPublished`: the sender's own profile is not published yet, so the like waits. */
 export const likeResponse = payload(
   z.object({ heldUntilPublished: z.boolean().optional() }),
@@ -118,6 +152,8 @@ export const accountResponse = payload(
     email: z.string(),
     emailVerified: z.boolean(),
     accountStatus: z.string(),
+    restrictionReason: z.string().nullish(),
+    restrictionEndsAt: z.iso.datetime({ offset: true }).nullish(),
     deactivated: z.boolean(),
     verified: z.boolean(),
     canReactivate: z.boolean(),
@@ -126,6 +162,7 @@ export const accountResponse = payload(
 const revisionSchema = z.object({
   id: z.string(),
   version: z.number(),
+  displayName: nullableString,
   bio: nullableString,
   avatarAssetId: z.string().nullable(),
   avatarModerationHidden: z.boolean().default(false),
@@ -138,6 +175,7 @@ const revisionSchema = z.object({
 export const privacySchema = z.object({
   age: z.boolean(),
   gender: z.boolean(),
+  school: z.boolean().default(false),
   faculty: z.boolean(),
   cohort: z.boolean(),
   interests: z.boolean(),
@@ -152,6 +190,7 @@ export const meResponse = payload(
 export const profileResponse = payload(
   z.object({
     fullName: z.string(),
+    schoolDomain: nullableString,
     birthDate: z.string(),
     bio: nullableString,
     gender: nullableString,
@@ -167,6 +206,7 @@ export const profileResponse = payload(
     privacy: privacySchema.default({
       age: true,
       gender: true,
+      school: false,
       faculty: true,
       cohort: true,
       interests: true,
@@ -191,6 +231,7 @@ export type Criteria = z.infer<typeof criteriaResponse>;
 
 export const candidateSchema = z.object({
   studentId: z.string(),
+  schoolDomain: nullableString,
   fullName: z.string(),
   age: z.number().nullable(),
   cohort: nullableString,

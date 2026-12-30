@@ -4,6 +4,7 @@ import { UserRole } from '@prisma/client';
 import { supabaseAdmin } from '../../supabase/supabase.js';
 import { z } from 'zod';
 import { resolvePilotAccount } from './pilot-account.js';
+import { limitAccount } from './rate-limit.js';
 import { AppError } from '../errors/AppError.js';
 
 declare global {
@@ -33,28 +34,31 @@ async function verifySupabaseIdentity(token: string): Promise<string | null> {
   return studentId.success ? studentId.data : null;
 }
 
+async function verifyRequest(req: Request, res: Response, verifyIdentity: typeof verifySupabaseIdentity) {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) {
+    throw new AppError(401, 'Missing or invalid Authorization header.');
+  }
+  const token = header.slice(7).trim();
+  if (!token) throw new AppError(401, 'Bearer token cannot be empty.');
+  let studentId: string | null;
+  try {
+    studentId = await verifyIdentity(token);
+  } catch {
+    studentId = null;
+  }
+  if (!studentId) throw new AppError(401, 'Invalid or expired token.');
+  await limitAccount(studentId, res);
+  return studentId;
+}
+
 export function createAuthenticate(
   verifyIdentity = verifySupabaseIdentity,
   getAccount = resolvePilotAccount
 ) {
-  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
-    const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) {
-      return next(new AppError(401, 'Missing or invalid Authorization header.'));
-    }
-
-    const token = header.slice(7).trim();
-    if (!token) return next(new AppError(401, 'Bearer token cannot be empty.'));
-
-    let studentId: string | null;
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      studentId = await verifyIdentity(token);
-    } catch {
-      studentId = null;
-    }
-    if (!studentId) return next(new AppError(401, 'Invalid or expired token.'));
-
-    try {
+      const studentId = await verifyRequest(req, res, verifyIdentity);
       const account = await getAccount(studentId);
       if (!account) return next(new AppError(403, 'Account is not eligible for the UIT pilot.'));
       req.user = { id: studentId };
@@ -71,15 +75,13 @@ export const authenticate = createAuthenticate();
 
 /** Verifies only the Auth identity; enrollment/lifecycle endpoints apply their own state guards. */
 export function createIdentityAuthenticate(verifyIdentity = verifySupabaseIdentity) {
-  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
-    const header = req.headers.authorization;
-    if (!header?.startsWith('Bearer ') || !header.slice(7).trim()) return next(new AppError(401, 'Missing or invalid Authorization header.'));
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const id = await verifyIdentity(header.slice(7).trim());
-      if (!id) return next(new AppError(401, 'Invalid or expired token.'));
-      req.user = { id };
-      next();
-    } catch { next(new AppError(401, 'Invalid or expired token.')); }
+      req.user = { id: await verifyRequest(req, res, verifyIdentity) };
+    } catch (error) {
+      return next(error);
+    }
+    next();
   };
 }
 export const authenticateIdentity = createIdentityAuthenticate();

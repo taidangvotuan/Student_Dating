@@ -1,13 +1,11 @@
 import { ReportReasonCategory, ReportStatus } from '@prisma/client';
 import { z } from 'zod';
 
-const ReportContextSchema = z
-  .object({
-    type: z.enum(['PROFILE', 'IMAGE', 'MESSAGE', 'CONVERSATION', 'INTERACTION', 'MATCH', 'OTHER']),
-    id: z.string().uuid().transform(value => value.toLowerCase()).optional(),
-    metadata: z.record(z.string(), z.unknown()).optional(),
-  })
-  .strict();
+const ContextId = z.string().uuid().transform(value => value.toLowerCase());
+const ReportContextSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('PROFILE'), id: ContextId.optional() }),
+  z.strictObject({ type: z.enum(['IMAGE', 'MESSAGE', 'CONVERSATION']), id: ContextId }),
+]);
 
 const HttpsUrlSchema = z
   .string()
@@ -32,7 +30,16 @@ export const CreateReportSchema = z
     context: ReportContextSchema.optional(),
     evidenceUrls: z.array(HttpsUrlSchema).max(5).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(({ context, reportedStudentId }, issues) => {
+    if (context?.type === 'PROFILE' && context.id && context.id !== reportedStudentId) {
+      issues.addIssue({
+        code: 'custom',
+        path: ['context', 'id'],
+        message: 'A profile report must refer to the reported student.',
+      });
+    }
+  });
 
 export const ReportIdParamsSchema = z.object({
   reportId: z.string().uuid().transform(value => value.toLowerCase()),

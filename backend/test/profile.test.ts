@@ -187,6 +187,7 @@ describe('Profile Module', () => {
         privacy: {},
         approvedRevision: {
           id: 'approved',
+          displayName: 'Nickname',
           bio: 'Approved public bio',
           avatarAssetId: null,
           avatarModerationHidden: false,
@@ -243,6 +244,7 @@ describe('Profile Module', () => {
 
       editorial.pendingRevision = {
         id: 'pending',
+        displayName: 'Nickname',
         bio: 'Pending revised bio',
         avatarAssetId: null,
         avatarModerationHidden: false,
@@ -257,6 +259,42 @@ describe('Profile Module', () => {
       });
       assert.equal(retried.pendingRevision?.id, 'pending');
       assert.ok(!statements.some((sql) => sql.includes('profile_revisions')));
+    });
+    it('reviews name-only edits and keeps private and rejected edits out of the public name', async () => {
+      const submitted = { id: 'r1', displayName: 'Approved', bio: 'Public bio', version: 1,
+        avatarAssetId: null, avatarModerationHidden: false, status: 'APPROVED', reason: null };
+      const editorial: EditorialProfile = {
+        displayName: submitted.displayName, phone: null, privacy: {},
+        approvedRevision: submitted, pendingRevision: null,
+      };
+      const writes: { sql: string; values: unknown[] }[] = [];
+      const db = {
+        async $queryRaw() { return [editorial]; },
+        async $executeRaw(strings: TemplateStringsArray, ...values: unknown[]) {
+          writes.push({ sql: strings.join('?'), values });
+          return 1;
+        },
+        profile: { async update() { return { studentId: 'student-id' }; } },
+        async $transaction<T>(run: (tx: unknown) => Promise<T>) { return run(db); },
+      };
+      const repo = createDatabaseProfileRepository(db as unknown as PrismaClient);
+      const revision = () => writes.find(({ sql }) => sql.includes('INSERT INTO student_private.profile_revisions'));
+      const result = await repo.updateProfile('student-id', { displayName: 'Draft', phone: null });
+      assert.equal(result.displayName, 'Approved');
+      assert.ok(revision()?.values.includes('Draft'));
+      assert.ok(revision()?.values.includes('Public bio'));
+      assert.ok(!writes.some(({sql}) => /UPDATE student_private.profile_settings SET[^;]*display_name/.test(sql)));
+      editorial.pendingRevision = { ...submitted, id: 'r2', displayName: 'Draft', version: 2, status: 'PENDING' };
+      writes.length = 0;
+      await repo.updateProfile('student-id', { displayName: 'Draft', phone: null });
+      assert.ok(!writes.some(({ sql }) => sql.includes('profile_revisions')));
+      await repo.updateProfile('student-id', { bio: 'New bio' });
+      assert.ok(revision()?.values.includes('Draft'));
+      writes.length = 0;
+      editorial.pendingRevision.status = 'REJECTED';
+      await repo.updateProfile('student-id', { bio: 'New bio' });
+      assert.ok(revision()?.values.includes('Approved'));
+      assert.ok(!revision()?.values.includes('Draft'));
     });
     it('logs profile updates with changed field names, not profile contents', async () => {
       const service = createProfileService(

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useDemo } from "../../app/DemoProvider";
 import { translateFaculty, translateGender, useI18n } from "../../i18n";
-import { defaultPreferences, faculties } from "../../mocks/data";
+import { cohorts, defaultPreferences, faculties } from "../../mocks/data";
 import { Button, Field, Modal, SelectField } from "../../components/ui";
 import { preferencesSchema } from "../../services/models";
 
@@ -74,6 +74,20 @@ export default function Filters({ onClose }: { onClose: () => void }) {
           {faculties.map((item) => (
             <option key={item} value={item}>
               {translateFaculty(item, locale)}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          label={t("discovery.preferredCohort")}
+          value={draft.preferredCohort ?? ""}
+          onChange={(e) =>
+            setDraft({ ...draft, preferredCohort: e.target.value })
+          }
+        >
+          <option value="">{t("common.all")}</option>
+          {cohorts.map((year) => (
+            <option key={year} value={year}>
+              {year}
             </option>
           ))}
         </SelectField>

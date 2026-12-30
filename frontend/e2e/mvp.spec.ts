@@ -619,6 +619,9 @@ test("registration validation, email code, adult setup and password exclusion", 
   );
   await page.getByLabel("Ngày sinh", { exact: true }).fill("29/02/2004");
   await create.click();
+  await expect(page.getByRole("alert")).toContainText("đồng ý với điều khoản");
+  await page.getByRole("checkbox", { name: /Tôi đã đọc và đồng ý/ }).check();
+  await create.click();
   await expect(
     page.getByRole("heading", { name: "Xác minh email sinh viên" }),
   ).toBeVisible();

@@ -16,9 +16,11 @@ export class AdminService {
 
   assignCase(...args: AdminArgs<'assignCase'>) { return this.repository.assignCase(...args); }
   accounts(...args: AdminArgs<'accounts'>) { return this.repository.accounts(...args); }
+  lookupAccount(...args: AdminArgs<'lookupAccount'>) { return this.repository.lookupAccount(...args); }
   assignRole(...args: AdminArgs<'assignRole'>) { return this.repository.assignRole(...args); }
   restore(...args: AdminArgs<'restore'>) { return this.repository.restore(...args); }
   restoreProfile(...args: AdminArgs<'restoreProfile'>) { return this.repository.restoreProfile(...args); }
+  restoreImage(...args: AdminArgs<'restoreImage'>) { return this.repository.restoreImage(...args); }
   interests() { return this.repository.interests(); }
   saveInterest(...args: AdminArgs<'saveInterest'>) { return this.repository.saveInterest(...args); }
   saveGroup(...args: AdminArgs<'saveGroup'>) { return this.repository.saveGroup(...args); }

@@ -114,9 +114,7 @@ export function NotificationMenu({
     } catch (err) {
       if (generation.current === currentGeneration)
         setActionError(
-          err instanceof Error
-            ? err.message
-            : t("notifications.replyError"),
+          err instanceof Error ? err.message : t("notifications.replyError"),
         );
     } finally {
       setBusy("");
@@ -136,9 +134,7 @@ export function NotificationMenu({
     } catch (err) {
       if (generation.current === currentGeneration)
         setActionError(
-          err instanceof Error
-            ? err.message
-            : t("notifications.updateError"),
+          err instanceof Error ? err.message : t("notifications.updateError"),
         );
     } finally {
       setBusy("");

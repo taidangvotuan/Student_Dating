@@ -179,7 +179,11 @@ function Review({
   }
 
   return (
-    <Modal title={t("mod.reviewTitle")} className="admin-modal" onClose={onClose}>
+    <Modal
+      title={t("mod.reviewTitle")}
+      className="admin-modal"
+      onClose={onClose}
+    >
       <LoadFeedback {...resource} />
       {report && (
         <div className="admin-review-detail">
@@ -248,9 +252,7 @@ function Review({
                   <li key={item.id}>
                     <div className="admin-history-meta">
                       {item.action && (
-                        <strong>
-                          {actionLabel(item.action, locale)}
-                        </strong>
+                        <strong>{actionLabel(item.action, locale)}</strong>
                       )}
                       <time
                         className="admin-secondary"
@@ -469,7 +471,9 @@ function ReportQueue() {
                   }}
                 >
                   <span className="admin-list-copy">
-                    <strong>{reasonLabel(report.reasonCategory, locale)}</strong>
+                    <strong>
+                      {reasonLabel(report.reasonCategory, locale)}
+                    </strong>
                     <time
                       className="admin-secondary"
                       dateTime={report.createdAt}
@@ -820,13 +824,13 @@ export function Moderation() {
         >
           {t("mod.tabReports")}
         </Button>
-          <Button
-            variant="ghost"
-            aria-current={profiles ? "page" : undefined}
-            onClick={() => setProfiles(true)}
-          >
-            {t("mod.profileVersionsTab")}
-          </Button>
+        <Button
+          variant="ghost"
+          aria-current={profiles ? "page" : undefined}
+          onClick={() => setProfiles(true)}
+        >
+          {t("mod.profileVersionsTab")}
+        </Button>
       </nav>
       <div className="admin-content">
         {profiles ? <ProfileQueue /> : <ReportQueue />}

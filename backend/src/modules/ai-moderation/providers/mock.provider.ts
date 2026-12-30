@@ -37,18 +37,18 @@ export class MockModerationProvider implements AiModerationProvider {
   public readonly advisoryOnly = true;
 
   async analyzeProfile(input: ModerationInput): Promise<ModerationVerdict> {
-    const bioLower = (input.bio ?? '').toLowerCase();
+    const profileText = [input.displayName, input.bio].join('\n').toLowerCase();
     const categories: string[] = [];
     let riskScore = 0.05;
     let summary = 'Nội dung phù hợp với tiêu chuẩn cộng đồng.';
 
-    const highHit = HIGH_RISK_KEYWORDS.find((kw) => bioLower.includes(kw));
+    const highHit = HIGH_RISK_KEYWORDS.find((kw) => profileText.includes(kw));
     if (highHit) {
       riskScore = 0.92;
       categories.push('SCAM', 'ILLEGAL_CONTENT');
-      summary = `Phát hiện từ khóa vi phạm nghiêm trọng ("${highHit}") trong phần giới thiệu.`;
+      summary = `Phát hiện từ khóa vi phạm nghiêm trọng ("${highHit}") trong hồ sơ.`;
     } else {
-      const reviewHit = REVIEW_KEYWORDS.find((kw) => bioLower.includes(kw));
+      const reviewHit = REVIEW_KEYWORDS.find((kw) => profileText.includes(kw));
       if (reviewHit) {
         riskScore = 0.58;
         categories.push('SPAM', 'PII_LEAK');

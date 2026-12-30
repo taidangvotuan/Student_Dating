@@ -1,0 +1,61 @@
+.account-support,
+.support-result,
+.account-restriction {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.account-support {
+  padding-top: 20px;
+  border-top: 1px solid var(--line, #dfd8cd);
+}
+
+.account-support h2 {
+  margin: 0;
+  font: 600 22px/1.2 var(--font-display);
+}
+
+.account-support a {
+  justify-self: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.account-support .button,
+.support-result .button {
+  justify-self: start;
+}
+
+.account-support p,
+.support-result p,
+.account-restriction p {
+  margin: 0;
+}
+
+.account-restriction,
+.support-result {
+  padding: 14px 16px;
+  gap: 6px;
+  border-radius: 12px;
+  background: var(--surface-muted, #f3eee7);
+}
+
+.support-dialog {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.support-dialog textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.support-message {
+  white-space: pre-wrap;
+}

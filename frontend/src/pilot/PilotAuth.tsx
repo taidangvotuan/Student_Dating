@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { Button, DateField, Field } from "../components/ui";
+import { TermsConsent } from "../components/auth/TermsConsent";
 import { useI18n } from "../i18n";
-import { birthDateError } from "../services/auth";
+import { birthDateError, TERMS_VERSION } from "../services/auth";
 import { isEduEmail } from "./api";
+import { Community, SupportLink } from "./Community";
 import { AuthAlert } from "./AuthAlert";
 import { usePilot } from "./PilotProvider";
 import { OtpResendButton, useOtpCooldown } from "./OtpResend";
@@ -38,6 +40,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
   const [busy, setBusy] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState(false);
   const [alreadyRegistered, setAlreadyRegistered] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const {
     seconds: resendSeconds,
     isCoolingDown,
@@ -56,6 +59,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
       const dateError = birthDateError(birthDate, locale);
       if (dateError) return setError(dateError);
       if (name.trim().length < 2) return setError(t("error.fullNameMin"));
+      if (!accepted) return setError(t("help.required"));
     }
     setBusy(true);
     try {
@@ -75,6 +79,8 @@ function PilotCredentials({ signup }: { signup: boolean }) {
                 data: {
                   fullname: name.trim(),
                   birthday: birthDate,
+                  terms_accepted: accepted,
+                  terms_version: TERMS_VERSION,
                 },
                 emailRedirectTo: new URL("/login", window.location.origin).href,
               },
@@ -252,6 +258,12 @@ function PilotCredentials({ signup }: { signup: boolean }) {
               minLength={signup ? 8 : undefined}
               required
             />
+            {signup && (
+              <>
+                <Community />
+                <TermsConsent accepted={accepted} onChange={setAccepted} />
+              </>
+            )}
             <Button type="submit" disabled={busy}>
               {busy
                 ? t("mod.processing")
@@ -274,6 +286,7 @@ function PilotCredentials({ signup }: { signup: boolean }) {
           </>
         )}
       </form>
+      {(!signup || pending) && <SupportLink />}
     </section>
   );
 }

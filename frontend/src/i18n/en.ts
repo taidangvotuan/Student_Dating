@@ -120,6 +120,10 @@ export const en: Record<MessageKey, string> = {
     "Your account is not eligible or does not have permission for this action.",
   "error.404": "This content could not be found.",
   "error.409": "The state just changed or this action was already performed.",
+  "error.interestGroupNameTaken":
+    "An interest group with this name already exists.",
+  "error.interestNameTaken": "An interest with this name already exists.",
+  "error.semesterNameTaken": "A semester with this name already exists.",
   "error.422": "Please check the information you entered.",
   "error.429": "Too many requests. Please wait a moment and try again.",
   "error.500": "The server ran into a problem. Please try again.",
@@ -136,8 +140,7 @@ export const en: Record<MessageKey, string> = {
 
   // Coastal Welcome & Scene
   "coastal.sceneAria": "Illustration of students connecting by the coast",
-  "coastal.posterAlt":
-    "Meadow and lighthouse on a coastal cliff at sunset",
+  "coastal.posterAlt": "Meadow and lighthouse on a coastal cliff at sunset",
   "coastal.sceneLabel": "A LITTLE SERENDIPITY",
   "coastal.cardStudentProfile": "STUDENT PROFILE",
   "coastal.cardNameAge": "Khánh Linh, 21",
@@ -161,7 +164,7 @@ export const en: Record<MessageKey, string> = {
   "welcome.line2": "Start with",
   "welcome.line3": "a simple hello.",
   "welcome.lede":
-    "Connect with fellow students through clear profiles and shared interests. Chat only opens when both of you say yes.",
+    "Meet students from different schools through shared interests. Chat starts when you both agree.",
   "welcome.createAccount": "Create account",
   "welcome.signIn": "Sign in",
   "welcome.tryDemo": "Try demo",
@@ -227,7 +230,8 @@ export const en: Record<MessageKey, string> = {
   "auth.sendRecoveryCode": "Send recovery code",
   "auth.recoverySent":
     "If that email is registered, a recovery code has been sent to your inbox.",
-  "auth.samePassword": "Your new password must be different from your current one.",
+  "auth.samePassword":
+    "Your new password must be different from your current one.",
   "auth.weakPassword":
     "Password is too weak. Use a longer password with letters, numbers, and symbols.",
   "auth.codeValidSetNew": "Code verified. Please set a new password.",
@@ -265,6 +269,52 @@ export const en: Record<MessageKey, string> = {
   "auth.changeEmail": "Use another email",
   "auth.checkingRecovery": "Checking recovery link…",
   "auth.expiresIn": "Session expires in {seconds}s.",
+
+  // Terms, community rules and private account requests
+  "help.termsTitle": "Terms of use",
+  "help.termsVersion": "Version {version}",
+  "help.termsEligibility":
+    "Use your own .edu.vn student email. You must be at least 18 and provide accurate information.",
+  "help.termsConduct":
+    "Respect other people’s choices and privacy. Do not harass, impersonate, spam or share someone else’s personal information without permission.",
+  "help.termsData":
+    "The app uses your account details to verify your email and age, and your profile and interests to suggest connections. Moderators can review profile content and reported evidence.",
+  "help.termsReview":
+    "Violations may lead to hidden content or account restrictions. You can appeal a restriction and request account deletion.",
+  "help.accept": "I have read and agree to the terms of use.",
+  "help.required":
+    "Please read and agree to the terms of use to create an account.",
+  "help.title": "Community and support",
+  "help.rules": "Community rules",
+  "help.contact": "Contact support",
+  "help.reason": "Reason for restriction",
+  "help.reasonMissing":
+    "No reason has been recorded. You can ask an administrator to review the decision.",
+  "help.ends": "Restriction ends on {date}",
+  "help.permanent": "Permanent ban with no expiry date.",
+  "help.endsMissing": "No expiry date is available.",
+  "help.appeal": "Appeal this decision",
+  "help.appealHint":
+    "If you think this was a mistake, explain what happened in an appeal. You can read the reply here.",
+  "help.appealMessage": "Appeal details",
+  "help.submitAppeal": "Submit appeal",
+  "help.delete": "Request account deletion",
+  "help.deleteHint":
+    "An administrator will receive your request for review. Submitting it leaves your account and data in place. You can read the reply here.",
+  "help.submitDelete": "Send deletion request",
+  "help.pendingAppeal": "Your appeal is pending.",
+  "help.pendingDelete": "Your deletion request is pending.",
+  "help.appealReply": "Appeal response",
+  "help.deleteReply": "Deletion request response",
+  "help.refresh": "Refresh requests",
+  "help.queue": "Support requests",
+  "help.empty": "No requests are waiting for review.",
+  "help.queueHint":
+    "Look up the sender’s account by ID before responding. Closing a request sends a reply. Handle account restoration or data deletion separately.",
+  "help.sender": "Sender ID",
+  "help.reply": "Respond",
+  "help.replyLabel": "Reply to sender",
+  "help.close": "Reply and close request",
 
   // Account gate & settings
   "account.reactivateTitle": "Reactivate account",
@@ -308,6 +358,9 @@ export const en: Record<MessageKey, string> = {
   "discovery.preferredCohort": "Preferred class year",
   "discovery.anyGender": "Any gender",
   "discovery.anyFaculty": "Any faculty",
+  "discovery.facultyHint":
+    "Choose a faculty or enter an abbreviation like CNTT. Leave blank for all.",
+  "discovery.cohortHint": "Enter 2022 or K2022. Leave blank for all.",
   "discovery.anyCohort": "Any class year",
   "discovery.verifiedOnly": "Only show verified student ID profiles",
   "discovery.interestsFilter": "Filter by interests",
@@ -318,7 +371,8 @@ export const en: Record<MessageKey, string> = {
   "discovery.avatarAlt": "{name}'s avatar",
   "discovery.portraitAlt": "{name}'s portrait",
   "discovery.emptyTitle": "You've seen everyone who matches",
-  "discovery.emptyDesc": "Expand your age or faculty filters to see more students.",
+  "discovery.emptyDesc":
+    "Expand your age or faculty filters to see more students.",
   "discovery.adjustFilters": "Adjust filters",
   "discovery.viewProfile": "View profile",
   "discovery.profileTitle": "{name}'s profile",
@@ -363,7 +417,8 @@ export const en: Record<MessageKey, string> = {
   "likes.tabSkipped": "Skipped",
   "likes.tabMatched": "Matched",
   "likes.emptyReceivedTitle": "No new likes yet",
-  "likes.emptyReceivedDesc": "When someone likes your profile, they'll appear here.",
+  "likes.emptyReceivedDesc":
+    "When someone likes your profile, they'll appear here.",
   "likes.emptySentTitle": "You haven't liked anyone yet",
   "likes.emptySentDesc": "Head to Discover to send your first like.",
   "likes.emptySkippedTitle": "No skipped profiles",
@@ -389,7 +444,8 @@ export const en: Record<MessageKey, string> = {
   "chat.searchPlaceholder": "Search conversations…",
   "chat.searchLabel": "Search by name",
   "chat.noConversationsTitle": "No conversations yet",
-  "chat.noConversationsDesc": "Match with someone in Discover to start chatting.",
+  "chat.noConversationsDesc":
+    "Match with someone in Discover to start chatting.",
   "chat.noMatchesSearch": "No matching conversations found.",
   "chat.selectConversationTitle": "Select a conversation",
   "chat.selectConversationDesc":
@@ -451,7 +507,8 @@ export const en: Record<MessageKey, string> = {
   "notifications.menuEmpty": "No new notifications.",
   "notifications.menuError": "Could not load notifications.",
   "notifications.demoMatchTitle": "You matched with {name}",
-  "notifications.demoMatchBody": "You both liked each other. Tap to start chatting.",
+  "notifications.demoMatchBody":
+    "You both liked each other. Tap to start chatting.",
   "notifications.likeReplyLabel": "Respond to {name}'s like",
   "notifications.answered": "Responded",
   "notifications.loadingMore": "Loading more…",
@@ -466,8 +523,10 @@ export const en: Record<MessageKey, string> = {
   "profile.avatarLabel": "Profile photo",
   "profile.uploadAvatar": "Choose new photo",
   "profile.uploadingAvatar": "Uploading photo…",
-  "profile.avatarUploaded": "Photo uploaded. Save changes to submit for review.",
-  "profile.avatarInvalid": "Please choose a JPEG, PNG, or WebP image under 5MB.",
+  "profile.avatarUploaded":
+    "Photo uploaded. Save changes to submit for review.",
+  "profile.avatarInvalid":
+    "Please choose a JPEG, PNG, or WebP image under 5MB.",
   "profile.avatarUploadError": "Could not upload photo. Please try again.",
   "profile.avatarHiddenNotice":
     "Your profile photo is currently hidden by a moderator.",
@@ -490,6 +549,7 @@ export const en: Record<MessageKey, string> = {
   "profile.privacyAge": "Age",
   "profile.privacyGender": "Gender",
   "profile.privacyFaculty": "Faculty",
+  "profile.schoolDomain": "School (email domain)",
   "profile.privacyCohort": "Class year",
   "profile.privacyInterests": "Interests",
   "profile.privacyConnectionGoal": "Connection goal",
@@ -525,7 +585,8 @@ export const en: Record<MessageKey, string> = {
   "report.submitting": "Submitting…",
 
   // Demo controls & provider
-  "demo.recoveredNotice": "Saved demo data was invalid. Started a fresh session.",
+  "demo.recoveredNotice":
+    "Saved demo data was invalid. Started a fresh session.",
   "demo.storageWarning":
     "Browser storage is disabled. Progress is kept for this session only.",
   "demo.controlsAria": "Demo session",
@@ -537,7 +598,8 @@ export const en: Record<MessageKey, string> = {
 
   // Moderation
   "mod.title": "Moderation",
-  "mod.subtitle": "Review user reports and profile revisions awaiting approval.",
+  "mod.subtitle":
+    "Review user reports and profile revisions awaiting approval.",
   "mod.tabReports": "Reports",
   "mod.tabRevisions": "Profile reviews",
   "mod.tabMedia": "Photos",
@@ -642,8 +704,9 @@ export const en: Record<MessageKey, string> = {
   "profile.settingsAndBlocksLink": "Account settings & block list",
   "profile.genderNotShared": "Prefer not to say",
   "profile.privatePhoneLabel": "Private phone number",
+  "profile.currentDisplayName": "Current approved name: {name}",
   "profile.aiDisclaimer":
-    "Moderators review new profile photos and bios before publishing them. Automated AI moderation (possibly provided by a third party such as Google) may pre-screen this content.",
+    "Changes to your display name, photo and bio are reviewed before publication. AI tools, including third-party services such as Google, may review this content.",
   "profile.accountPrivacyNote":
     "Your full name, email, and birth date are used only for verification, are never shown to other students, and are never used to build participant lists.",
   "profile.previewReviewNote":
@@ -678,7 +741,8 @@ export const en: Record<MessageKey, string> = {
   "discovery.reportPhoto": "Report photo",
   "discovery.aboutPerson": "About {name}",
   "discovery.howMatchingWorks": "How matching works",
-  "discovery.remainingCount": "{remaining} matching profiles left in this batch.",
+  "discovery.remainingCount":
+    "{remaining} matching profiles left in this batch.",
   "discovery.likedPerson":
     "You liked {name}. If they like you back, you'll match and can start chatting right away.",
   "discovery.likedPersonHeld": "You liked {name}. {hint}",
@@ -768,8 +832,7 @@ export const en: Record<MessageKey, string> = {
     "Browse Discover to meet fellow students on the same wavelength.",
   "demo.openConversation": "Open conversation",
   "demo.likesSentDesc": "People you've sent a like to.",
-  "demo.likesEmptyDesc":
-    "Profiles you like in Discover will be saved here.",
+  "demo.likesEmptyDesc": "Profiles you like in Discover will be saved here.",
 
   // Remaining Moderation strings
   "mod.evidenceAria": "Evidence at the time of reporting",
@@ -859,6 +922,10 @@ export const en: Record<MessageKey, string> = {
   "admin.noAccountFound": "No account found with this email or ID.",
   "admin.noAccountsYet": "No accounts in this list yet.",
   "admin.moderationHiddenNote": "Profile hidden by moderation",
+  "admin.hiddenImages": "Hidden photos ({count})",
+  "admin.currentAvatar": "Current profile photo",
+  "admin.restoreImage": "Restore photo",
+  "admin.restoreImageAria": "Restore photo {code}",
   "admin.editAccountAria": "Edit account {email} {code}",
   "admin.edit": "Edit",
   "admin.prevPage": "Previous page",
@@ -964,7 +1031,8 @@ export const en: Record<MessageKey, string> = {
     "Could not verify your session. Please sign in again.",
   "auth.signInAgainError": "Please sign in again.",
   "auth.sessionExpiredError": "Your session has expired. Please sign in again.",
-  "admin.downloadReportError": "Could not download the report. Please try again.",
+  "admin.downloadReportError":
+    "Could not download the report. Please try again.",
 
   // Remaining Demo ProfilePage strings
   "profile.demoNameMinError": "Please enter a name with at least 2 characters.",
@@ -1004,8 +1072,7 @@ export const en: Record<MessageKey, string> = {
   "chat.demoNotFoundTitle": "Conversation not found",
   "chat.demoSelectTitle": "Select a conversation",
   "chat.demoNotFoundDesc": "This conversation is not in the current session.",
-  "chat.demoSelectDesc":
-    "Choose someone on the left to start chatting.",
+  "chat.demoSelectDesc": "Choose someone on the left to start chatting.",
   "chat.demoBackToList": "Back to list",
   "chat.demoSendFallbackError": "Could not send message.",
   "chat.demoThreadAria": "Conversation with {name}",
@@ -1019,6 +1086,5 @@ export const en: Record<MessageKey, string> = {
   "chat.demoBlockAction": "Block",
   "chat.demoClosedBanner":
     "This conversation is closed. You both need to like each other again to message.",
-  "chat.demoFirstHello":
-    "Send your first message to {name} when you're ready.",
+  "chat.demoFirstHello": "Send your first message to {name} when you're ready.",
 };

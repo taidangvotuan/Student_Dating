@@ -27,6 +27,10 @@ it("filters age, gender, faculty and verification and excludes interacted profil
     verifiedOnly: true,
   };
   expect(discover(state).map((item) => item.id)).toEqual(["an"]);
+  state.profile.preferences.preferredCohort = "2022";
+  expect(discover(state)).toEqual([]);
+  state.profile.preferences.preferredCohort = "2023";
+  expect(discover(state).map((item) => item.id)).toEqual(["an"]);
   expect(discover(interact(state, "an", "BO_QUA").state)).toEqual([]);
 });
 it("ranks eligible profiles by shared interests and keeps a stable order for ties", () => {

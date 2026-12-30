@@ -12,6 +12,7 @@ declare
   first_email text := first_id::text || '@uit.edu.vn';
   second_email text := second_id::text || '@uit.edu.vn';
   details jsonb := jsonb_build_object(
+    'terms_accepted', true, 'terms_version', '2026-12-29',
     'fullname', 'Synthetic Pilot',
     'birthdate', (current_date - interval '25 years')::date
   );

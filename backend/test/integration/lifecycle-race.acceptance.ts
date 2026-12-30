@@ -36,7 +36,7 @@ test('A send blocked behind deactivation rechecks the committed lifecycle state'
         const number = `lock${id.replaceAll('-', '').slice(0, 14)}`;
         const email = `${number}@gm.uit.edu.vn`;
         await tx.$executeRaw`INSERT INTO auth.users(id,email,email_confirmed_at,raw_user_meta_data)
-          VALUES(${id}::uuid,${email},now(),'{"fullname":"Synthetic lifecycle race","birthday":"2000-01-01"}'::jsonb)`;
+          VALUES(${id}::uuid,${email},now(),'{"terms_accepted":true,"terms_version":"2026-12-29","fullname":"Synthetic lifecycle race","birthday":"2000-01-01"}'::jsonb)`;
         await tx.$executeRaw`INSERT INTO student_private.account_controls(student_id) VALUES(${id}::uuid) ON CONFLICT DO NOTHING`;
       }
       const match = await tx.match.create({

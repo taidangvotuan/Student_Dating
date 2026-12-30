@@ -12,6 +12,7 @@ export function discover(state: DemoState) {
         ageAt(item.birthDate) <= p.maxAge &&
         (!p.preferredGender || item.gender === p.preferredGender) &&
         (!p.preferredFaculty || item.faculty === p.preferredFaculty) &&
+        (!p.preferredCohort || item.cohort === p.preferredCohort) &&
         (!p.verifiedOnly || item.verified),
     )
     .map((item) => ({

@@ -1,6 +1,7 @@
 import { ConversationStatus, InteractionKind, NotificationType, type PrismaClient } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
 import { logger } from '../../shared/logger/logger.js';
+import { startRecurringTask } from '../../app/shutdown.js';
 import { publishRealtimeEvent } from '../../shared/realtime/realtime.publisher.js';
 import { findBlockBetween, lockEligiblePilotPair, lockInteractionPair } from '../interaction/interaction-pair.js';
 import { Match, StudentPair } from './match.domain.js';
@@ -118,17 +119,10 @@ export async function processMatchingBatch(
   }
 }
 
-export function startMatchingWorker(): () => void {
-  let running = false;
-  const run = () => {
-    if (running) return;
-    running = true;
-    void processMatchingBatch()
-      .catch(() => logger.error('[Matching Worker] Could not process work', { action: 'matching.work.failed' }))
-      .finally(() => { running = false; });
-  };
-  const timer = setInterval(run, 1_000);
-  timer.unref();
-  run();
-  return () => clearInterval(timer);
+export function startMatchingWorker() {
+  return startRecurringTask(
+    () => processMatchingBatch(),
+    1_000,
+    () => logger.error('[Matching Worker] Could not process work', { action: 'matching.work.failed' })
+  );
 }

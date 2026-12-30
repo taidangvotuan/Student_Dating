@@ -246,12 +246,12 @@ async function uploadAvatar(tx, studentId, index, createdAt) {
     VALUES(${id}::uuid,${studentId}::uuid,${objectPath},'image/png',${bytes.length},${createdAt},${createdAt})`;
   return id;
 }
-async function addRevision(tx, { studentId, version, bio, avatarId, status, reviewerId, createdAt }) {
+async function addRevision(tx, { studentId, version, displayName, bio, avatarId, status, reviewerId, createdAt }) {
   const reviewed = status === 'APPROVED';
   const [revision] = await tx.$queryRaw`
     INSERT INTO student_private.profile_revisions
-      (student_id,bio,avatar_asset_id,version,status,reviewed_by,reviewed_at,ai_status,created_at)
-    VALUES(${studentId}::uuid,${bio},${avatarId}::uuid,${version},${status},
+      (student_id,display_name,bio,avatar_asset_id,version,status,reviewed_by,reviewed_at,ai_status,created_at)
+    VALUES(${studentId}::uuid,${displayName},${bio},${avatarId}::uuid,${version},${status},
       ${reviewed ? reviewerId : null}::uuid,${reviewed ? addMinutes(createdAt, 180) : null},
       ${reviewed ? 'SKIPPED' : 'PENDING'},${createdAt})
     RETURNING id`;
@@ -328,6 +328,8 @@ try {
       password: DEMO_PASSWORD,
       email_confirm: true,
       user_metadata: {
+        terms_accepted: true,
+        terms_version: '2026-12-29',
         fullname: student.name,
         birthday: student.birth,
         gender: student.gender,
@@ -347,7 +349,8 @@ try {
         await tx.$executeRaw`UPDATE student_private.account_controls SET deactivated_at=${daysAgo(5)}
           WHERE student_id=${studentId}::uuid`;
       const privacy = { age: !student.hideAge, gender: true, faculty: true, cohort: true, interests: true, connectionGoal: true };
-      await tx.$executeRaw`UPDATE student_private.profile_settings SET display_name=${student.name.split(' ').slice(-2).join(' ')},
+      const displayName = student.name.split(' ').slice(-2).join(' ');
+      await tx.$executeRaw`UPDATE student_private.profile_settings SET
         privacy=${JSON.stringify(privacy)}::jsonb WHERE student_id=${studentId}::uuid`;
       await tx.$executeRaw`UPDATE public.profiles SET connection_goal=${student.goal},
         visibility=${state === 'hidden' ? 'BI_AN' : 'CON_HOAT_DONG'}::public."ProfileVisibility"
@@ -355,13 +358,13 @@ try {
       await setInterests(tx, studentId, student.interests, interestIds);
       const avatarId = student.noAvatar ? null : await uploadAvatar(tx, studentId, index, joined);
       await addRevision(tx, {
-        studentId, version: 1, bio: student.bio, avatarId, reviewerId: moderatorId, createdAt: joined,
+        studentId, version: 1, displayName, bio: student.bio, avatarId, reviewerId: moderatorId, createdAt: joined,
         status: state === 'pending-new' ? 'PENDING' : 'APPROVED',
       });
       if (state === 'pending-update') {
         const newAvatar = await uploadAvatar(tx, studentId, index + 3, daysAgo(1));
         await addRevision(tx, {
-          studentId, version: 2, bio: student.newBio, avatarId: newAvatar, status: 'PENDING', createdAt: daysAgo(1),
+          studentId, version: 2, displayName, bio: student.newBio, avatarId: newAvatar, status: 'PENDING', createdAt: daysAgo(1),
         });
       }
     });
@@ -374,11 +377,13 @@ try {
       await tx.$executeRaw`UPDATE public.profiles SET gender=${profile.gender},connection_goal=${profile.goal},
         faculty=${FACULTY.KTPM},visibility='CON_HOAT_DONG'::public."ProfileVisibility" WHERE student_id=${studentId}::uuid`;
       await setInterests(tx, studentId, profile.interests, interestIds);
-      const [{ version }] = await tx.$queryRaw`SELECT coalesce(max(version),0)::int AS version
-        FROM student_private.profile_revisions WHERE student_id=${studentId}::uuid`;
+      const [{ version, displayName }] = await tx.$queryRaw`SELECT coalesce(max(r.version),0)::int AS version,
+        ps.display_name AS "displayName" FROM student_private.profile_settings ps
+        LEFT JOIN student_private.profile_revisions r ON r.student_id=ps.student_id
+        WHERE ps.student_id=${studentId}::uuid GROUP BY ps.display_name`;
       const avatarId = await uploadAvatar(tx, studentId, key === 'A' ? 1 : 5, daysAgo(20));
       await addRevision(tx, {
-        studentId, version: version + 1, bio: profile.bio, avatarId, status: 'APPROVED',
+        studentId, version: version + 1, displayName, bio: profile.bio, avatarId, status: 'APPROVED',
         reviewerId: moderatorId, createdAt: daysAgo(20),
       });
     });

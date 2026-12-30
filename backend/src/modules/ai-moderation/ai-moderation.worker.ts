@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
 import { logger } from '../../shared/logger/logger.js';
+import { startRecurringTask } from '../../app/shutdown.js';
 import { getAiModerationService } from './ai-moderation.service.js';
 
 export async function processPendingAiRevisions(
@@ -36,30 +37,12 @@ export async function processPendingAiRevisions(
   return processed;
 }
 
-export function startAiModerationWorker(intervalMs = 5_000): () => void {
+export function startAiModerationWorker(intervalMs = 5_000) {
   // Resolve the provider now so a configuration error stops startup cleanly.
   getAiModerationService();
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await processPendingAiRevisions();
-    } catch (error) {
-      logger.error('[AI Moderation Worker] Tick failed', {
-        action: 'ai_moderation.worker.tick_failed',
-        error: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      running = false;
-    }
-  };
-
-  const timer = setInterval(() => {
-    void tick();
-  }, intervalMs);
-  timer.unref();
-  void tick();
-
-  return () => clearInterval(timer);
+  return startRecurringTask(
+    () => processPendingAiRevisions(),
+    intervalMs,
+    () => logger.error('[AI Moderation Worker] Tick failed', { action: 'ai_moderation.worker.tick_failed' })
+  );
 }

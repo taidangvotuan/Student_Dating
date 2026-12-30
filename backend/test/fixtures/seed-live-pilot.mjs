@@ -64,7 +64,7 @@ try {
       email,
       password,
       email_confirm: true,
-      user_metadata: { fullname: name, birthday: '2000-01-01' },
+      user_metadata: { terms_accepted: true, terms_version: '2026-12-29', fullname: name, birthday: '2000-01-01' },
     });
     if (error || !data.user) {
       throw new Error(
@@ -77,14 +77,12 @@ try {
       `;
     }
     await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`UPDATE student_private.profile_settings SET display_name=${name}
-        WHERE student_id=${data.user.id}::uuid`;
       await tx.$executeRaw`UPDATE public.profiles SET full_name=${name},birth_date='2000-01-01'::date,
         faculty='Software Engineering',cohort='2022',visibility='BI_AN'
         WHERE student_id=${data.user.id}::uuid`;
       const [revision] =
-        await tx.$queryRaw`INSERT INTO student_private.profile_revisions(student_id,bio,version,status,reviewed_at)
-        VALUES(${data.user.id}::uuid,'Synthetic approved pilot profile',1,'APPROVED',now()) RETURNING id`;
+        await tx.$queryRaw`INSERT INTO student_private.profile_revisions(student_id,display_name,bio,version,status,reviewed_at)
+        VALUES(${data.user.id}::uuid,${name},'Synthetic approved pilot profile',1,'APPROVED',now()) RETURNING id`;
       await tx.$executeRaw`UPDATE student_private.profile_settings SET approved_revision_id=${revision.id}::uuid
         WHERE student_id=${data.user.id}::uuid`;
     });

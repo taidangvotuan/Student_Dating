@@ -129,9 +129,10 @@ describe("Discovery feed query", () => {
     );
     assert.match(
       query.sql,
-      /candidate\.faculty = candidate\.preferred_faculty/,
+      /faculty_key\(candidate\.public_data->>'faculty'\) = candidate\.preferred_faculty/,
     );
-    assert.match(query.sql, /candidate\.cohort = candidate\.preferred_cohort/);
+    assert.match(query.sql, /cohort_key\(candidate\.public_data->>'cohort'\) = candidate\.preferred_cohort/);
+    assert.match(query.sql, /public_data->>'schoolDomain'/);
     assert.match(query.sql, /student_private\.is_profile_published/);
     assert.doesNotMatch(query.sql, /candidate\.full_name AS/);
   });

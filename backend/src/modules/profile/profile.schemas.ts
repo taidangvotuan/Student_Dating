@@ -5,6 +5,7 @@ export const PrivacySchema = z
   .object({
     age: z.boolean(),
     gender: z.boolean(),
+    school: z.boolean().default(false),
     faculty: z.boolean(),
     cohort: z.boolean(),
     interests: z.boolean(),
